@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Square } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import {
   COLORS, CURRENCIES, KIND_COLOR, NICHES, compact, makeEdge,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
@@ -228,9 +228,7 @@ export default function PlanView(p: Props) {
               placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
           </div>
           {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
-          {draft && !draft.done
-            ? <button className="claude-btn" onClick={preview.stop}><Square size={13} /> Stop</button>
-            : <button className="claude-btn" disabled={p.claude.busy} onClick={run}><Sparkles size={14} /> Draft the strategy with Claude</button>}
+          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><Sparkles size={14} /> Draft the strategy with Claude</button>
         </section>
       </div>
     </div>

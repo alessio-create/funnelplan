@@ -19,18 +19,27 @@ export function SourceTag({ b, asked, onUse }: { b: Bench; asked: Niche; onUse?:
   const id = useId();
   const tag = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-  // Placed by hand under the tag (above it when the room is there instead), inside the window; a scroll puts it away.
+  /*
+   * Placed by hand, whole and inside the window, never over its own tag: under the tag, else above it, else beside it
+   * (right, then left). On a screen with room for none of those it takes the taller of under and above and scrolls
+   * inside. Measured once open (hidden until then, so it never jumps); a scroll of the page puts it away.
+   */
+  const width = () => Math.min(360, innerWidth - 16);
+  const hide = (e: ToggleEvent<HTMLDivElement>) => { if (e.newState === 'open') Object.assign(e.currentTarget.style, { visibility: 'hidden', width: `${width()}px`, maxHeight: `${innerHeight - 16}px`, left: '8px', top: '8px' }); };
   const place = (e: ToggleEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     if (e.newState !== 'open' || !tag.current) return;
     const r = tag.current.getBoundingClientRect();
-    const width = Math.min(360, innerWidth - 16);
-    const below = innerHeight - r.bottom - 14;
-    const up = below < 260 && r.top - 14 > below;
-    Object.assign(el.style, {
-      width: `${width}px`, left: `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`,
-      top: up ? 'auto' : `${r.bottom + 6}px`, bottom: up ? `${innerHeight - r.top + 6}px` : 'auto', maxHeight: `${up ? r.top - 14 : below}px`,
-    });
+    const w = width(), h = el.offsetHeight, gap = 6, edge = 8;
+    const under = innerHeight - r.bottom - gap - edge, over = r.top - gap - edge;
+    const x = Math.max(edge, Math.min(r.left, innerWidth - w - edge));
+    const y = Math.max(edge, Math.min(r.top - 24, innerHeight - h - edge));
+    const spot = h <= under ? { left: x, top: r.bottom + gap }
+      : h <= over ? { left: x, top: r.top - gap - h }
+      : r.right + gap + w <= innerWidth - edge ? { left: r.right + gap, top: y }
+      : r.left - gap - w >= edge ? { left: r.left - gap - w, top: y }
+      : under >= over ? { left: x, top: r.bottom + gap, max: under } : { left: x, top: edge, max: over };
+    Object.assign(el.style, { left: `${spot.left}px`, top: `${spot.top}px`, maxHeight: `${spot.max ?? innerHeight - 2 * edge}px`, visibility: 'visible' });
     const away = (ev: Event) => { if (ev.target === el) return; el.hidePopover(); removeEventListener('scroll', away, true); };
     addEventListener('scroll', away, true);
   };
@@ -43,7 +52,7 @@ export function SourceTag({ b, asked, onUse }: { b: Bench; asked: Niche; onUse?:
     <span className="src" onKeyDown={(e) => { if (e.key === 'Escape' && pop.current?.matches(':popover-open')) e.stopPropagation(); }}>
       <button ref={tag} type="button" className={`src-tag${b.flag ? ' flagged' : ''}`} popoverTarget={id} title="Where this number comes from">{b.source.short}</button>
       {fallback && <span className="src-all">{b.category ? `${b.category.toLowerCase()} data` : 'all industries'}</span>}
-      <div ref={pop} id={id} popover="auto" className="src-pop" onBeforeToggle={place} role="dialog" aria-label={`Source: ${b.source.name}`}>
+      <div ref={pop} id={id} popover="auto" className="src-pop" onBeforeToggle={hide} onToggle={place} role="dialog" aria-label={`Source: ${b.source.name}`}>
         <div className="src-fig">{figure(b)}</div>
         <p>{b.what}.</p>
         <dl>
@@ -97,7 +106,7 @@ function In({ label, value, placeholder, onChange, step = 1, max, whole, childre
 }
 /** A number the app works out. how: the sum behind it, shown on hover. */
 export function Out({ label, value, how, children }: { label: string; value: string; how?: string; children?: ReactNode }) {
-  return <div title={how}><dt>{label}</dt><dd>{value}</dd>{children}</div>;
+  return <div title={how}><dt>{label}</dt><dd>{value}{children}</dd></div>;
 }
 const shown = (v: number) => String(+v.toFixed(2));
 
@@ -170,7 +179,7 @@ export function RateDays({ node, niche, onData, rate = true }: {
   return (
     <div className="rf">
       {rate && (
-        <In label={node.type === 'decision' ? 'Share that answers Yes (%)' : 'Moves on (%)'} value={node.data.rate === undefined ? undefined : +(node.data.rate * 100).toFixed(2)}
+        <In label={node.type === 'decision' ? 'Answers Yes (%)' : 'Moves on (%)'} value={node.data.rate === undefined ? undefined : +(node.data.rate * 100).toFixed(2)}
           placeholder={shown(x.value * 100)} step={0.5} max={100} onChange={(v) => onData({ rate: v === undefined ? undefined : v / 100 })}>
           <Mark of={x} asked={niche} onUse={(v) => onData({ rate: v })} />
         </In>
