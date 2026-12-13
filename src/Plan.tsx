@@ -1,0 +1,238 @@
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Square } from 'lucide-react';
+import {
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, compact, makeEdge,
+  type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
+} from './model.ts';
+import { NICHE_NAMES } from './benchmarks.ts';
+import { forecast, isChannel, simulate } from './sim.ts';
+import { count, money } from './planText.ts';
+import { platformOf } from './platforms.ts';
+import { freeSpot } from './flow.ts';
+import { StudioError, draftStrategy } from './studio.ts';
+import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { KINDS, KindChip } from './nodes.tsx';
+import { Out, RateDays, ReachFields } from './Reach.tsx';
+
+type Props = {
+  name: string; description: string; goal: string; topic: string;
+  onName: (v: string) => void; onDescription: (v: string) => void; onGoal: (v: string) => void; onTopic: (v: string) => void;
+  plan: Plan; onPlan: (p: Plan) => void;
+  nodes: AppNode[]; edges: AppEdge[]; order: string[];
+  onData: (id: string, patch: Partial<StepData>) => void;
+  /** A new channel on the map, with its arrow from the start when there is one. */
+  onAdd: (node: StepNode, edge?: AppEdge) => void;
+  /** Show a step on the Map, with its panel. */
+  onOpen: (id: string) => void;
+  /** Claude: ready() says why not when it cannot run; busy while any request is out. */
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
+  doc: () => MapDoc;
+  onError: (message: string) => void;
+};
+
+// The channels offered by "Add a channel": each becomes a step on the map.
+const CHANNELS: { label: string; kind: Kind; platform?: string }[] = [
+  { label: 'Meta ads', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn ads', kind: 'ad', platform: 'linkedin' },
+  { label: 'TikTok ads', kind: 'ad', platform: 'tiktok' }, { label: 'Google Ads', kind: 'ad', platform: 'googleads' }, { label: 'Other ads', kind: 'ad' },
+  { label: 'Instagram posts', kind: 'social', platform: 'instagram' }, { label: 'TikTok posts', kind: 'social', platform: 'tiktok' },
+  { label: 'Facebook posts', kind: 'social', platform: 'facebook' }, { label: 'LinkedIn posts', kind: 'social', platform: 'linkedin' }, { label: 'Other posts', kind: 'social' },
+  { label: 'Email list', kind: 'email' }, { label: 'Messages', kind: 'message' },
+];
+type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
+
+/**
+ * The plan: what the project is and what it must reach, the channels that bring people in with their budgets, posts
+ * and forecast, the rest of the journey with its rates, and the strategy. Every number is the person's own, a published
+ * figure (with its source next to it) or an example, and says which.
+ */
+export default function PlanView(p: Props) {
+  const x = useContext(EditorContext)!;
+  const { plan, nodes, edges } = p;
+  const niche = plan.niche ?? 'all';
+  const days = plan.days ?? 30;
+  const cur = plan.currency ?? '€';
+  const set = (patch: Partial<Plan>) => p.onPlan(compact({ ...plan, ...patch }));
+
+  // Run again only when a number the simulation reads changes, not on every word typed elsewhere.
+  const key = JSON.stringify([niche, days,
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    edges.map((e) => [e.source, e.target, e.label, e.data?.dashed])]);
+  const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche }), [key]);
+  const f = useMemo(() => forecast(result, nodes, plan), [result, plan.target]);
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const pieces = p.order.map((id) => byId.get(id)).filter((n): n is Piece => n?.type === 'step' || n?.type === 'decision');
+  const channels = pieces.filter((n) => isChannel(n, nodes, edges));
+  // On a path to the goal: the goal can be reached from it along the arrows.
+  const toGoal = new Set(result.goals);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const e of edges) if (toGoal.has(e.target) && !toGoal.has(e.source)) { toGoal.add(e.source); grew = true; }
+  }
+  const rest = pieces.filter((n) => !channels.includes(n as StepNode) && toGoal.has(n.id) && !(n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal')));
+
+  // A channel just added: its row comes into view with the cursor in its first number (the row sits where the map's order puts it).
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    const el = fresh && document.getElementById(`plan-row-${fresh}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.querySelector('input')?.focus({ preventScroll: true });
+    setFresh(null);
+  }, [fresh, nodes]);
+  const add = (i: number) => {
+    const c = CHANNELS[i];
+    if (!c) return;
+    const start = nodes.find((n) => n.type === 'step' && n.data.kind === 'start');
+    const id = crypto.randomUUID().slice(0, 8);
+    const position = freeSpot(nodes, start ? { x: start.position.x + 330, y: start.position.y } : { x: 0, y: 0 });
+    p.onAdd({ id, type: 'step', position, data: compact({ label: c.label, kind: c.kind, color: KIND_COLOR[c.kind], platform: c.platform }) },
+      start && makeEdge({ source: start.id, target: id, sourceHandle: 'r', targetHandle: 'l' }));
+    setFresh(id);
+  };
+
+  // The strategy draft: Claude's text waits in a preview; the person's text changes only on Keep.
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const run = async () => {
+    if (!p.claude.ready()) return;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    p.claude.setBusy(true);
+    setDraft({ id: 'plan', instruction: '', variants: false, texts: [''], done: false });
+    try {
+      const full = await draftStrategy(p.doc(), ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
+      setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
+    } catch (err) {
+      if (!ctrl.signal.aborted) p.onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      // Stopped half way: what came so far stays in the preview, to keep or discard.
+      setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
+    } finally {
+      p.claude.setBusy(false);
+    }
+  };
+  const preview = { ...x, busy: p.claude.busy, stop: () => abort.current?.abort(), discard: () => setDraft(null), retry: run,
+    keep: () => { if (draft) set({ strategy: draft.texts[0].trim() || undefined }); setDraft(null); } };
+
+  const num = (v: string, min: number, max: number) => (v === '' ? undefined : Math.max(min, Math.min(max, Math.round(Number(v) || 0))));
+  const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
+  const total = f.total;
+
+  return (
+    <div className="plan">
+      <div className="plan-inner">
+        <section aria-label="The project">
+          <h2 className="plan-h">The project</h2>
+          <input className="plan-name" value={p.name} onChange={(e) => p.onName(e.target.value)} aria-label="Project name" placeholder="Untitled map" />
+          <div className="plan-fields">
+            <label><span>What it is</span>
+              <textarea rows={1} value={p.description} placeholder="What this project is, in a sentence or two." onChange={(e) => p.onDescription(e.target.value)} />
+            </label>
+            <label className="c8"><span>Goal</span><input value={p.goal} placeholder="The outcome this journey is for" onChange={(e) => p.onGoal(e.target.value)} /></label>
+            <label className="c4"><span>How many in {days} days</span>
+              <input type="number" min={0} value={plan.target ?? ''} placeholder="People who reach the goal" onChange={(e) => set({ target: num(e.target.value, 0, 1e9) })} />
+            </label>
+            <label><span>Topic</span><input value={p.topic} placeholder="What it is about" onChange={(e) => p.onTopic(e.target.value)} /></label>
+            <label><span>Audience</span><input value={plan.audience ?? ''} placeholder="Who it is for" onChange={(e) => set({ audience: e.target.value || undefined })} /></label>
+            <label className="c6"><span>Niche</span>
+              <select value={niche} onChange={(e) => set({ niche: e.target.value as Niche })}>
+                {NICHES.map((n) => <option key={n} value={n}>{NICHE_NAMES[n]}</option>)}
+              </select>
+            </label>
+            <label className="c3"><span>Window (days)</span>
+              <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />
+            </label>
+            <label className="c3"><span>Currency</span>
+              <select value={cur} onChange={(e) => set({ currency: e.target.value as Currency })}>
+                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted.</p>
+        </section>
+
+        <section aria-label="Channels">
+          <h2 className="plan-h">Channels · over {days} days</h2>
+          {!channels.length && <p className="plan-note">No channel yet. Add the ads, the posts or the list that bring people in: each one becomes a step on the map.</p>}
+          <ol className="plan-rows">
+            {channels.map((n) => {
+              const row = f.rows.find((r) => r.id === n.id);
+              const brand = platformOf(n.data)?.name;
+              return (
+                <li key={n.id} id={`plan-row-${n.id}`} className="plan-row" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
+                  <div className="plan-row-head">
+                    <KindChip kind={n.data.kind} emoji={n.data.emoji} />
+                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
+                    <span className="kind">{KINDS[n.data.kind].name}{brand ? ` · ${brand}` : ''}</span>
+                  </div>
+                  <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
+                    <Out label="Reach the goal" value={row && row.views > 0 ? count(row.reached) : '–'} how={`Of its clicks, the people who get to the goal within ${days} days`} />
+                    <Out label="Cost per result" value={row && row.perResult !== null ? money(row.perResult, cur) : '–'} how="Budget / people who reach the goal" />
+                  </ReachFields>
+                  {!toGoal.has(n.id) && <p className="plan-note">No path from here to the goal yet: draw its arrows on the Map.</p>}
+                </li>
+              );
+            })}
+          </ol>
+          <label className="plan-add">
+            <select value="" aria-label="Add a channel" onChange={(e) => add(Number(e.target.value))}>
+              <option value="">+ Add a channel…</option>
+              {CHANNELS.map((c, i) => <option key={c.label} value={i}>{c.label}</option>)}
+            </select>
+          </label>
+          {channels.length > 0 && (
+            <div className="plan-total">
+              <h3 className="plan-h">Total</h3>
+              <dl className="rf-out">
+                <Out label="Views" value={count(total.views)} />
+                <Out label="Clicks" value={count(total.clicks)} />
+                <Out label="Reach the goal" value={count(total.reached)} />
+                <Out label="Cost" value={money(total.cost, cur)} />
+                <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
+              </dl>
+              <p className="plan-target" role="status">
+                {f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
+                  : <>Target {count(f.target)} · forecast {count(total.reached)} · {f.short ? <span className="short">short by {count(f.short)}</span> : <span className="ok">on track</span>}</>}
+              </p>
+              {f.target === null && <p className="plan-note">Set how many people should reach the goal, at the top, to see the forecast against it.</p>}
+              {!result.seen.size && <p className="plan-note">No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.</p>}
+              <p className="plan-note">A forecast from published averages and your own numbers, not a promise. The source is next to each number.</p>
+            </div>
+          )}
+        </section>
+
+        {rest.length > 0 && (
+          <section aria-label="The rest of the journey">
+            <h2 className="plan-h">The rest of the journey</h2>
+            <p className="plan-note">Every other step between a channel and the goal: the share of people that moves on, and the days they spend there.</p>
+            <ol className="plan-steps">
+              {rest.map((n) => (
+                <li key={n.id} className="plan-step" style={{ '--a': n.type === 'step' ? COLORS[n.data.color] : COLORS.yellow } as React.CSSProperties}>
+                  <div className="plan-step-name">
+                    {n.type === 'step' ? <KindChip kind={n.data.kind} emoji={n.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}
+                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
+                    <span className="kind">{n.type === 'step' ? KINDS[n.data.kind].name : 'Decision'}</span>
+                  </div>
+                  <RateDays node={n} niche={niche} onData={(patch) => p.onData(n.id, patch)} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <section className="plan-strategy" aria-label="Strategy">
+          <h2 className="plan-h">Strategy</h2>
+          <div className="feed-body">
+            <AutoText value={plan.strategy ?? ''} label="Strategy" onChange={(v) => set({ strategy: v || undefined })}
+              placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
+          </div>
+          {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
+          {draft && !draft.done
+            ? <button className="claude-btn" onClick={preview.stop}><Square size={13} /> Stop</button>
+            : <button className="claude-btn" disabled={p.claude.busy} onClick={run}><Sparkles size={14} /> Draft the strategy with Claude</button>}
+        </section>
+      </div>
+    </div>
+  );
+}

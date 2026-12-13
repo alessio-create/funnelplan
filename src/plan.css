@@ -1,0 +1,125 @@
+/*
+ * The Plan view, the reach fields it shares with the side panel, and the source of each number.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* ---------- The view: one readable column over the canvas, like the Feed ---------- */
+.main > .plan { position: absolute; inset: 0; z-index: 9; overflow-y: auto; background: var(--bg); scroll-padding: 24px 0; }
+/* The Plan has its own Claude button (the strategy): the bar that draws and changes the map waits on the other views, so nothing floats over a number. */
+.main:has(> .plan) > .studio { display: none; }
+.plan .plan-inner { max-width: 840px; margin: 0 auto; padding: 36px 24px 96px; display: flex; flex-direction: column; gap: 36px; }
+.plan .plan-inner > section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.plan .plan-h { margin: 0; font: 500 11px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.plan .plan-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* The project: the name, then labelled fields on a 12-column grid. */
+.plan .plan-name { display: block; width: 100%; min-width: 0; border: 0; background: none; padding: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; outline: none; }
+.plan .plan-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px 10px; }
+.plan .plan-fields label { grid-column: span 12; display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
+.plan .plan-fields .c8 { grid-column: span 8; }
+.plan .plan-fields .c6 { grid-column: span 6; }
+.plan .plan-fields .c4 { grid-column: span 4; }
+.plan .plan-fields .c3 { grid-column: span 3; }
+.plan .plan-fields input, .plan .plan-fields select, .plan .plan-fields textarea, .plan .plan-add select {
+  width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
+  font-size: 13.5px; color: var(--text); outline: none;
+}
+.plan .plan-fields textarea { height: auto; min-height: 34px; padding: 7px 11px; line-height: 1.5; resize: none; field-sizing: content; }
+.plan .plan-fields input:focus, .plan .plan-fields select:focus, .plan .plan-fields textarea:focus, .plan .plan-add select:focus { border-color: var(--line-strong); }
+
+/* Channels: one card each. The title opens the step on the Map. */
+.plan .plan-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.plan .plan-row { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.plan .plan-row-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.plan .plan-row-head .kind { flex: none; margin-left: auto; }
+.plan .plan-open { min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.plan .plan-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan .plan-add select { width: auto; max-width: 100%; }
+
+/* The totals, and the totals against the target. */
+.plan .plan-total { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.plan .plan-total .rf-out { padding-top: 0; border-top: 0; }
+.plan .plan-target { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.plan .plan-target .short { color: #e9b949; }
+.plan .plan-target .ok { color: #3fbf7f; }
+
+/* The rest of the journey: a quiet list, the name left, its two numbers right. */
+.plan .plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.plan .plan-step { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.plan .plan-step-name { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 34px; margin-top: 21px; }
+.plan .plan-step-name .chip { flex: none; }
+.plan .plan-step-name .kind { flex: none; }
+.plan .plan-step .rf { grid-template-columns: 1fr 1fr; }
+
+/* Strategy */
+.plan .plan-strategy .feed-body { margin-top: 0; }
+.plan .plan-strategy .claude-btn { align-self: flex-start; padding: 0 14px; background: none; }
+
+/* ---------- Reach fields: a number to type or a number worked out, and under it where it comes from ---------- */
+.rf { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 12px 10px; min-width: 0; }
+.rf .rf-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rf .rf-cell label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
+.rf .rf-cell .rf-label { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.rf .rf-cell input[type='number'] {
+  width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
+  font-size: 13.5px; line-height: normal; color: var(--text); outline: none; font-variant-numeric: tabular-nums;
+}
+.rf .rf-cell input[type='number']:focus { border-color: var(--line-strong); }
+.rf .rf-cell .rf-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-height: 20px; }
+.rf .mark, .rf .src-all, .rf-out .mark { font: 500 11px/1.35 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.rf .mark.example { color: #e9b949; }
+.rf .mark.gap { font: 400 11.5px/1.35 'Inter Variable', system-ui, sans-serif; }
+/* What the app works out from them: a strip of results under a hairline. */
+dl.rf-out { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 26px; padding-top: 12px; border-top: 1px solid var(--line); }
+dl.rf-out > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+dl.rf-out dt { font-size: 12px; color: var(--muted); }
+dl.rf-out dd { margin: 0; font: 600 15px/1.3 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text); }
+p.rf-info { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+p.rf-info b { color: var(--text); font-weight: 600; }
+
+/* The source of a number: a small tag that opens the figure. */
+.src { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-width: 0; }
+.src .src-tag { height: 20px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); color: var(--text); font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
+.src .src-tag:hover { border-color: var(--line-strong); }
+.src .src-tag.flagged::after { content: ' !'; color: #e9b949; }
+.src .src-pop {
+  position: fixed; inset: auto; margin: 0; padding: 14px; overflow-y: auto; border-radius: 14px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line-strong); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); font: 400 12.5px/1.5 'Inter Variable', system-ui, sans-serif; text-align: left;
+}
+.src .src-pop:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.src .src-pop > * { flex-shrink: 0; }
+.src .src-pop p { margin: 0; overflow-wrap: anywhere; }
+.src .src-fig { font: 700 22px/1.25 'Inter Variable', system-ui, sans-serif; letter-spacing: -0.015em; }
+.src .src-pop dl { margin: 0; display: grid; gap: 4px; }
+.src .src-pop dl div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; }
+.src .src-pop dt { font: 500 11px/1.7 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.src .src-pop dd { margin: 0; overflow-wrap: anywhere; }
+.src .src-flag { color: #e9b949; }
+.src .src-note { color: var(--muted); font-size: 12px; }
+.src .src-pop a { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; color: var(--text); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.src .src-alts { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.src .src-alts-h { font: 500 11px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.src .src-alt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.src .src-alt span { min-width: 0; overflow-wrap: anywhere; }
+.src .src-alt .ghost { flex: none; color: var(--text); border-color: var(--line); }
+
+/* The simulation bar, when the people come from the plan. */
+.simbar .sim-plan { flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.simbar .sim-plan:hover { border-color: var(--line-strong); }
+.simbar .sim-plan b { color: var(--text); font-weight: 600; }
+
+@media (max-width: 720px) {
+  /* The simulation bar wraps: the controls on one line, the reading under them. */
+  .simwrap .studio.simbar { flex-wrap: wrap; row-gap: 6px; padding: 7px 10px 9px; }
+  .simwrap .simbar .sim-read { flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; gap: 2px 14px; }
+  .simwrap .simbar .sim-plan { white-space: normal; height: auto; min-height: 30px; padding: 4px 10px; text-align: left; }
+  .plan .plan-inner { padding: 24px 14px 72px; gap: 28px; }
+  .plan .plan-fields .c8, .plan .plan-fields .c6, .plan .plan-fields .c4 { grid-column: span 12; }
+  .plan .plan-fields .c3 { grid-column: span 6; }
+  .plan .plan-step { grid-template-columns: minmax(0, 1fr); }
+  .plan .plan-step-name { margin-top: 0; }
+}
+
+/* ---------- The top bar with four views ---------- */
+/* The right side (health, Display, Export, Share) keeps the width it needs; the views sit beside it, never under it. */
+.app > .bar { grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }

@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitize } from './model.ts';
+import { makeEdge, sanitize, type AppNode, type Kind, type MapDoc, type StepData } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
+import { isChannel } from './sim.ts';
+import { count, money, pct, planLines } from './planText.ts';
+import { strategyRequest } from './studio.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'ad', color: 'blue', ...data } });
 
@@ -37,4 +40,57 @@ test('sanitize keeps only valid plan and reach numbers', () => {
   const days = (d: unknown) => sanitize({ nodes: [], edges: [], plan: { days: d } }).plan?.days;
   assert.deepEqual([1, 30, 365, 366, 2.5, '30'].map(days), [1, 30, 365, undefined, undefined, undefined]);
   assert.deepEqual(sanitize({ nodes: [], edges: [], plan: { niche: 'saas', currency: '£', target: 0 } }).plan, { niche: 'saas', currency: '£', target: 0 });
+});
+
+const node = (id: string, kind: Kind, data: Partial<StepData> = {}): AppNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'blue', ...data } });
+const arrows = (...pairs: [string, string][]) => pairs.map(([source, target]) => makeEdge({ source, target }));
+
+test('the channels of a plan: ads and posts anywhere, a list when it opens the journey or has reach', () => {
+  const nodes = [
+    node('s', 'start'), node('ad', 'ad'), node('posts', 'social'), node('blog', 'content'), node('list', 'email'), node('page', 'page'),
+    node('follow', 'email'), node('retarget', 'ad'), node('nurture', 'email', { reach: { views: 500 } }), node('g', 'goal'),
+  ];
+  const edges = arrows(['s', 'ad'], ['s', 'list'], ['ad', 'page'], ['posts', 'page'], ['list', 'page'], ['page', 'follow'], ['page', 'retarget'], ['page', 'nurture'], ['follow', 'g']);
+  const channels = nodes.filter((n) => isChannel(n, nodes, edges)).map((n) => n.id);
+  assert.deepEqual(channels, ['ad', 'posts', 'blog', 'list', 'retarget', 'nurture'], 'the follow-up email after the page is part of the journey, not a channel; the same email with reach numbers is one');
+});
+
+test('numbers read the same everywhere', () => {
+  assert.deepEqual([count(20283.98), count(391.48), count(41.8), count(3.72), count(0), count(100)], ['20,284', '391', '41.8', '3.7', '0', '100']);
+  assert.deepEqual([money(31.757), money(400), money(1500, '$'), money(0.6, '£')], ['€31.76', '€400', '$1,500', '£0.60']);
+  assert.deepEqual([pct(0.0193), pct(0.066), pct(0.5), pct(0.003)], ['1.93%', '6.6%', '50%', '0.3%']);
+});
+
+const PLAN: MapDoc = {
+  version: 1, name: 'Law firm intake', goal: 'Booked first calls', topic: 'Employment law', plan: { audience: 'Owners of small companies', niche: 'legal', target: 80, strategy: 'Ads first.' },
+  nodes: [
+    node('s', 'start'), node('meta', 'ad', { label: 'Meta ads', reach: { budget: 400 } }), node('ig', 'social', { label: 'Instagram posts', reach: { posts: 12, followers: 12000 } }),
+    node('tt', 'ad', { label: 'TikTok ads' }), node('page', 'page', { label: 'Landing page' }), node('form', 'form', { label: 'Intake form', rate: 0.4 }), node('g', 'goal'),
+  ],
+  edges: arrows(['s', 'meta'], ['s', 'ig'], ['meta', 'page'], ['ig', 'page'], ['tt', 'page'], ['page', 'form'], ['form', 'g']),
+};
+
+test('the plan in words, for Claude: every number with where it comes from', () => {
+  const { lines, forecast } = planLines(PLAN);
+  const text = lines.join('\n');
+  assert.match(text, /^Project: Law firm intake\nGoal: Booked first calls\nTarget: 80 people reach the goal in 30 days\nTopic: Employment law\nAudience: Owners of small companies\nNiche: Legal\. Window: 30 days\./);
+  // Meta in the legal niche: CPM has no legal figure (all industries), the click rate has one (1.77%).
+  assert.match(text, /- Meta ads \(ad on Meta\): budget €400; cost per 1,000 views 19\.72 \(published: Superads 2026, all industries\); views 20,284; click rate 1\.77% \(published: LocaliQ 2026\); clicks 359; reach the goal /);
+  assert.match(text, /- Instagram posts \(social on Instagram\): posts 12; followers 12,000; views per post 3,225 \(published: Socialinsider 2026, all industries\); views 38,700; click rate 3% \(example assumption\); clicks 1,161/);
+  assert.match(text, /- TikTok ads \(ad on TikTok\): budget not set; cost per 1,000 views 4\.8 \(published: Lebesgue 2026, e-commerce data, no sample size\); views 0;/);
+  assert.match(text, /Totals: views 58,984; clicks 1,520; reach the goal [\d.]+; cost €400; cost per result €[\d.]+\nAgainst the target of 80: short by [\d.]+/);
+  assert.match(text, /- Landing page \(page\): 6\.3% \(published: Unbounce 2024\); 0\.2 days \(example assumption\)\n- Intake form \(form\): 40% \(yours\); 0\.2 days \(example assumption\)/);
+  assert.deepEqual(forecast.rows.map((r) => r.id), ['meta', 'ig']);
+  // 359 + 1,161 clicks, 6.3% through the page, 40% through the form: 38.3, less the few still on their way when the window closes.
+  assert.ok(forecast.total.reached > 36 && forecast.total.reached < 38.4, String(forecast.total.reached));
+});
+
+test('the strategy request gives Claude the plan, the map and the current text, and forbids invented numbers', () => {
+  const req = strategyRequest(PLAN);
+  assert.match(req.system, /Never invent a price, a result, a rate or a benchmark, and never promise an outcome/);
+  assert.match(req.system, /what each channel is for; why the budget is split this way; the content rhythm.*what to measure each week; the weakest assumption/);
+  assert.ok(req.prompt.startsWith('Project: Law firm intake\n'));
+  assert.match(req.prompt, /\n\nThe map:\n\{"name":"Law firm intake"/);
+  assert.match(req.prompt, /\n\nCurrent strategy, to improve:\nAds first\.$/);
+  assert.equal(req.schema, undefined);
 });
