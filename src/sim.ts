@@ -62,6 +62,16 @@ export const daysOf = (n: Piece) => (n.type === 'decision' ? 0 : n.data.days ?? 
 export const REACH_KINDS: Kind[] = ['ad', 'social', 'content', 'email', 'message', 'community', 'call'];
 /** How a channel is planned: an ad by its budget, posts by their number and views, a list by the people it reaches. */
 export const reachMode = (k: Kind): 'ad' | 'posts' | 'list' => (k === 'ad' ? 'ad' : k === 'social' || k === 'content' ? 'posts' : 'list');
+/**
+ * A channel of the plan: an ad, posts or content wherever they sit; an email, a message, a community or a call when
+ * nothing leads to it but the start, or once it has reach numbers.
+ */
+export function isChannel(n: AppNode, nodes: AppNode[], edges: AppEdge[]): n is StepNode {
+  if (n.type !== 'step' || !REACH_KINDS.includes(n.data.kind)) return false;
+  if (reachMode(n.data.kind) !== 'list' || n.data.reach) return true;
+  const starts = new Set(nodes.filter((x) => x.type === 'step' && x.data.kind === 'start').map((x) => x.id));
+  return !edges.some((e) => e.target === n.id && e.source !== n.id && !e.data?.dashed && !starts.has(e.source));
+}
 
 /** A reach number in use: the person's own or the published one; undefined where neither exists. */
 export type Field = { value: number; from: 'yours' | 'benchmark'; bench?: Bench } | undefined;
@@ -83,8 +93,9 @@ export function reachOf(n: StepNode, niche: Niche = 'all') {
   const cost = byClick ? field(r.cpc, cpc) : field(r.cpm, cpm);
   const perPost = field(r.views, bench('views', { platform, followers: r.followers }));
   const budget = r.budget ?? 0;
-  const paidClicks = budget && cost && byClick ? budget / cost.value : 0;
-  const paid = !budget || !cost ? 0 : byClick ? (rate.value > 0 ? paidClicks / rate.value : 0) : (budget / cost.value) * 1000;
+  const price = cost && cost.value > 0 ? cost.value : 0; // a cost of zero (half typed) buys nothing rather than everything
+  const paidClicks = budget && price && byClick ? budget / price : 0;
+  const paid = !budget || !price ? 0 : byClick ? (rate.value > 0 ? paidClicks / rate.value : 0) : (budget / price) * 1000;
   const organic = r.posts ? r.posts * (perPost?.value ?? 0) : r.views ?? 0;
   return { byClick, cost, perPost, rate, paid, organic, views: paid + organic, clicks: (byClick ? paidClicks : paid * rate.value) + organic * rate.value, spend: budget };
 }
@@ -104,17 +115,56 @@ export function seeded(seed: number) {
 // With sources the crowd is always this many journeys, each standing for `scale` people: a campaign of a million
 // clicks stays fast, and one of forty clicks is not decided by the luck of forty draws.
 const CROWD = 20000;
+const GOLDEN = 0.6180339887498949;
+
+/** The pieces by id and the arrows that leave each one. */
+type Graph = { byId: Map<string, Piece>; out: Map<string, AppEdge[]> };
+function graph(nodes: AppNode[], edges: AppEdge[]): Graph {
+  const byId = new Map(nodes.filter(isPiece).map((n) => [n.id, n]));
+  const out = new Map<string, AppEdge[]>();
+  for (const e of edges) if (byId.has(e.source) && byId.has(e.target)) (out.get(e.source) ?? out.set(e.source, []).get(e.source)!).push(e);
+  return { byId, out };
+}
+/*
+ * Emails and messages in a row are a sequence, not a chain of gates. Someone who clicks goes where the sequence
+ * leads: the email's own arrows that are not "the next email", or with none, those of the next email, and so on
+ * down. Someone who does not click receives the next email, if there is one.
+ */
+const inSequence = (g: Graph, id: string) => { const n = g.byId.get(id); return n?.type === 'step' && (n.data.kind === 'email' || n.data.kind === 'message'); };
+const nextInSequence = (g: Graph, id: string) => (g.out.get(id) ?? []).filter((e) => !e.data?.dashed && inSequence(g, e.target));
+/** `id` and the emails and messages after it in its sequence, in order. */
+function sequenceFrom(g: Graph, id: string): string[] {
+  const list: string[] = [];
+  for (let cur: string | undefined = id; cur && !list.includes(cur); cur = nextInSequence(g, cur)[0]?.target) list.push(cur);
+  return list;
+}
+const afterClick = (g: Graph, id: string): AppEdge[] => {
+  for (const cur of sequenceFrom(g, id)) {
+    const own = (g.out.get(cur) ?? []).filter((e) => e.data?.dashed || !inSequence(g, e.target));
+    if (own.length) return own;
+  }
+  return [];
+};
+/**
+ * What a source brings in: its views, and its clicks. For a list that receives a sequence the clicks are the people who
+ * click any of its emails: each email is clicked by its rate of the people who have not clicked yet.
+ * share: of those clickers, the part that clicks at each email. emails: how many emails the sequence has.
+ */
+function source(g: Graph, n: StepNode, niche: Niche) {
+  const r = reachOf(n, niche);
+  if (!inSequence(g, n.id)) return { views: r.views, clicks: r.clicks, share: [1], emails: 1 };
+  let left = 1;
+  const share = sequenceFrom(g, n.id).map((id) => { const rate = rateOf(g.byId.get(id)!, niche).value; const part = left * rate; left *= 1 - rate; return part; });
+  return { views: r.views, clicks: r.views * (1 - left), share: share.map((x) => x / (1 - left || 1)), emails: share.length };
+}
+/** A channel's views and clicks over the window as the simulation counts them (a sequence's clicks included). */
+export const sourceOf = (n: StepNode, nodes: AppNode[], edges: AppEdge[], niche: Niche = 'all') => source(graph(nodes, edges), n, niche);
 
 export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, seed = 7, niche = 'all' }: SimParams): SimResult {
   const pieces = nodes.filter(isPiece);
-  const byId = new Map(pieces.map((n) => [n.id, n]));
-  const out = new Map<string, AppEdge[]>();
-  const hasIn = new Set<string>();
-  for (const e of edges) {
-    if (!byId.has(e.source) || !byId.has(e.target)) continue;
-    (out.get(e.source) ?? out.set(e.source, []).get(e.source)!).push(e);
-    if (!e.data?.dashed) hasIn.add(e.target);
-  }
+  const g = graph(nodes, edges);
+  const { byId, out } = g;
+  const hasIn = new Set(edges.filter((e) => byId.has(e.source) && byId.has(e.target) && !e.data?.dashed).map((e) => e.target));
   const starts = pieces.filter((n) => n.type === 'step' && n.data.kind === 'start').map((n) => n.id);
   if (!starts.length) starts.push(...pieces.filter((n) => !hasIn.has(n.id)).map((n) => n.id));
   // Conversion = reaching a goal; with no goal on the map, any piece where the arrows end.
@@ -122,44 +172,17 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   if (!goals.size) goals = new Set(pieces.filter((n) => !out.has(n.id)).map((n) => n.id));
   const rate = new Map(pieces.map((n) => [n.id, rateOf(n, niche).value]));
 
-  /*
-   * Emails and messages in a row are a sequence, not a chain of gates. Someone who clicks goes where the sequence
-   * leads: the email's own arrows that are not "the next email", or with none, those of the next email, and so on
-   * down. Someone who does not click receives the next email, if there is one.
-   */
-  const inSequence = (id: string) => { const n = byId.get(id); return n?.type === 'step' && (n.data.kind === 'email' || n.data.kind === 'message'); };
-  const nextInSequence = (id: string) => (out.get(id) ?? []).filter((e) => !e.data?.dashed && inSequence(e.target));
-  const afterClick = (id: string): AppEdge[] => {
-    const seen = new Set<string>();
-    for (let cur: string | undefined = id; cur && !seen.has(cur); cur = nextInSequence(cur)[0]?.target) {
-      seen.add(cur);
-      const own = (out.get(cur) ?? []).filter((e) => e.data?.dashed || !inSequence(e.target));
-      if (own.length) return own;
-    }
-    return [];
-  };
-
   // The sources: steps whose budget or posts bring views in. Their clickers are the crowd.
   const seen = new Map<string, number>();
   const clicks = new Map<string, number>();
-  const sources: { id: string; share: number[] }[] = []; // share: of the clickers, who clicks at which email of the sequence
+  const sources: { id: string; share: number[] }[] = [];
   for (const n of pieces) {
     if (n.type !== 'step' || !n.data.reach || !REACH_KINDS.includes(n.data.kind)) continue;
-    const r = reachOf(n, niche);
-    if (!(r.views > 0)) continue;
-    seen.set(n.id, r.views);
-    if (!inSequence(n.id)) { clicks.set(n.id, r.clicks); sources.push({ id: n.id, share: [1] }); continue; }
-    // A list that receives a sequence: each email is clicked by its rate of the people who have not clicked yet.
-    const share: number[] = [];
-    let left = 1;
-    const walked = new Set<string>();
-    for (let cur: string | undefined = n.id; cur && !walked.has(cur); cur = nextInSequence(cur)[0]?.target) {
-      walked.add(cur);
-      share.push(left * rate.get(cur)!);
-      left *= 1 - rate.get(cur)!;
-    }
-    clicks.set(n.id, r.views * (1 - left));
-    sources.push({ id: n.id, share: share.map((x) => x / (1 - left || 1)) });
+    const s = source(g, n, niche);
+    if (!(s.views > 0)) continue;
+    seen.set(n.id, s.views);
+    clicks.set(n.id, s.clicks);
+    sources.push({ id: n.id, share: s.share });
   }
   const totalClicks = [...clicks.values()].reduce((a, b) => a + b, 0);
   const crowd = sources.map((s) => (totalClicks > 0 ? Math.round((CROWD * clicks.get(s.id)!) / totalClicks) : 0));
@@ -171,8 +194,12 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   const journeys: Journey[] = [];
   const times: number[] = [];
 
-  /** One person from `start`. unclicked: how many emails of the source's sequence they let pass before clicking; -1 = no source, every gate is rolled. */
-  const walk = (start: string, rand: () => number, unclicked: number) => {
+  /**
+   * One person from `start`. rand: the times (when they enter, how long each piece takes). draw: who passes a piece
+   * and which arrow they take. unclicked: how many emails of the source's sequence they let pass before clicking;
+   * -1 = no source, every gate is rolled.
+   */
+  const walk = (start: string, rand: () => number, draw: (id: string, what: 0 | 1) => number, unclicked: number) => {
     const wait = (mean: number) => (mean > 0 ? -Math.log(1 - rand()) * mean : 0.02);
     const entered = rand() * days;
     const j: Journey = { start, entered, hops: [], converted: false, dropped: false };
@@ -185,16 +212,16 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
       const outs = out.get(at) ?? [];
       if (!outs.length) { j.dropped = true; break; }
       // Someone who came in from a source has already clicked it: that gate is not rolled again.
-      const passes = () => (unclicked > 0 ? (unclicked--, false) : unclicked === 0 ? (unclicked = -1, true) : rand() < rate.get(at)!);
+      const passes = () => (unclicked > 0 ? (unclicked--, false) : unclicked === 0 ? (unclicked = -1, true) : draw(at, 0) < rate.get(at)!);
       let next: AppEdge;
       if (n.type === 'decision') {
         const yes = outs.find((e) => answerOf(e.label) === 'yes');
         const no = outs.find((e) => answerOf(e.label) === 'no');
-        next = (rand() < rate.get(at)! ? yes : no) ?? outs[Math.floor(rand() * outs.length)];
+        next = (draw(at, 0) < rate.get(at)! ? yes : no) ?? outs[Math.floor(draw(at, 1) * outs.length)];
       } else {
-        const ways = inSequence(at) ? (passes() ? afterClick(at) : nextInSequence(at)) : passes() ? outs : [];
+        const ways = inSequence(g, at) ? (passes() ? afterClick(g, at) : nextInSequence(g, at)) : passes() ? outs : [];
         if (!ways.length) { j.dropped = true; break; }
-        next = ways[Math.floor(rand() * ways.length)];
+        next = ways[Math.floor(draw(at, 1) * ways.length)];
       }
       const t1 = t + wait(daysOf(n));
       if (t1 > days) break; // still on the way when the window closes
@@ -206,21 +233,26 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
     journeys.push(j);
   };
 
+  const rand = seeded(seed);
   if (sources.length) {
-    // Each person has their own random stream, named by their source and their number in it: a bigger budget adds
-    // people and leaves the fate of the ones already there as it was, so a forecast never falls when a budget rises.
-    sources.forEach((s, si) => {
+    /*
+     * A forecast must not move with luck: of every hundred people who reach a 7% page, seven go on. So with sources
+     * a piece deals its share out evenly instead of rolling for each person: the k-th person it judges gets the k-th
+     * number of a sequence that fills 0..1 evenly (a start of its own, then steps of the golden ratio). Only the
+     * times stay random. The forecast then follows the arithmetic, and a bigger budget never gives a smaller one.
+     */
+    const dealt = new Map<string, number>();
+    const even = (id: string, what: number) => { const key = what + id; const v = ((dealt.get(key) ?? rand()) + GOLDEN) % 1; dealt.set(key, v); return v; };
+    for (const [si, s] of sources.entries()) {
       for (let k = 0; k < crowd[si]; k++) {
-        const rand = seeded(seed ^ Math.imul(si + 1, 0x85ebca6b) ^ Math.imul(k + 1, 0x9e3779b1));
-        let u = rand();
+        let u = even(s.id, 2);
         let at = 0;
         while (at < s.share.length - 1 && u >= s.share[at]) u -= s.share[at++];
-        walk(s.id, rand, at);
+        walk(s.id, rand, even, at);
       }
-    });
+    }
   } else {
-    const rand = seeded(seed);
-    for (let i = 0; starts.length && i < people; i++) walk(starts[i % starts.length], rand, -1);
+    for (let i = 0; starts.length && i < people; i++) walk(starts[i % starts.length], rand, rand, -1);
   }
   times.sort((a, b) => a - b);
   return {

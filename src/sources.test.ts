@@ -59,7 +59,7 @@ test('with a source on the map, people enter there: only the clickers, each jour
   assert.equal(r.entered, 391);
   assert.equal(r.visits.get('s'), undefined);
   assert.equal(r.visits.get('p'), 391, 'every clicker is past the ad: its click rate is not rolled a second time');
-  near(r.converted, 391.48 * 0.5, 0.03);
+  near(r.converted, 391.48 * 0.5, 0.01);
   // A source that needs no arrow from the start, and a step that cannot be one (a page) even with numbers on it.
   const loose = simulate([meta({ budget: 400 }), step('p', 'page', { rate: 1, reach: { views: 9999 } }), step('g', 'goal')], chain('meta', 'p', 'g'), { people: 10, days: 30 });
   assert.deepEqual([...loose.seen.keys()], ['meta']);
@@ -91,11 +91,11 @@ test('the forecast: a row per channel, totals, and the target', () => {
   assert.deepEqual(f.rows.map((r) => r.id), ['meta', 'ig', 'yt']);
   near(m.views, 20283.98, 1e-6);
   near(m.clicks, 391.48, 1e-4);
-  near(m.reached, 39.148, 0.08); // a tenth of its clickers, within the noise of 5,000 simulated journeys
+  near(m.reached, 39.148, 0.01); // a tenth of its clickers: the share is dealt evenly, so the forecast follows the arithmetic
   near(m.perResult!, 400 / m.reached, 1e-9);
   assert.deepEqual([ig.views, ig.cost, ig.perResult], [38700, 0, null]);
   near(ig.clicks, 1161, 1e-9);
-  near(ig.reached, 116.1, 0.06);
+  near(ig.reached, 116.1, 0.01);
   assert.deepEqual([yt.views, yt.clicks, yt.reached, yt.cost, yt.perResult], [0, 0, 0, 100, null], 'money with no published cost: it costs, it brings nobody yet');
   near(f.total.views, 58983.98, 1e-6);
   assert.equal(f.total.cost, 500);
@@ -106,13 +106,15 @@ test('the forecast: a row per channel, totals, and the target', () => {
   assert.equal(forecast(simulate(nodes, edges, { people: 10, days: 30 }), nodes).short, null, 'no target set');
 });
 
-test('the same plan gives the same forecast, and a bigger budget never a smaller one', () => {
+test('the same plan gives the same forecast, it follows the arithmetic, and a bigger budget never gives a smaller one', () => {
   const build = (budget: number): [AppNode[], ReturnType<typeof chain>] =>
     [[meta({ budget }), step('p', 'page', { rate: 0.07 }), step('f', 'form', { rate: 0.4 }), step('g', 'goal')], chain('meta', 'p', 'f', 'g')];
   const reached = (budget: number) => { const [n, e] = build(budget); return forecast(simulate(n, e, { people: 10, days: 30 }), n).total.reached; };
   assert.equal(reached(400), reached(400));
   near(reached(800), reached(400) * 2, 1e-9); // the same 20,000 journeys, each standing for twice the people
-  near(reached(400), 391.48 * 0.07 * 0.4, 0.1);
+  let last = 0;
+  for (const budget of [100, 150, 400, 410, 900, 5000]) { const now = reached(budget); assert.ok(now > last, `${budget}: ${now} after ${last}`); last = now; }
+  near(reached(400), 391.48 * 0.07 * 0.4, 0.01); // 10.96 people: clicks x 7% x 40%
 });
 
 test('three emails at 2% each send about 5.9% on, not 0.0008%', () => {
