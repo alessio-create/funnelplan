@@ -21,6 +21,7 @@ export type EditorApi = {
   busy: boolean; writing: string | null; todoBusy: string | null;
   draft: Draft | null;
   focusReq: { id: string; at: number } | null;
+  focused: () => void; // the request was served: a later remount (back to the Feed, the panel reopened) must not take the cursor again
   onData: (id: string, patch: Partial<StepData> & { label?: string }) => void;
   write: (id: string, instruction: string, opts?: WriteOpts) => void;
   keep: (i: number) => void; discard: () => void; retry: () => void; stop: () => void;
@@ -83,6 +84,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
     if (!el) return;
     if (mode === 'panel') { el.closest('.d-body-scroll')?.scrollTo({ top: 0 }); el.focus({ preventScroll: true }); }
     else { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
+    x.focused();
   }, [x.focusReq]);
 
   const run = () => { if (!x.busy) { x.write(id, instruction.trim(), { variants: /\b3 variants\b/i.test(instruction) }); setInstruction(''); } };

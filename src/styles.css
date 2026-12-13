@@ -944,7 +944,8 @@ details.lib-note p { margin: 6px 0 0; }
 
 /* A page's content: its sections, inline. */
 .se-sections { display: flex; flex-direction: column; gap: 6px; }
-.se .sec-fields textarea { background: var(--surface); }
+.se .sec-fields textarea { background: var(--surface); width: 100%; }
+.se .sec-fields label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); }
 .feed-card .sec-fields input, .feed-card .sec-fields select { background: var(--surface); }
 .se-write-sec { align-self: flex-start; }
 .se-page-tools, .se-live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

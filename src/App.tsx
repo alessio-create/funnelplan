@@ -797,7 +797,7 @@ function Editor() {
   };
   const editor: EditorApi = {
     nodes, edges, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
-    draft, focusReq, onData: editData,
+    draft, focusReq, focused: () => setFocusReq(null), onData: editData,
     write: (id, instruction, opts) => { runWrite(id, instruction, opts); },
     keep: keepDraft, discard: () => setDraft(null), retry: retryDraft, stop,
     todo: runTodo, nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
