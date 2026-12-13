@@ -1,0 +1,57 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Builders and marketers mapping their own funnels and launches: solo builders, people who build with AI app builders ("vibe-coders"), and small marketing teams. They have a strategy in their head or in a whiteboard tool and need to see every touchpoint in order, write what each step says, and check that the journey holds together before they build pages or spend on ads.
+
+## Product Purpose
+
+Sitemap Studio turns a funnel, a page or a strategy into a map you can see, click, write in and share. Success means a person goes from an idea to a complete customer journey (every touchpoint, the decisions between them, the content of each step) in one sitting, and trusts it enough to build from it.
+
+## Positioning
+
+A free, open-source, local journey builder where Claude works as a collaborator through the person's own Claude subscription: Claude draws the map from a description, writes each step, comments, and edits the map live through an MCP server. No account and no cloud: it runs on the person's computer, and Claude runs through the Claude Code they already have. A map's health check and a journey simulation say whether the strategy holds up, not only how it looks.
+
+## Operating Context
+
+- Runs on the person's own computer (`npm run dev`); the map autosaves in the browser and in `~/.sitemap-studio/map.json`, shared with Claude.
+- Claude runs through Claude Code, signed in with the person's subscription; Claude Code sessions in the repo get the `sitemap-studio` MCP tools.
+- Maps move as `.json` files, share links that carry the whole map in the URL, and PNG/SVG exports for decks and documents.
+- Replaces maps drawn by hand in whiteboard tools (FigJam). A static copy of the editor (no Claude) can be hosted at sitemapstudio.xyz.
+
+## Capabilities and Constraints
+
+- Three views of one map: **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
+- Pieces: touchpoints (start, ad, social, content, email, message, page, form, call, booking, payment, community, list, system, task, goal), yes/no decisions, lanes, sticky notes; arrows can loop back (dashed).
+- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers. Pages and forms also carry their sections, top to bottom.
+- Copy as prompt: the pages of the map, in reading order with sections and copy, as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor). This carries over the core of the earlier hosted sitemap builder.
+- Map health: a 0-100 score and a list of what to fix (no goal, unconnected pieces, dead ends, decisions without Yes/No, unreachable loops, missing descriptions or content).
+- Simulation rates and days are example assumptions, not benchmarks; the app must say so wherever they appear until sourced benchmarks exist.
+- Interface language: English only.
+- Undecided: sourced per-channel benchmarks for the simulation; importing a live page from its URL.
+
+## Brand Commitments
+
+- Name: **Sitemap Studio**; domain sitemapstudio.xyz (to be pointed at the open-source build).
+- Design direction: black only (no theme switch), minimal, the look and speed of the floorplan code maps; no purple accents.
+- License: MIT. Made by Alessio D'Aleo.
+
+## Evidence on Hand
+
+- Five starter maps drawn from the author's own FigJam work: acquisition system map, pre-launch growth engine, 3-phase launch plan, ad-to-booked-call journey, client delivery tracker (`src/templates.ts`).
+- A real map drawn by Claude through the author's subscription (webinar funnel, 22 pieces, health 97) via `npm run try-map`.
+- No users, testimonials, usage numbers or benchmarks exist yet: never invent them.
+
+## Product Principles
+
+1. The journey comes first: every feature must help someone see, write or check the path a person takes, in order.
+2. Claude is a collaborator inside the map, never a separate chat: what Claude does lands on the cards, visibly and undoably.
+3. Local and owned: no account, no cloud; the person's map is a file they keep.
+4. Say what is assumed: example numbers and unverified claims are labelled, never dressed up as facts.
+5. Free and open source: nothing on screen sells a paid plan.

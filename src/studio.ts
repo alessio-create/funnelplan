@@ -1,0 +1,225 @@
+import { KIND_COLOR, KIND_KEYS, hasSections, makeEdge, type AppEdge, type AppNode, type Kind, type MapDoc, type StepNode } from './model.ts';
+import { PLATFORMS, platformById } from './platforms.ts';
+import { feedOrder, layout } from './flow.ts';
+
+export class StudioError extends Error {}
+
+
+// Claude runs on this machine through Claude Code and the person's own Claude subscription,
+// via the local endpoint in server/bridge.ts. No API key anywhere.
+type Ask = { system: string; prompt: string; schema?: object };
+
+async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => void): Promise<{ text: string; structured?: unknown }> {
+  let res: Response;
+  try {
+    res = await fetch('/api/claude', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-sitemap-studio': '1' }, body: JSON.stringify(req), signal,
+    });
+  } catch (e) {
+    if (signal.aborted) throw new StudioError('Stopped.');
+    throw new StudioError('Claude is not connected. Start the app with npm run dev on your computer.');
+  }
+  if (!res.ok || !res.body) throw new StudioError('Claude is not connected. Start the app with npm run dev on your computer.');
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line) as { t?: string; done?: boolean; text?: string; structured?: unknown; error?: string };
+        if (ev.t) onText(ev.t);
+        if (ev.error) throw new StudioError(ev.error);
+        if (ev.done) return { text: ev.text ?? '', structured: ev.structured };
+      }
+    }
+  } catch (e) {
+    if (signal.aborted) throw new StudioError('Stopped.');
+    throw e instanceof StudioError ? e : new StudioError('The connection to Claude dropped. Try again.');
+  }
+  if (signal.aborted) throw new StudioError('Stopped.');
+  throw new StudioError('Claude ended without an answer. Try again.');
+}
+
+/** Whether Claude Code is reachable on this machine. */
+/** local: false = no bridge answered (a static, hosted copy); Claude only works when the app runs on your computer. */
+export async function claudeStatus(): Promise<{ connected: boolean; version?: string; local: boolean }> {
+  try {
+    const r = await fetch('/api/claude/status', { headers: { 'x-sitemap-studio': '1' } });
+    const type = r.headers.get('content-type') ?? '';
+    if (!r.ok || !type.includes('json')) return { connected: false, local: false };
+    return { ...(await r.json()), local: true };
+  } catch {
+    return { connected: false, local: false };
+  }
+}
+
+
+const MAP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'description', 'nodes', 'edges'],
+  properties: {
+    name: { type: 'string' },
+    description: { type: 'string' },
+    nodes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'label', 'kind', 'description', 'platform', 'sections'],
+        properties: {
+          id: { type: 'string' },
+          label: { type: 'string' },
+          kind: { type: 'string', enum: [...KIND_KEYS, 'decision'] },
+          description: { type: 'string' },
+          platform: { type: 'string', enum: ['', ...PLATFORMS.map((p) => p.id)] },
+          sections: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    edges: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source', 'target', 'label', 'dashed'],
+        properties: {
+          source: { type: 'string' },
+          target: { type: 'string' },
+          label: { type: 'string' },
+          dashed: { type: 'boolean' },
+        },
+      },
+    },
+  },
+} as const;
+
+const MAP_SYSTEM = `You design customer-journey and funnel maps for Sitemap Studio, a visual canvas used by marketers and builders.
+A map is a set of pieces a person meets on the way to buying, joined by arrows in the order they meet them.
+Each node is one touchpoint (an ad, a post, a page, a form, an email, a message, a call, a booking, a payment, a community space, a list, an internal system, a task, a goal) or a yes/no decision (kind "decision", label phrased as a short question).
+Rules:
+- 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
+- Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
+- A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
+- Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
+- When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
+- For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7 short names, such as Hero, Benefits, How it works, Testimonials, FAQ, Call to action). Leave it empty for every other piece.
+- Write in the language the person used.`;
+
+type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: string[] };
+export type AiMap = { name: string; description: string; nodes: AiNode[]; edges: { source: string; target: string; label: string; dashed: boolean }[] };
+
+/** Untrusted model output -> nodes and edges, keeping positions of pieces that already exist. */
+export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
+  const nodesIn = Array.isArray(ai.nodes) ? ai.nodes.slice(0, 60) : [];
+  const ids = new Set<string>();
+  const clean = nodesIn.filter((n) => typeof n?.id === 'string' && n.id && !ids.has(n.id) && ids.add(n.id));
+  const edgesIn = (Array.isArray(ai.edges) ? ai.edges : []).filter((e) => ids.has(e?.source) && ids.has(e?.target));
+  const old = new Map(keep.map((n) => [n.id, n]));
+  const fresh = layout(
+    clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : n.id)),
+    edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed })),
+  );
+  const anchor = keep.length ? { x: Math.max(...keep.map((n) => n.position.x)) + 320, y: 0 } : { x: 0, y: 0 };
+
+  const nodes: AppNode[] = clean.map((n) => {
+    const prev = old.get(n.id);
+    const position = prev?.position ?? { x: fresh[n.id].x + anchor.x, y: fresh[n.id].y + anchor.y };
+    const label = String(n.label ?? '').slice(0, 200);
+    if (n.kind === 'decision') return { id: n.id, type: 'decision', position, data: { label } };
+    const kind = (KIND_KEYS as readonly string[]).includes(n.kind) ? n.kind : 'page';
+    const prevData = prev?.type === 'step' ? prev.data : undefined;
+    return {
+      id: n.id, type: 'step', position,
+      data: {
+        ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
+        platform: platformById(n.platform) ? n.platform : prevData?.platform,
+        sections: hasSections(kind) && Array.isArray(n.sections) && n.sections.length
+          ? n.sections.filter((x) => typeof x === 'string' && x.trim()).slice(0, 40).map((x) => x.slice(0, 120)) : prevData?.sections,
+      },
+    };
+  });
+  // Lanes and sticky notes are the person's own: Claude never sees or removes them.
+  const extras = keep.filter((n) => n.type === 'lane' || n.type === 'note');
+  const edges: AppEdge[] = edgesIn.map((e, i) => makeEdge({
+    id: `ai${i}-${e.source}-${e.target}`, source: e.source, target: e.target,
+    sourceHandle: 'r', targetHandle: 'l', label: String(e.label ?? '').slice(0, 40), dashed: !!e.dashed,
+  }));
+  return { version: 1, name: String(ai.name ?? '').slice(0, 120) || 'Untitled map', description: String(ai.description ?? '').slice(0, 600) || undefined, nodes: [...extras, ...nodes], edges };
+}
+
+function mapForPrompt(doc: MapDoc) {
+  const order = feedOrder(doc.nodes, doc.edges);
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  return JSON.stringify({
+    name: doc.name,
+    description: doc.description ?? '',
+    nodes: order.map((id) => {
+      const n = byId.get(id)!;
+      return n.type === 'decision'
+        ? { id, label: n.data.label, kind: 'decision', description: '', platform: '', sections: [] }
+        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: (n as StepNode).data.sections ?? [] };
+    }),
+    edges: doc.edges.map((e) => ({ source: e.source, target: e.target, label: typeof e.label === 'string' ? e.label : '', dashed: !!e.data?.dashed })),
+  });
+}
+
+
+/** The exact request sent to draw or change a map (also used by `npm run try-map`). */
+export function mapRequest(prompt: string, current: MapDoc | null): Ask {
+  const content = current
+    ? `Here is the current map as JSON:\n${mapForPrompt(current)}\n\nChange it as follows, and return the whole updated map. Keep the id of every node you keep.\n\n${prompt}`
+    : prompt;
+  return { system: MAP_SYSTEM, prompt: content, schema: MAP_SCHEMA };
+}
+
+/** Claude's answer to a map request: the structured output, else the JSON inside the text. */
+export function parseMap(out: { text: string; structured?: unknown }): AiMap {
+  if (out.structured && typeof out.structured === 'object') return out.structured as AiMap;
+  const t = out.text.replace(/```(?:json)?/g, '');
+  const a = t.indexOf('{');
+  const b = t.lastIndexOf('}');
+  try { return JSON.parse(t.slice(a, b + 1)); } catch { throw new StudioError('Claude returned something that is not a map. Try again.'); }
+}
+
+/** Draw a new map from a description, or change the current one when `current` is given. */
+export async function drawMap(prompt: string, current: MapDoc | null, signal: AbortSignal, onProgress: (chars: number) => void): Promise<MapDoc> {
+  let chars = 0;
+  const out = await ask(mapRequest(prompt, current), signal, (t) => { chars += t.length; onProgress(chars); });
+  const doc = toDoc(parseMap(out), current?.nodes ?? []);
+  if (!doc.nodes.some((n) => n.type === 'step' || n.type === 'decision')) throw new StudioError('Claude returned an empty map. Try describing it differently.');
+  return doc;
+}
+
+const WRITE_SYSTEM = `You write the real content for one piece of a customer-journey map: the email itself, the ad copy, the page outline with its headline, the call script, the post, the form questions, whatever the piece is.
+Write the piece ready to use, not advice about it. No preamble, no closing remarks, no markdown headings.
+Use short paragraphs. Use "- " for lists. Fit what comes before and after it in the journey.
+Write in the language of the map.`;
+
+/** Stream the content of one step into `onText`. Returns the full text. */
+export async function writeStep(doc: MapDoc, stepId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const step = byId.get(stepId);
+  if (!step || step.type !== 'step') throw new StudioError('Pick a step on the map first.');
+  const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : id; };
+  const from = doc.edges.filter((e) => e.target === stepId).map((e) => name(e.source));
+  const to = doc.edges.filter((e) => e.source === stepId).map((e) => `${e.label ? `${e.label}: ` : ''}${name(e.target)}`);
+  const parts = [
+    `The map:\n${mapForPrompt(doc)}`,
+    `Write the piece "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
+    from.length ? `People arrive from: ${from.join(', ')}.` : '',
+    to.length ? `Next they go to: ${to.join(', ')}.` : '',
+    step.data.body ? `Current draft, to improve:\n${step.data.body}` : '',
+    instruction ? `Instruction: ${instruction}` : '',
+  ].filter(Boolean);
+  let full = '';
+  const out = await ask({ system: WRITE_SYSTEM, prompt: parts.join('\n\n') }, signal, (t) => { full += t; onText(full); });
+  if (out.text && out.text !== full) onText(out.text);
+  return out.text || full;
+}

@@ -1,0 +1,319 @@
+---
+name: Sitemap Studio
+description: A dark drafting table for customer journeys and funnels, drawn with Claude.
+colors:
+  canvas-black: "#0e0e0e"
+  panel-black: "#131313"
+  card-charcoal: "#161616"
+  raised-graphite: "#1b1b1b"
+  hover-graphite: "#222222"
+  hairline: "#262626"
+  hairline-strong: "#343434"
+  dot-grey: "#2a2a2a"
+  edge-grey: "#4a4a4a"
+  ink-faint: "#5a5a5a"
+  ink-muted: "#8a8a8a"
+  chalk: "#ececec"
+  selection-white: "#d6d6d6"
+  written-green: "#4ade80"
+  run-green: "#3fbf7f"
+  leak-red: "#ef6461"
+  danger-rose: "#f28b8b"
+  decision-amber: "#e9b949"
+  sticky-brown: "#2a2618"
+  sticky-cream: "#f3e6b5"
+  accent-yellow: "#e9b949"
+  accent-orange: "#f08a4b"
+  accent-pink: "#ec6fb0"
+  accent-blue: "#5b9dff"
+  accent-green: "#3fbf7f"
+  accent-red: "#ef6461"
+  accent-gray: "#8b8b8b"
+typography:
+  display:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "34px"
+    fontWeight: 700
+    lineHeight: 1
+    letterSpacing: "-0.03em"
+  headline:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "22px"
+    fontWeight: 700
+    lineHeight: 1.25
+    letterSpacing: "-0.015em"
+  feed-title:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 650
+    lineHeight: 1.3
+    letterSpacing: "-0.01em"
+  title:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: "-0.005em"
+  body:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.45
+  body-small:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "12.5px"
+    fontWeight: 400
+    lineHeight: 1.5
+  label:
+    fontFamily: "JetBrains Mono Variable, ui-monospace, monospace"
+    fontSize: "11px"
+    fontWeight: 500
+    lineHeight: 1.4
+    letterSpacing: "0.07em"
+  meta:
+    fontFamily: "JetBrains Mono Variable, ui-monospace, monospace"
+    fontSize: "11px"
+    fontWeight: 500
+    lineHeight: 1
+rounded:
+  xs: "5px"
+  sm: "6px"
+  md: "8px"
+  lg: "10px"
+  xl: "12px"
+  panel: "14px"
+  full: "999px"
+spacing:
+  hair: "2px"
+  xs: "4px"
+  sm: "6px"
+  md: "8px"
+  lg: "10px"
+  xl: "14px"
+  panel: "20px"
+components:
+  button-primary:
+    backgroundColor: "{colors.chalk}"
+    textColor: "{colors.canvas-black}"
+    rounded: "{rounded.md}"
+    padding: "0 11px"
+    height: "32px"
+  button-ghost:
+    backgroundColor: "transparent"
+    textColor: "{colors.chalk}"
+    rounded: "{rounded.md}"
+    padding: "0 11px"
+    height: "32px"
+  button-ghost-hover:
+    backgroundColor: "{colors.hover-graphite}"
+  segmented-views:
+    backgroundColor: "{colors.raised-graphite}"
+    textColor: "{colors.ink-muted}"
+    rounded: "{rounded.lg}"
+    padding: "3px"
+  segmented-views-on:
+    backgroundColor: "{colors.hover-graphite}"
+    textColor: "{colors.chalk}"
+  card-step:
+    backgroundColor: "{colors.card-charcoal}"
+    textColor: "{colors.chalk}"
+    typography: "{typography.title}"
+    rounded: "{rounded.xl}"
+    padding: "14px 15px 12px"
+    width: "264px"
+  card-step-mini:
+    backgroundColor: "{colors.card-charcoal}"
+    rounded: "{rounded.xl}"
+    padding: "10px 14px 10px 10px"
+  status-chip:
+    backgroundColor: "{colors.raised-graphite}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.meta}"
+    rounded: "{rounded.sm}"
+    padding: "0 8px"
+    height: "22px"
+  status-chip-written:
+    textColor: "{colors.written-green}"
+  input-field:
+    backgroundColor: "{colors.raised-graphite}"
+    textColor: "{colors.chalk}"
+    rounded: "{rounded.lg}"
+    padding: "9px 11px"
+  popover:
+    backgroundColor: "{colors.card-charcoal}"
+    rounded: "{rounded.panel}"
+    padding: "10px"
+    width: "360px"
+  detail-panel:
+    backgroundColor: "{colors.panel-black}"
+    textColor: "{colors.chalk}"
+    padding: "18px 20px"
+    width: "380px"
+---
+
+# Design System: Sitemap Studio
+
+## Overview
+
+**Creative North Star: "The Night Blueprint"**
+
+Sitemap Studio is a dark drafting table. The canvas is a sheet of near-black paper ruled with a fine dot grid, the cards are cut from one shade lighter, and the arrows are drawn in thin grey ink. The strategy is the drawing: every pixel of chrome exists to frame the map and then get out of its way. Color is not decoration here, it is information. A card's accent says what kind of touchpoint it is; green says something is written, running, or connected; red says a person leaks out or a link is broken.
+
+The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfaces separated by shade, hairline borders, white type, one bright thing at a time. The tool must stay fast to read at a glance and calm to work in for an hour. What it rejects is equally deliberate: no purple, no theme toggle (black only), no glossy gradients or glows on cards, no boxes nested inside boxes, no default grey browser scrollbars.
+
+**Key Characteristics:**
+- Near-black canvas with a fine dot grid; cards one tone lighter, flat, with a single hairline border.
+- White is the selection and action color; accents live only in small icon chips.
+- Mono type for numbers, counts and labels; Inter for everything people read and write.
+- Depth by shade, not shadow; shadows only on things that float above the canvas.
+- Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
+- A steady camera: opening or closing the side panel keeps your zoom and slides the view by half the panel; only a map shown whole is fitted again.
+
+## Colors
+
+A grey-scale studio lit by small, purposeful accents: seven card hues, one green for "done or live", one red for "lost or broken", amber for choices.
+
+### Primary
+- **Chalk** (#ececec): all primary text, the primary button fill, the send button, the toast. The one "bright" in the interface.
+- **Selection White** (#d6d6d6): the border of a selected card or decision, with a faint white ring (3px at 7% white). Selection is never colored.
+
+### Secondary
+- **Written Green** (#4ade80): status only. A card's "N words" chip, the connected-to-Claude dot.
+- **Run Green** (#3fbf7f): the simulation. Switches when on, the goal badge, the conversion number, the progress line.
+- **Leak Red** (#ef6461): people dropping out in the simulation, high-severity health issues, disconnected Claude.
+- **Decision Amber** (#e9b949): decisions (Yes/No diamonds) and medium-severity issues.
+- **Danger Rose** (#f28b8b): destructive ghost buttons (delete).
+
+### Tertiary
+The card accents, one per kind of touchpoint, applied only as a 16% tint behind the icon chip (`color-mix(in oklab, accent 16%, card-charcoal)`) with the icon at 85% accent mixed toward white:
+- **Accent Blue** (#5b9dff): ads, email, tasks.
+- **Accent Pink** (#ec6fb0): social, community.
+- **Accent Yellow** (#e9b949): pages, forms.
+- **Accent Green** (#3fbf7f): start, booking, payment.
+- **Accent Red** (#ef6461): calls, the goal.
+- **Accent Orange** (#f08a4b): messages (DMs, WhatsApp, chat).
+- **Accent Gray** (#8b8b8b): content, data, systems.
+
+### Neutral
+- **Canvas Black** (#0e0e0e): the page and canvas background, edge-label backgrounds.
+- **Panel Black** (#131313): the detail panel body, a half step below cards so cards read as objects.
+- **Card Charcoal** (#161616): cards, popovers, panel headers and footers, the Claude bar.
+- **Raised Graphite** (#1b1b1b): inputs, status chips, segmented controls, comment boxes.
+- **Hover Graphite** (#222222): hover fill on ghost buttons and menu rows, the active view.
+- **Hairline** (#262626) and **Hairline Strong** (#343434): every border and divider; strong for hover, focus and floating panels.
+- **Dot Grey** (#2a2a2a): canvas dots. **Edge Grey** (#4a4a4a): arrows at rest.
+- **Ink Muted** (#8a8a8a, 5.2:1 on cards): descriptions, card meta, secondary labels, counters and placeholders. **Ink Faint** (#5a5a5a): decoration only (the breadcrumb slash, disabled hints), never text someone has to read.
+- **Sticky Brown / Sticky Cream** (#2a2618 / #f3e6b5): free notes on the canvas.
+
+### Named Rules
+**The No Purple Rule.** Purple is banned everywhere, accents included. Maps saved with a purple accent load as gray.
+
+**The White Is Selection Rule.** A selected card, decision, edge or streaming field turns white-bordered, never accent-colored. Accent color never signals state.
+
+**The Color Is Information Rule.** Green means written, running or connected; red means lost or broken; amber means a choice. If a color does not carry one of those meanings or a card's kind, it is grey.
+
+## Typography
+
+**Body Font:** Inter Variable (fallback system-ui, sans-serif). Neutral and dense, it carries every name, description and piece of written content.
+**Label / Mono Font:** JetBrains Mono Variable (fallback ui-monospace, monospace). Numbers, counts, step tags, keyboard keys, section labels and edge labels: anything that is a value rather than prose.
+
+### Hierarchy
+- **Display** (700, 34px, line-height 1, -0.03em): the health score number only.
+- **Headline** (700, 22px, 1.25, -0.015em): the selected piece's title in the detail panel; map name in the overview.
+- **Feed Title** (650, 18px, -0.01em): each step in the Feed view.
+- **Title** (600, 15px, 1.25): card titles, three lines at most, whole words (a word longer than the line breaks).
+- **Body** (400, 14px, 1.45): base text, inputs, descriptions in panels.
+- **Body Small** (400, 12.5px, 1.5): card descriptions (clamped to 3 lines), comments, peek text.
+- **Label** (mono 500, 11px, uppercase, 0.07em; 11px is the floor for any label or number): section headings in panels (Content, Comments); popover group labels at 10.5px, 0.08em.
+- **Meta** (mono 500, 11px): status chips, step tags (`01`), comment counts, rates.
+
+## Layout
+
+A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right), the canvas filling the rest, a 380px detail panel docked right when a piece is selected. The left tool rail floats over the canvas (36px buttons, 2px gaps) and folds to two columns below 820px window height; the minimap hides below 720px. The Claude bar floats 20px above the bottom, centered on the visible canvas (max 760px wide).
+
+Spacing runs on small steps: 2px between rail tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left.
+
+Cards are a fixed 264px wide (decisions 132px square); the layout engine lays them out left-to-right or top-to-bottom and pushes overlaps apart, so every card stays fully visible.
+
+## Elevation & Depth
+
+Flat and tonal. Surfaces step up by shade (Canvas Black, Panel Black, Card Charcoal, Raised Graphite, Hover Graphite) and are separated by hairline borders. Cards on the canvas carry no shadow at all.
+
+Shadows exist only for things that float over the canvas:
+
+**Shadow Vocabulary**
+- **Menu** (`0 24px 60px rgba(0,0,0,0.55)`): popovers (map menu, Display, Export).
+- **Peek** (`0 18px 44px rgba(0,0,0,0.55)`): the hover description and the touchpoints flyout.
+- **Rail** (`0 12px 32px rgba(0,0,0,0.4)`): the left tool rail.
+- **Bar** (`0 12px 40px rgba(0,0,0,0.35)`): the Claude bar and simulation bar.
+- **Selection ring** (`0 0 0 3px rgba(255,255,255,0.07)`): a selected card or decision.
+
+**The Flat Card Rule.** A card on the canvas never gets a drop shadow, gradient fill or glow. If it needs to stand out, it is selected (white border) or the path through it is lit.
+
+## Shapes
+
+Softly rounded rectangles throughout, tighter as things get smaller: 5px on the channel logo badge, 6px on status chips, step tags and keys, 8px on buttons and icon chips (9px on the 32px card chip), 10px on inputs, tabs and comments, 12px on cards, 14px on popovers, the rail and the hover peek. Switches and avatars are fully round. Decisions are the one exception to the rectangle: a 45-degree rotated square with 12px corners.
+
+Borders are always 1px hairlines; dashed borders mean "not yet": a "To write" chip, a lane, the empty preview in a peek.
+
+## Components
+
+### Buttons
+Quiet by default, one loud action at most.
+- **Primary:** Chalk fill, Canvas Black text, 8px radius, 32px high (28px small), weight 550. Hover drops to 88% opacity.
+- **Ghost:** transparent, Chalk text, 32px; hover fills Hover Graphite. Small ghost is 26px with Ink Muted text that brightens on hover. Icon ghost is a 32px square.
+- **Send:** 36px Chalk square, 11px radius, dark icon; hover goes pure white.
+- Disabled: 45% opacity. Focus: 2px #e6e6e6 outline, 2px offset.
+
+### Segmented controls (views, tabs)
+A Raised Graphite track with a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Map / Feed / Simulate in the top bar; Flow / Simulation / Style tabs in the detail panel.
+
+### Cards (signature component)
+The step card is the product. 264px wide, Card Charcoal, 1px Hairline, 12px radius, padding 14px 15px 12px. Anatomy, top to bottom:
+1. **Head row:** a 32px icon chip (accent tint), then the name block (Title, and a 12px Ink Muted kind line "Type · Platform"), then a mono step tag (`01`) with a hairline border.
+2. **Description:** Body Small, Ink Muted, 3 lines max.
+3. **Latest comment:** a Raised Graphite strip with an 18px avatar (Y for you, C for Claude), 2 lines max, `+N` for more.
+4. **Meta chips:** 22px status chips in mono: "N words" (Written Green tint), "To write" (dashed), comment count, rate.
+
+States: hover brightens the border to #3a3a3a; selected is a Selection White border plus the selection ring; done shows a filled check chip and a struck-through title. Email cards show a round 26px "+" on their right edge on hover, to add the next email of the sequence. The **Start** card is a mini card: chip and title only.
+
+### Feed fork
+Where a piece's arrows answer Yes and No (a decision, or any step), the Feed splits into two ways side by side: "If yes" in Written Green, "If no" in Leak Red, each a 10px-radius box with a 6% tint and its destinations as numbered buttons that jump to them. A missing way says so ("No arrow yet"). Steps reached by an answer carry a small tag, "If no · "Qualified?"", that jumps back. The Feed reads the Yes way first.
+
+### Chips and status
+Icon chips are accent-tinted squares (22 to 32px). Status chips are mono 11px in Raised Graphite with a hairline; semantic variants recolor text and border only.
+
+### Inputs
+Raised Graphite fill, 1px Hairline, 9 to 10px radius, padding 9px 11px, 13.5px text. Focus brightens the border to Hairline Strong; no glow. Titles in the panel are borderless and grow with their content (`field-sizing: content`).
+
+### Navigation and menus
+The top bar groups by what things are: the map (name, menu, open, save) left, the views center, output (Display, Export, Share) right. Popovers are Card Charcoal panels with a Hairline Strong border, 14px radius, the Menu shadow, sections divided by hairlines and labeled in mono caps. Rows are 8px-padded with a 34px icon box and a two-line description.
+
+### Tool rail
+A floating column of 36x32 icon buttons in a 14px-radius panel. Hover or active tints the button with its kind's accent at 12%; a tooltip slides in from the right with the name and its keyboard key.
+
+### Detail panel
+380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body (title, description, then the Flow / Simulation / Style tabs, then Content and Comments), fixed footer. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+
+### Claude switch
+A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** separate layers by shade (#0e0e0e, #131313, #161616, #1b1b1b) and 1px hairlines (#262626, #343434).
+- **Do** mark selection with a white border (#d6d6d6) and a 3px ring at 7% white.
+- **Do** keep accents inside the icon chip, as a 16% tint with an 85% icon.
+- **Do** put numbers, counts, step tags and keys in JetBrains Mono.
+- **Do** keep readable text and placeholders at Ink Muted (#8a8a8a) or brighter; Ink Faint (#5a5a5a) is decoration only.
+- **Do** use the thin dark scrollbar (8px, #2e2e2e thumb, no arrows) everywhere.
+- **Do** honor reduced motion: every animation and transition switches off.
+
+### Don't:
+- **Don't** use purple anywhere, including card accents.
+- **Don't** add a light theme or a theme toggle; Sitemap Studio is black only.
+- **Don't** give canvas cards shadows, gradients or glows.
+- **Don't** nest boxes inside boxes in panels (the overview is a score line, a fact list and an issue list, not cards in a card).
+- **Don't** color a selected state with the card's accent.
+- **Don't** put brand logos on cards; the platform is named in words in the kind line ("Ad · Google Ads").
+- **Don't** add text fields to the Start card.

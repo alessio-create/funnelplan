@@ -1,0 +1,56 @@
+{
+  "name": "sitemap-studio",
+  "version": "0.1.0",
+  "description": "Map a customer journey or a funnel, write every step, check it and simulate it, with Claude. Runs on your computer.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Alessio D'Aleo",
+  "homepage": "https://sitemapstudio.xyz",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alessio-create/sitemap-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/alessio-create/sitemap-studio/issues"
+  },
+  "keywords": [
+    "customer-journey",
+    "funnel",
+    "sitemap",
+    "react-flow",
+    "claude",
+    "mcp",
+    "marketing"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "check": "node --test \"src/**/*.test.ts\"",
+    "try-map": "node tools/try-map.ts"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@xyflow/react": "^13.1.0",
+    "html-to-image": "1.11.11",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

@@ -1,0 +1,138 @@
+import { useState } from 'react';
+import { Activity, Gauge, X } from 'lucide-react';
+import { COLORS, takesContent, type AppEdge, type AppNode } from './model.ts';
+import type { Health } from './health.ts';
+import { KINDS, KindChip, pad } from './nodes.tsx';
+import { platformOf } from './platforms.ts';
+
+/** good / mid / bad. A map with a structural problem (a dead end, a decision missing a way…) is never "good". */
+const grade = (h: Health) => {
+  if (h.score === null) return null;
+  const structural = h.issues.some((i) => !i.content && i.level !== 'low');
+  return h.score < 60 ? 'bad' : h.score < 85 || structural ? 'mid' : 'good';
+};
+const SEVERITY = { high: 'Serious', medium: 'Structural', low: 'Small' } as const;
+export const healthTone = (h: Health) => {
+  const g = grade(h);
+  return g === null ? 'var(--muted)' : g === 'good' ? COLORS.green : g === 'mid' ? COLORS.yellow : COLORS.red;
+};
+// "Ready to share" needs both: a sound structure and at least half the steps written.
+export const verdict = (h: Health) =>
+  h.score === null ? 'A board, not a journey'
+    : grade(h) === 'bad' ? 'Needs work'
+    : grade(h) === 'mid' ? 'Worth a pass'
+    : h.content.total && h.content.written * 2 < h.content.total ? 'Well drawn, still to write'
+    : 'Ready to share';
+
+type Props = {
+  name: string; description: string; health: Health; nodes: AppNode[]; simOn: boolean;
+  onPick: (id: string) => void; onSim: () => void; onClose: () => void;
+};
+
+let whyShown = 0;
+
+/** The strategy at a glance: what is on the map, how sound it is, and what to fix first. */
+export default function Overview({ name, description, health, nodes, simOn, onPick, onSim, onClose }: Props) {
+  const { score, content, issues, stats } = health;
+  const share = content.total ? Math.round((content.written / content.total) * 100) : 100;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const label = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : id; };
+  const tone = healthTone(health);
+  const cells: [string, string | number][] = [
+    ['Pieces', stats.pieces], ['Decisions', stats.decisions], ['Loops back', stats.loops],
+    ['Lanes', stats.lanes], ['Touchpoint types', stats.kinds], ['Written', `${health.content.written} / ${health.content.total}`],
+  ];
+  return (
+    <aside className="detail overview-panel" aria-label="Overview">
+      <div className="d-head">
+        <span className="d-kind"><span className="chip ov-chip"><Gauge size={16} /></span><span className="kind">Overview</span></span>
+        <span className="spacer" />
+        <button className="ghost icon" onClick={onClose} aria-label="Close overview"><X size={16} /></button>
+      </div>
+      <div className="d-body-scroll">
+        <div>
+          <h2 className="ov-name">{name}</h2>
+          <p className="d-empty">{description || 'No description yet: add one from the map menu, top left.'}</p>
+        </div>
+
+        <div className="score" style={{ '--a': tone } as React.CSSProperties}>
+          <div className="score-line">
+            <span className="score-num">{score ?? '–'}</span>
+            <span className="score-verdict">{verdict(health)}</span>
+          </div>
+          <div className="score-rows">
+            <div className="score-row">
+              <span>Structure</span><b>{score ?? '–'}<small> / 100</small></b>
+              <div className="score-bar"><span style={{ width: `${score ?? 0}%` }} /></div>
+            </div>
+            {content.total > 0 && <div className="score-row" style={{ '--a': share >= 50 ? COLORS.green : 'var(--muted)' } as React.CSSProperties}>
+              <span>Content</span><b>{content.written}<small> / {content.total} written</small></b>
+              <div className="score-bar"><span style={{ width: `${share}%` }} /></div>
+            </div>}
+          </div>
+        </div>
+
+        <section>
+          <h3>What to fix</h3>
+          {!issues.length && <p className="d-empty">Nothing to fix. The journey holds together.</p>}
+          {issues.map((i) => (
+            <div key={i.title} className={`issue ${i.level}`}>
+              <div className="issue-title"><span className="dot" />{i.title}<span className="sev">{i.content ? 'Content' : SEVERITY[i.level]}</span></div>
+              <p>{i.why}</p>
+              {i.ids.length > 0 && (
+                <div className="issue-pieces">
+                  {i.ids.slice(0, 6).map((id) => <button key={id} className="pill link" onClick={() => onPick(id)}>{label(id)}</button>)}
+                  {i.ids.length > 6 && <span className="muted">+{i.ids.length - 6} more</span>}
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+
+        <dl className="facts">
+          {cells.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        <details className="how">
+          <summary>How is this scored?</summary>
+          <p className="d-empty">Structure starts at 100. Each issue costs points: a serious one 20, a structural one 8, a small one 3. Content is counted apart: the steps whose email, ad or page is written.</p>
+        </details>
+
+        {!simOn && health.path && <button className="claude-btn sim-cta" onClick={onSim}><Activity size={14} /> See how it converts: run the simulation</button>}
+      </div>
+    </aside>
+  );
+}
+
+/** Hover preview of a piece: what it is, what it holds, and where it sits in the journey. */
+export function Peek({ node, num, total, nodes, edges, x, y }: {
+  node: AppNode; num?: number; total: number; nodes: AppNode[]; edges: AppEdge[]; x: number; y: number;
+}) {
+  const [why] = useState(() => whyShown++ < 3);
+  if (node.type !== 'step' && node.type !== 'decision') return null;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : null; };
+  const from = edges.filter((e) => e.target === node.id).map((e) => name(e.source)).filter(Boolean);
+  const to = edges.filter((e) => e.source === node.id).map((e) => `${e.label ? `${e.label}: ` : ''}${name(e.target) ?? ''}`);
+  const color = node.type === 'step' ? COLORS[node.data.color] : COLORS.yellow;
+  const body = node.type === 'step' ? node.data.body : undefined;
+  return (
+    <div className="peek" style={{ left: x, top: y, '--a': color } as React.CSSProperties} role="tooltip">
+      <div className="card-top">
+        {node.type === 'step' ? <KindChip kind={node.data.kind} emoji={node.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}
+        <span className="kind">{node.type === 'step' ? KINDS[node.data.kind].name : 'Decision'}{node.type === 'step' && platformOf(node.data) ? ` · ${platformOf(node.data)!.name}` : ''}</span>
+        {num !== undefined && <span className="num">{pad(num)} / {pad(total)}</span>}
+      </div>
+      <div className="peek-title">{node.data.label}</div>
+      {node.type === 'step' && node.data.note && <p className="peek-desc">{node.data.note}</p>}
+      {node.type === 'step' && node.data.comments?.length ? <div className="peek-comment">“{node.data.comments[node.data.comments.length - 1].text}” <span>· {node.data.comments.length} comment{node.data.comments.length > 1 ? 's' : ''}</span></div> : null}
+      {node.type === 'step' && (body
+        ? <div className="peek-body">{body.length > 260 ? `${body.slice(0, 260)}…` : body}</div>
+        : takesContent(node.data.kind) && <div className="peek-empty">No content yet. Click the card to write it.</div>)}
+      <div className="peek-flow">
+        {from.length > 0 && <div><span>From</span>{from.join(', ')}</div>}
+        {to.length > 0 && <div><span>To</span>{to.join(', ')}</div>}
+      </div>
+      {why && num !== undefined && <div className="peek-why">{pad(num)} is its place in the order people meet the pieces, counting from the start.</div>}
+    </div>
+  );
+}

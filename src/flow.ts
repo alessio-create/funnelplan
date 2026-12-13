@@ -1,0 +1,222 @@
+import dagre from '@dagrejs/dagre';
+import { answerOf, type AppEdge, type AppNode, type LaneNode } from './model.ts';
+
+type XY = { x: number; y: number };
+const CARD = { w: 264, h: 140 };
+
+/** Steps and decisions in the order a person meets them: starts first, then along the arrows. */
+export function feedOrder(nodes: AppNode[], edges: AppEdge[]): string[] {
+  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const byId = new Map(pieces.map((n) => [n.id, n]));
+  const xs = pieces.map((n) => n.position.x);
+  const ys = pieces.map((n) => n.position.y);
+  const wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  // Reading order on the canvas: left to right for wide maps, top to bottom for tall ones.
+  const pos = (id: string) => {
+    const p = byId.get(id)!.position;
+    return wide ? [p.x, p.y] : [p.y, p.x];
+  };
+  const before = (a: string, b: string) => {
+    const [a1, a2] = pos(a);
+    const [b1, b2] = pos(b);
+    return a1 - b1 || a2 - b2;
+  };
+  const out = new Map<string, string[]>();
+  const hasIn = new Set<string>();
+  const way = new Map<string, number>(); // source>target: 0 yes, 1 unlabelled, 2 no
+  for (const e of edges) {
+    if (!byId.has(e.source) || !byId.has(e.target)) continue;
+    (out.get(e.source) ?? out.set(e.source, []).get(e.source)!).push(e.target);
+    const answer = answerOf(e.label);
+    way.set(`${e.source}>${e.target}`, answer === 'yes' ? 0 : answer === 'no' ? 2 : 1);
+    if (!e.data?.dashed) hasIn.add(e.target); // a dashed loop back does not make a node a middle step
+  }
+  const isStart = (id: string) => byId.get(id)!.type === 'step' && (byId.get(id)!.data as { kind: string }).kind === 'start';
+  const roots = pieces.map((n) => n.id).filter((id) => !hasIn.has(id))
+    .sort((a, b) => Number(isStart(b)) - Number(isStart(a)) || before(a, b));
+
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const walk = (start: string) => {
+    const queue = [start];
+    seen.add(start);
+    while (queue.length) {
+      const id = queue.shift()!;
+      order.push(id);
+      const rank = (t: string) => way.get(`${id}>${t}`) ?? 1;
+      for (const next of [...(out.get(id) ?? [])].sort((a, b) => rank(a) - rank(b) || before(a, b))) {
+        if (!seen.has(next)) { seen.add(next); queue.push(next); }
+      }
+    }
+  };
+  for (const r of roots) if (!seen.has(r)) walk(r);
+  for (const id of pieces.map((n) => n.id).sort(before)) if (!seen.has(id)) walk(id);
+  return order;
+}
+
+export type Direction = 'LR' | 'TB';
+type Sized = { id: string; w?: number; h?: number };
+
+/**
+ * Layered layout (dagre): ranks follow the arrows, crossings are kept down.
+ * Loops back (dashed) are left out of the ranking so they never push a step backwards.
+ */
+export function layout(items: (string | Sized)[], edges: { source: string; target: string; dashed?: boolean }[], dir: Direction = 'LR'): Record<string, XY> {
+  const g = new dagre.graphlib.Graph();
+  g.setGraph({ rankdir: dir, nodesep: dir === 'LR' ? 36 : 48, ranksep: dir === 'LR' ? 90 : 70, marginx: 0, marginy: 0 });
+  g.setDefaultEdgeLabel(() => ({}));
+  const size = new Map<string, { w: number; h: number }>();
+  for (const it of items) {
+    const id = typeof it === 'string' ? it : it.id;
+    const w = (typeof it === 'string' ? undefined : it.w) ?? CARD.w;
+    const h = (typeof it === 'string' ? undefined : it.h) ?? CARD.h;
+    size.set(id, { w, h });
+    g.setNode(id, { width: w, height: h });
+  }
+  for (const e of edges) if (!e.dashed && size.has(e.source) && size.has(e.target) && e.source !== e.target) g.setEdge(e.source, e.target);
+  dagre.layout(g);
+  const pos: Record<string, XY> = {};
+  for (const [id, z] of size) {
+    const n = g.node(id);
+    pos[id] = { x: Math.round(n.x - z.w / 2), y: Math.round(n.y - z.h / 2) };
+  }
+  return pos;
+}
+
+/**
+ * Re-arrange a whole map left to right or top to bottom. Steps and decisions move;
+ * arrows switch to the matching sides; lanes and notes stay where they are.
+ */
+export function arrange(nodes: AppNode[], edges: AppEdge[], dir: Direction): { nodes: AppNode[]; edges: AppEdge[] } {
+  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const pos = layout(
+    pieces.map((n) => ({ id: n.id, w: sizeOf(n).w, h: sizeOf(n).h })),
+    edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed })),
+    dir,
+  );
+  const [out, inn, loopOut, loopIn] = dir === 'LR' ? ['r', 'l', 'b', 'b'] : ['b', 't', 'r', 'r'];
+  return {
+    nodes: nodes.map((n) => (pos[n.id] ? ({ ...n, position: pos[n.id] } as AppNode) : n)),
+    edges: edges.map((e) => ({ ...e, sourceHandle: e.data?.dashed ? loopOut : out, targetHandle: e.data?.dashed ? loopIn : inn })),
+  };
+}
+
+/** The lane a node sits in, by where its center falls. */
+export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
+  const w = node.measured?.width ?? (node.type === 'decision' ? 132 : CARD.w);
+  const h = node.measured?.height ?? (node.type === 'decision' ? 132 : CARD.h);
+  const cx = node.position.x + w / 2;
+  const cy = node.position.y + h / 2;
+  return lanes.find((l) => cx >= l.position.x && cx <= l.position.x + (l.width ?? 0)
+    && cy >= l.position.y && cy <= l.position.y + (l.height ?? 0));
+}
+
+const sizeOf = (n: AppNode) => ({
+  w: n.measured?.width ?? n.width ?? (n.type === 'decision' ? 132 : CARD.w),
+  h: n.measured?.height ?? n.height ?? (n.type === 'decision' ? 132 : CARD.h),
+});
+
+/**
+ * Push apart cards that sit on top of each other (maps saved with older card sizes,
+ * or drawn by Claude), then grow each lane so it still holds its cards.
+ * Cards that do not touch never move.
+ */
+export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
+  // First try spreading the whole map evenly (keeps lanes apart and the shape intact),
+  // which is what a map saved with smaller cards needs. Nudge only what still touches.
+  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const touching = (ns: AppNode[]) => {
+    const r = ns.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => { const z = sizeOf(n); return { l: n.position.x, t: n.position.y, r: n.position.x + z.w, b: n.position.y + z.h }; });
+    for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
+      // Closer than 12px counts as touching: cards need air between them.
+      if (r[i].l < r[j].r + 12 && r[j].l < r[i].r + 12 && r[i].t < r[j].b + 12 && r[j].t < r[i].b + 12) return true;
+    }
+    return false;
+  };
+  if (pieces.length && touching(nodes)) {
+    const scaleBy = (k: number) => {
+      const ky = 1 + (k - 1) * 0.8;
+      return nodes.map((n) => ({
+        ...n,
+        position: { x: Math.round(n.position.x * k), y: Math.round(n.position.y * ky) },
+        ...(n.type === 'lane' ? { width: Math.round((n.width ?? 0) * k), height: Math.round((n.height ?? 0) * ky) } : {}),
+      }) as AppNode);
+    };
+    let scaled = scaleBy(1.6);
+    for (const k of [1.1, 1.2, 1.25, 1.3, 1.4, 1.5]) {
+      const tryIt = scaleBy(k);
+      if (!touching(tryIt)) { scaled = tryIt; break; }
+    }
+    nodes = scaled;
+  }
+  const lanes = nodes.filter((n): n is LaneNode => n.type === 'lane');
+  const movable = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const home = new Map(movable.map((n) => [n.id, laneOf(n, lanes)?.id]));
+  const pos = new Map(movable.map((n) => [n.id, { ...n.position }]));
+  const rect = (n: AppNode) => { const p = pos.get(n.id)!; const s = sizeOf(n); return { l: p.x, t: p.y, r: p.x + s.w, b: p.y + s.h }; };
+  // ponytail: O(n^2) per pass, fine for maps of a few hundred pieces.
+  for (let pass = 0; pass < 40; pass++) {
+    let changed = false;
+    const order = [...movable].sort((a, b) => pos.get(a.id)!.y - pos.get(b.id)!.y || pos.get(a.id)!.x - pos.get(b.id)!.x);
+    for (let i = 0; i < order.length; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        const a = rect(order[i]);
+        const b = rect(order[j]);
+        const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+        const oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        if (ox <= 0 || oy <= 0) continue;
+        const p = pos.get(order[j].id)!;
+        // Side by side (centers further apart across than down): push right, else push down.
+        const across = Math.abs((b.l + b.r) - (a.l + a.r));
+        const down = Math.abs((b.t + b.b) - (a.t + a.b));
+        if (across >= down) p.x += a.r + gap - b.l;
+        else p.y += a.b + gap - b.t;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const out = nodes.map((n) => {
+    const p = pos.get(n.id);
+    return p && (p.x !== n.position.x || p.y !== n.position.y) ? ({ ...n, position: p } as AppNode) : n;
+  });
+  return out.map((n) => {
+    if (n.type !== 'lane') return n;
+    const members = out.filter((m) => home.get(m.id) === n.id);
+    if (!members.length) return n;
+    const moved = members.some((m) => m !== nodes.find((o) => o.id === m.id));
+    const lx = n.position.x, ly = n.position.y, lr = lx + (n.width ?? 0), lb = ly + (n.height ?? 0);
+    // A lane edge must never cut through one of its own cards.
+    const cut = members.some((m) => m.position.x < lx || m.position.y < ly || m.position.x + sizeOf(m).w > lr || m.position.y + sizeOf(m).h > lb);
+    if (!moved && !cut) return n;
+    const x = Math.min(lx, Math.min(...members.map((m) => m.position.x)) - 20);
+    const y = Math.min(ly, Math.min(...members.map((m) => m.position.y)) - 40);
+    const right = Math.max(lr, Math.max(...members.map((m) => m.position.x + sizeOf(m).w)) + 24);
+    const bottom = Math.max(lb, Math.max(...members.map((m) => m.position.y + sizeOf(m).h)) + 24);
+    const width = right - x;
+    const height = bottom - y;
+    if (x !== lx || y !== ly) return { ...n, position: { x, y }, width, height };
+    return width === n.width && height === n.height ? n : { ...n, width, height };
+  });
+}
+
+/**
+ * Where a new card can go near a point without touching any piece: the point itself if it is free,
+ * else the nearest free spot on rings around it, a card-and-a-gap apart. The point is the card's top-left.
+ */
+export function freeSpot(nodes: AppNode[], at: XY, gap = 30): XY {
+  const boxes = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => ({ ...n.position, ...sizeOf(n) }));
+  const free = (p: XY) => boxes.every((b) => p.x + CARD.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + CARD.h + gap <= b.y || b.y + b.h + gap <= p.y);
+  if (free(at)) return at;
+  const dx = CARD.w + gap, dy = CARD.h + gap;
+  for (let ring = 1; ring <= 12; ring++) {
+    const spots: XY[] = [];
+    for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) === ring) spots.push({ x: at.x + i * dx, y: at.y + j * dy });
+    }
+    spots.sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y));
+    const hit = spots.find(free);
+    if (hit) return hit;
+  }
+  return at;
+}

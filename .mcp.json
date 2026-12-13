@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sitemap-studio": {
+      "command": "node",
+      "args": [
+        "server/mcp.ts"
+      ]
+    }
+  }
+}
