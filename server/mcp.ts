@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import {
-  KIND_COLOR, KIND_KEYS, COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections,
+  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
 import { arrange, feedOrder, untangle } from '../src/flow.ts';
@@ -22,8 +22,10 @@ const kinds = z.enum(KIND_KEYS as unknown as [Kind, ...Kind[]]);
 const platformIds = PLATFORMS.map((p) => p.id);
 const sectionSpec = z.object({
   type: z.enum(SECTION_TYPES as unknown as [SectionType, ...SectionType[]]).describe('The kind of block'),
-  title: z.string().min(1).describe('Short title of the block'),
-  copy: z.string().optional().describe('The words of the block'),
+  title: z.string().min(1).describe('Short name of the block (shown on the site board)'),
+  headline: z.string().optional().describe('The headline people read'),
+  subhead: z.string().optional().describe('The line under the headline'),
+  copy: z.string().optional().describe('The body words of the block'),
 });
 
 function describe(doc: MapDoc) {
@@ -34,7 +36,7 @@ function describe(doc: MapDoc) {
     if (n.type === 'decision') return `${String(i + 1).padStart(2, '0')}. [${id}] decision: ${n.data.label}`;
     const d = (n as Extract<AppNode, { type: 'step' }>).data;
     const p = platformOf(d);
-    const words = d.body ? d.body.trim().split(/\s+/).length : 0;
+    const words = wordsOf(d);
     return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.site ? `, website of ${d.site.pages.length} page${d.site.pages.length > 1 ? 's' : ''} (get_site)` : ''}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
@@ -141,12 +143,16 @@ server.registerTool('update_step', {
 }));
 
 server.registerTool('write_content', {
-  description: 'Write the content of a card: the actual email, ad copy, page outline, script or post. Replaces what was there.',
-  inputSchema: z.object({ id: z.string(), text: z.string().min(1) }),
-}, async ({ id, text: body }) => edit((doc) => {
+  description: `Write the content of a card: the actual email, ad copy, script or post. Replaces what was there. Emails and ads also have named fields (${Object.entries(FIELDS).map(([k, f]) => `${k}: ${f!.map((x) => x.key).join(', ')}`).join('; ')}). A page's words go in its sections (update_step or plan_site).`,
+  inputSchema: z.object({
+    id: z.string(), text: z.string().min(1).describe("The main text: the email body, the ad's primary text"),
+    fields: z.record(z.string(), z.string()).optional().describe('Named fields, such as {"subject": "…", "preview": "…"}; an empty text removes one'),
+  }),
+}, async ({ id, text: body, fields }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n || n.type !== 'step') return `No card with id "${id}".`;
   n.data.body = body;
+  if (fields) n.data.fields = { ...n.data.fields, ...fields }; // empty ones are dropped when the map is saved
   return { doc, note: `Content written for "${n.data.label}".` };
 }));
 
@@ -206,7 +212,7 @@ server.registerTool('check_map', {
 });
 
 const sectionLines = (list: Section[], ind: string) => list.map((s, i) =>
-  `${ind}${i + 1}. ${SECTION_NAMES[s.type]}: ${s.title}${s.copy ? `\n${ind}   Copy: ${s.copy.replace(/\s+/g, ' ')}` : ''}${s.visual ? `\n${ind}   Visual: ${s.visual}` : ''}${s.cta ? `\n${ind}   Button: "${s.cta.text}"${s.cta.to ? ` -> ${s.cta.to}` : ''}` : ''}`);
+  `${ind}${i + 1}. ${SECTION_NAMES[s.type]}: ${s.title}${s.headline ? `\n${ind}   Headline: ${s.headline}` : ''}${s.subhead ? `\n${ind}   Subhead: ${s.subhead}` : ''}${s.copy ? `\n${ind}   Copy: ${s.copy.replace(/\s+/g, ' ')}` : ''}${s.visual ? `\n${ind}   Visual: ${s.visual}` : ''}${s.cta ? `\n${ind}   Button: "${s.cta.text}"${s.cta.to ? ` -> ${s.cta.to}` : ''}` : ''}`);
 
 server.registerTool('get_site', {
   description: 'Read the website behind a page or form card: its pages as a tree (ids, titles, goals) and each page\'s sections top to bottom with their copy, plus the standard pages (404, privacy, cookies, terms).',

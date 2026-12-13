@@ -1,6 +1,6 @@
-import { KIND_COLOR, KIND_KEYS, SECTION_TYPES, hasSections, makeEdge, planToSite, rootSections, treeOrder, withRootSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Site, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, planToSite, rootSections, siteRoot, stepText, treeOrder, withRootSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type Site, type StepData, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
-import { estimateHeight, feedOrder, layout } from './flow.ts';
+import { emailChain, estimateHeight, feedOrder, layout } from './flow.ts';
 import { libraryBrief } from './library.ts';
 
 export class StudioError extends Error {}
@@ -243,26 +243,145 @@ export async function writeTodo(doc: MapDoc, stepId: string, signal: AbortSignal
   return clean;
 }
 
-/** Stream the content of one step into `onText`. Returns the full text. */
-export async function writeStep(doc: MapDoc, stepId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
+// What Claude writes, per kind: the named lines first, so Keep can put each one in its field.
+const FORMAT: Partial<Record<Kind, string>> = {
+  email: 'Format: a line "Subject: …" (under 50 characters), a line "Preview: …" (under 90), a blank line, then the email itself.',
+  ad: 'Format: a line "Headline: …" (under 40 characters), a line "Button: …" (two or three words, such as Learn more, Sign up, Book now), a blank line, then the primary text.',
+};
+const SECTION_FORMAT = 'Format: a line "Headline: …", a line "Subhead: …", a line "Button: …" (leave it empty if the block has no button), a blank line, then the body copy of the block.';
+const PAGE_FORMAT = 'Format: one block per section, top to bottom. Each block starts with a line "## <id> | <type> | <name>" (keep the id of a section that exists; "new" for one you add, with its type from the list), then the lines "Headline: …", "Subhead: …", "Button: …", a blank line, and the body copy.';
+const VARIANTS = 'Write exactly 3 different variants of the whole piece, each in the format above, separated by a line with only ---.';
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()}…` : s);
+
+/**
+ * The request to write one step, or one section of its page (`section`), as Claude sees it: the map, the piece, what the
+ * people saw just before and see just after (their fields and words, trimmed), the other emails of a sequence, the page an
+ * ad sends people to, the current draft, and the format Keep reads back.
+ */
+export function writeRequest(doc: MapDoc, stepId: string, instruction: string, opts: { section?: string; variants?: boolean } = {}): Ask {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   const step = byId.get(stepId);
   if (!step || step.type !== 'step') throw new StudioError('Pick a step on the map first.');
-  const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : id; };
-  const from = doc.edges.filter((e) => e.target === stepId).map((e) => name(e.source));
-  const to = doc.edges.filter((e) => e.source === stepId).map((e) => `${e.label ? `${e.label}: ` : ''}${name(e.target)}`);
+  const d = step.data;
+  const label = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : id; };
+  const near = (id: string) => {
+    const n = byId.get(id);
+    if (n?.type !== 'step') return `- ${label(id)}`;
+    const words = stepText(n.data);
+    return `- "${n.data.label}" (${n.data.kind})${n.data.note ? `: ${n.data.note}` : ''}${words ? `\n  ${clip(words, 500).replace(/\n/g, '\n  ')}` : ''}`;
+  };
+  const before = doc.edges.filter((e) => e.target === stepId && byId.has(e.source)).map((e) => near(e.source));
+  const after = doc.edges.filter((e) => e.source === stepId && byId.has(e.target)).map((e) => `${e.label ? `(${e.label}) ` : ''}${near(e.target).slice(2)}`).map((x) => `- ${x}`);
+  const chain = emailChain(doc.nodes, doc.edges, stepId);
+  const sequence = chain.length > 1 ? `This is email ${chain.indexOf(stepId) + 1} of ${chain.length} in a sequence. The others:\n${chain.filter((x) => x !== stepId).map((x) => {
+    const e = byId.get(x) as StepNode;
+    return `${chain.indexOf(x) + 1}. "${e.data.label}"${e.data.fields?.subject ? `, subject "${e.data.fields.subject}"` : ''}${e.data.body ? `: ${clip(e.data.body.replace(/\s+/g, ' '), 200)}` : ''}`;
+  }).join('\n')}` : '';
+  const landing = d.kind === 'ad' ? pageAfter(doc, stepId) : null;
+  const sec = opts.section ? rootSections(d).find((s) => s.id === opts.section) : undefined;
+  if (opts.section && !sec) throw new StudioError('That section is gone. Pick another one.');
+  const page = hasSections(d.kind) && !sec;
+  const secWords = sec && [sec.headline && `Headline: ${sec.headline}`, sec.subhead && `Subhead: ${sec.subhead}`, sec.cta?.text && `Button: ${sec.cta.text}`, sec.copy].filter(Boolean).join('\n');
+  const draft = sec ? secWords : stepText(d);
   const parts = [
     `The map:\n${mapForPrompt(doc)}`,
-    `Write the piece "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
-    from.length ? `People arrive from: ${from.join(', ')}.` : '',
-    to.length ? `Next they go to: ${to.join(', ')}.` : '',
+    sec ? `Write the "${sec.title || SECTION_NAMES[sec.type]}" block (${sec.type}) of the page "${d.label}".${d.note ? ` What the page does: ${d.note}` : ''}`
+      : `Write the piece "${d.label}" (${d.kind}).${d.note ? ` What happens here: ${d.note}` : ''}`,
+    page ? `Its sections, top to bottom (id | type | name):\n${rootSections(d).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
+    sec ? `The page's other blocks: ${rootSections(d).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
+    before.length ? `Just before it, people see:\n${before.join('\n')}` : '',
+    after.length ? `Next they go to:\n${after.join('\n')}` : '',
+    sequence,
+    landing ? `The ad sends people to the page "${landing.label}"${landing.headline ? `, whose headline is "${landing.headline}"` : ''}: match it.` : '',
     doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
     doc.topic ? `Topic: ${doc.topic}` : '',
-    step.data.body ? `Current draft, to improve:\n${step.data.body}` : '',
+    draft ? `Current draft, to improve:\n${draft}` : '',
+    sec ? SECTION_FORMAT : page ? PAGE_FORMAT : FORMAT[d.kind] ?? '',
+    opts.variants ? VARIANTS : '',
     instruction ? `Instruction: ${instruction}` : '',
   ].filter(Boolean);
+  return { system: WRITE_SYSTEM, prompt: parts.join('\n\n') };
+}
+
+/** The first page or form an ad leads to (up to three arrows on), with its first headline. */
+function pageAfter(doc: MapDoc, id: string): { label: string; headline?: string } | null {
+  let level = [id];
+  const seen = new Set(level);
+  for (let hop = 0; hop < 3 && level.length; hop++) {
+    level = doc.edges.filter((e) => level.includes(e.source) && !seen.has(e.target)).map((e) => e.target);
+    level.forEach((x) => seen.add(x));
+    for (const x of level) {
+      const n = doc.nodes.find((m) => m.id === x);
+      if (n?.type === 'step' && hasSections(n.data.kind)) return { label: n.data.label, headline: rootSections(n.data).find((s) => s.headline)?.headline };
+    }
+  }
+  return null;
+}
+
+/** Three variants come back separated by a line with only ---. */
+export const splitVariants = (text: string) => text.split(/^\s*-{3,}\s*$/m).map((x) => x.trim()).filter(Boolean);
+
+/** The named lines at the top of an answer ("Subject: …"), then the rest. */
+function head(text: string): { lines: Record<string, string>; rest: string } {
+  const lines: Record<string, string> = {};
+  const all = text.replace(/^```\w*\n?|```\s*$/g, '').trim().split('\n');
+  let i = 0;
+  for (; i < all.length; i++) {
+    const m = /^\**(subject|preview(?: line)?|headline|subhead|button|cta)\**\s*:\s*(.*)$/i.exec(all[i].trim());
+    if (!m) break;
+    lines[m[1].toLowerCase().replace(' line', '').replace('cta', 'button')] = m[2].replace(/^["“]|["”]$/g, '').trim();
+  }
+  let rest = all.slice(i).join('\n').trim();
+  rest = rest.replace(/^\**(?:primary text|body)\**\s*:\s*/i, '');
+  return { lines, rest };
+}
+const sectionPatch = (s: Section, text: string): Section => {
+  const { lines, rest } = head(text);
+  return compact({
+    ...s, headline: lines.headline ?? s.headline, subhead: lines.subhead ?? s.subhead, copy: rest || s.copy,
+    cta: lines.button !== undefined ? (lines.button ? { ...s.cta, text: lines.button } : s.cta) : s.cta,
+  });
+};
+
+/**
+ * What Keep puts on the step from one of Claude's answers, read against the step as it is now: the named lines go
+ * into their fields (or the section's), the rest into the body. A page answer fills each section it names, adding new ones.
+ */
+export function parseDraft(d: StepData, text: string, section?: string): Partial<StepData> {
+  if (section || hasSections(d.kind)) {
+    const site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
+    const root = siteRoot(site)!;
+    let sections = root.sections;
+    if (section) sections = sections.map((s) => (s.id === section ? sectionPatch(s, text) : s));
+    else {
+      const blocks = text.split(/^##\s+/m).slice(1);
+      if (!blocks.length) return { body: text.trim() };
+      for (const b of blocks) {
+        const [title, ...rest] = b.split('\n');
+        const [id, type, name] = title.split('|').map((x) => x.trim());
+        const at = sections.findIndex((s) => s.id === id);
+        if (at >= 0) sections = sections.map((s, i) => (i === at ? sectionPatch(s, rest.join('\n')) : s));
+        else if (sections.length < 40) {
+          const t = (SECTION_TYPES as readonly string[]).includes(type) ? (type as SectionType) : guessType(name ?? type ?? '');
+          sections = [...sections, sectionPatch({ id: crypto.randomUUID().slice(0, 8), type: t, title: (name || SECTION_NAMES[t]).slice(0, 120) }, rest.join('\n'))];
+        }
+      }
+    }
+    return { site: { ...site, pages: site.pages.map((p) => (p === root ? { ...p, sections } : p)) } };
+  }
+  const keys = (FIELDS[d.kind] ?? []).map((f) => f.key);
+  const { lines, rest } = keys.length ? head(text) : { lines: {}, rest: text.trim() };
+  const got = Object.fromEntries(keys.filter((k) => lines[k] !== undefined).map((k) => [k, lines[k]]));
+  return compact({ body: rest || d.body, fields: Object.keys(got).length ? { ...d.fields, ...got } : d.fields });
+}
+
+/** A step's answer shown in the preview: page blocks by their names, not their ids. */
+export const previewText = (text: string) => text.replace(/^##\s+[^|\n]*\|[^|\n]*\|\s*(.*)$/gm, '[$1]');
+
+/** Stream Claude's text for one step (or a section of its page) into `onText`. Returns the full text. */
+export async function writeStep(doc: MapDoc, stepId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void, opts: { section?: string; variants?: boolean } = {}): Promise<string> {
   let full = '';
-  const out = await ask({ system: WRITE_SYSTEM, prompt: parts.join('\n\n') }, signal, (t) => { full += t; onText(full); });
+  const out = await ask(writeRequest(doc, stepId, instruction, opts), signal, (t) => { full += t; onText(full); });
   if (out.text && out.text !== full) onText(out.text);
   return out.text || full;
 }

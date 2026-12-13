@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Activity, Gauge, X } from 'lucide-react';
-import { COLORS, takesContent, type AppEdge, type AppNode } from './model.ts';
+import { COLORS, stepText, takesContent, type AppEdge, type AppNode } from './model.ts';
 import type { Health } from './health.ts';
 import { KINDS, KindChip, pad } from './nodes.tsx';
 import { platformOf } from './platforms.ts';
@@ -120,7 +120,7 @@ export function Peek({ node, num, total, nodes, edges, x, y }: {
   const from = edges.filter((e) => e.target === node.id).map((e) => name(e.source)).filter(Boolean);
   const to = edges.filter((e) => e.source === node.id).map((e) => `${e.label ? `${e.label}: ` : ''}${name(e.target) ?? ''}`);
   const color = node.type === 'step' ? COLORS[node.data.color] : COLORS.yellow;
-  const body = node.type === 'step' ? node.data.body : undefined;
+  const body = node.type === 'step' ? stepText(node.data) : undefined;
   return (
     <div className="peek" style={{ left: x, top: y, '--a': color } as React.CSSProperties} role="tooltip">
       <div className="card-top">

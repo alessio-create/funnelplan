@@ -219,6 +219,24 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
   });
 }
 
+/** The email sequence a step belongs to: emails joined by plain (not dashed) email-to-email arrows, first to last. */
+export function emailChain(nodes: AppNode[], edges: AppEdge[], id: string): string[] {
+  const isEmail = (x: string) => { const n = nodes.find((m) => m.id === x); return n?.type === 'step' && n.data.kind === 'email'; };
+  if (!isEmail(id)) return [id];
+  const seen = new Set([id]);
+  const walk = (from: string, back: boolean) => {
+    const out: string[] = [];
+    for (let cur = from; ;) {
+      const e = edges.find((x) => !x.data?.dashed && (back ? x.target === cur : x.source === cur) && isEmail(back ? x.source : x.target) && !seen.has(back ? x.source : x.target));
+      if (!e) return out;
+      cur = back ? e.source : e.target;
+      seen.add(cur);
+      out.push(cur);
+    }
+  };
+  return [...walk(id, true).reverse(), id, ...walk(id, false)];
+}
+
 /** The "+" on an email card: the next email of the sequence, right after `src`, which takes over the arrows that left it. */
 export function nextEmail(src: StepNode, edges: AppEdge[], nid: string): { node: StepNode; edges: AppEdge[] } {
   const m = /(\d+)\s*$/.exec(src.data.label);

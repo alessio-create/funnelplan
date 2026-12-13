@@ -1,7 +1,9 @@
-import { SECTION_NAMES, UTILITY_NAMES, answerOf, hasSections, treeOrder, type AppNode, type MapDoc, type Section, type Site } from './model.ts';
+import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, hasSections, treeOrder, type AppNode, type MapDoc, type Section, type Site, type StepData } from './model.ts';
 import { platformOf } from './platforms.ts';
 
 const one = (s: string) => s.replace(/\s+/g, ' ').trim();
+/** A step's named fields on one line: Subject "…", Headline "…". */
+export const fieldsLine = (d: StepData) => (FIELDS[d.kind] ?? []).filter((f) => d.fields?.[f.key]?.trim()).map((f) => `${f.name} "${one(d.fields![f.key])}"`).join(', ');
 
 /**
  * The website behind a page card: the root page's sections, then every other page in tree order (indented under its
@@ -15,6 +17,8 @@ function siteLines(site?: Site): [string[], string[]] {
     const name = SECTION_NAMES[s.type];
     const head = one(s.title).toLowerCase() === name.toLowerCase() ? name : `${name}: ${one(s.title)}`;
     const out = [`${ind}- ${head}`];
+    if (s.headline) out.push(`${ind}  Headline: ${one(s.headline)}`);
+    if (s.subhead) out.push(`${ind}  Subhead: ${one(s.subhead)}`);
     if (s.copy) out.push(`${ind}  Copy: ${s.copy.trim().replace(/\n+/g, `\n${ind}    `)}`);
     if (s.visual) out.push(`${ind}  Visual: ${one(s.visual)}`);
     if (s.cta) out.push(`${ind}  Button: "${one(s.cta.text)}"${s.cta.to ? ` → ${titleOf(s.cta.to) ? `the ${one(titleOf(s.cta.to)!)} page` : s.cta.to}` : ''}`);
@@ -40,6 +44,8 @@ function siteLines(site?: Site): [string[], string[]] {
   }
   return [own, out];
 }
+
+const rootSectionsCopy = (site?: Site) => !!site?.pages.some((p) => p.sections.some((s) => s.copy || s.headline));
 
 /**
  * The map as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor…): the pages to build in the order
@@ -71,7 +77,9 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
     if (arrive.length) out.push(`Visitors arrive from: ${arrive.join(', ')}`);
     const [own, site] = siteLines(p.data.site);
     out.push(...own);
-    out.push(p.data.body ? `Copy, use it as written:\n${p.data.body.trim()}` : 'Copy: write it to fit the purpose and the sections.');
+    const hasCopy = rootSectionsCopy(p.data.site);
+    if (p.data.body) out.push(`Copy, use it as written:\n${p.data.body.trim()}`);
+    else if (!hasCopy) out.push('Copy: write it to fit the purpose and the sections.');
     out.push(...site);
     const next = leadsTo(p.id);
     if (next.length) out.push(`Next in the journey: ${next.join(', ')}`);
@@ -84,7 +92,8 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
     for (const n of rest) {
       if (n.type === 'decision') { out.push(`- Decision "${one(n.data.label)}": ${leadsTo(n.id).join('; ') || 'no answer drawn yet'}`); continue; }
       const where = platformOf(n.data)?.name;
-      out.push(`- ${one(n.data.label)} (${n.data.kind}${where ? ` on ${where}` : ''})${n.data.note ? `: ${one(n.data.note)}` : ''}`);
+      const f = fieldsLine(n.data);
+      out.push(`- ${one(n.data.label)} (${n.data.kind}${where ? ` on ${where}` : ''})${n.data.note ? `: ${one(n.data.note)}` : ''}${f ? `. ${f}` : ''}`);
     }
   }
   out.push('', '## How to build it',
