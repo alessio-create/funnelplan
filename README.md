@@ -22,7 +22,7 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. The rates are example assumptions, not benchmarks, and the app says so; set your own on each step.
 - **Claude, on your computer.** Describe a strategy and Claude draws the map. Ask for a change and it edits it. Select a step and Claude writes it, streamed in place.
 - **Claude Code builds maps too (MCP).** 17 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
-- **Keyboard first.** 1 to 0 add touchpoints, D / L / N add a decision, lane or note, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
+- **Keyboard first.** 1 to 0 add touchpoints, D / L / N add a decision, lane or note, V / H switch between select and hand, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
 - **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
 
 ## Requirements
