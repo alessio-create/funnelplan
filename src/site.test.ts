@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
 import { addPage, arrange, estimateHeight, planSite, untangle } from './flow.ts';
 import { checkMap } from './health.ts';
+import { PROJECT_IDS, buildSite } from './library.ts';
 import { makeEdge, sanitize, sitePages, treeLinks, unhook, type AppNode, type StepData, type StepNode } from './model.ts';
 
 const page = (id: string, extra: Partial<StepData> = {}, at = { x: 0, y: 0 }): AppNode => ({ id, type: 'step', position: at, data: { label: id, kind: 'page', color: 'yellow', ...extra } });
@@ -209,6 +210,28 @@ test('a page added to a site is a card under its parent; a site keeps together w
   const h = checkMap(nodes, edges);
   assert.equal(h.issues.find((i) => i.title.includes('not connected')), undefined);
   assert.ok(checkMap([...nodes, page('alone')], edges).issues.find((i) => i.title.includes('not connected'))!.ids.includes('alone'));
+});
+
+test('arranged, a site gets a box of its own: its outline holds its pages and no other card, for every library site in a journey', () => {
+  const journey = (): AppNode[] => [
+    { id: 'start', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Start', kind: 'start', color: 'green' } },
+    { id: 'ad', type: 'step', position: { x: 300, y: 0 }, data: { label: 'Ad', kind: 'ad', color: 'blue', note: 'Where people come from' } },
+    page('home', { note: 'The front door' }, { x: 600, y: 0 }),
+    { id: 'mail', type: 'step', position: { x: 900, y: 0 }, data: { label: 'Email 1', kind: 'email', color: 'blue' } },
+    { id: 'goal', type: 'step', position: { x: 1200, y: 0 }, data: { label: 'Goal', kind: 'goal', color: 'red' } },
+  ];
+  const arrows = [['start', 'ad'], ['ad', 'home'], ['home', 'mail'], ['mail', 'goal']].map(([source, target]) => makeEdge({ source, target }));
+  for (const p of PROJECT_IDS) for (const i of ['general', 'law-firm', 'saas'] as const) for (const dir of ['LR', 'TB'] as const) {
+    const built = buildSite(journey(), arrows, 'home', p, i)!;
+    const out = arrange(built.nodes, built.edges, dir).nodes;
+    const box = (n: AppNode) => ({ l: n.position.x, t: n.position.y, r: n.position.x + 264, b: n.position.y + estimateHeight(n) });
+    const pages = sitePages(out, 'home').map((x) => box(x.node));
+    // The outline: 14px around the pages, and the name tab 12px above its top edge.
+    const site = { l: Math.min(...pages.map((b) => b.l)) - 14, r: Math.max(...pages.map((b) => b.r)) + 14, t: Math.min(...pages.map((b) => b.t)) - 26, b: Math.max(...pages.map((b) => b.b)) + 14 };
+    const inside = out.filter((n) => !sitePages(out, 'home').some((x) => x.node.id === n.id)).filter((n) => { const b = box(n); return b.l < site.r && site.l < b.r && b.t < site.b && site.t < b.b; });
+    assert.deepEqual(inside.map((n) => n.id), [], `${p}/${i}/${dir}: a card of the journey sits in the site's outline`);
+    assert.deepEqual(untangle(out), out, `${p}/${i}/${dir}: cards touch`);
+  }
 });
 
 test('a card is laid out as tall as it will be: standard pages and what fires make room', () => {

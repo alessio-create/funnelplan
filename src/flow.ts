@@ -60,9 +60,10 @@ type Sized = { id: string; w?: number; h?: number };
 /**
  * Layered layout (dagre): ranks follow the arrows, crossings are kept down.
  * Loops back (dashed) are left out of the ranking so they never push a step backwards.
+ * `groups` (item id to group name) keeps each group's items in a box of their own, with every other item outside it.
  */
-export function layout(items: (string | Sized)[], edges: { source: string; target: string; dashed?: boolean }[], dir: Direction = 'LR'): Record<string, XY> {
-  const g = new dagre.graphlib.Graph();
+export function layout(items: (string | Sized)[], edges: { source: string; target: string; dashed?: boolean }[], dir: Direction = 'LR', groups: Record<string, string> = {}): Record<string, XY> {
+  const g = new dagre.graphlib.Graph({ compound: Object.keys(groups).length > 0 });
   g.setGraph({ rankdir: dir, nodesep: dir === 'LR' ? 36 : 48, ranksep: dir === 'LR' ? 90 : 70, marginx: 0, marginy: 0 });
   g.setDefaultEdgeLabel(() => ({}));
   const size = new Map<string, { w: number; h: number }>();
@@ -73,8 +74,15 @@ export function layout(items: (string | Sized)[], edges: { source: string; targe
     size.set(id, { w, h });
     g.setNode(id, { width: w, height: h });
   }
+  for (const [id, group] of Object.entries(groups)) if (size.has(id)) { g.setNode(`group ${group}`, {}); g.setParent(id, `group ${group}`); }
   for (const e of edges) if (!e.dashed && size.has(e.source) && size.has(e.target) && e.source !== e.target) g.setEdge(e.source, e.target);
-  dagre.layout(g);
+  try {
+    dagre.layout(g);
+  } catch (err) {
+    // ponytail: dagre's grouped layout is its least travelled path; if it ever fails on a map, lay it out flat rather than not at all.
+    if (!Object.keys(groups).length) throw err;
+    return layout(items, edges, dir);
+  }
   const pos: Record<string, XY> = {};
   for (const [id, z] of size) {
     const n = g.node(id);
@@ -86,15 +94,20 @@ export function layout(items: (string | Sized)[], edges: { source: string; targe
 /**
  * Re-arrange a whole map left to right or top to bottom. Steps and decisions move;
  * arrows switch to the matching sides; lanes and notes stay where they are.
- * A site stays together: a page no arrow reaches is ranked after the page it hangs from.
+ * A site stays together: a page no arrow reaches is ranked after the page it hangs from, and the site's pages get a
+ * box of their own that no other card is laid into (so its outline holds its pages and nothing else).
  */
 export function arrange(nodes: AppNode[], edges: AppEdge[], dir: Direction): { nodes: AppNode[]; edges: AppEdge[] } {
   const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const sites: Record<string, string> = {};
+  for (const l of treeLinks(nodes)) {
+    const home = (nodes.find((n) => n.id === l.target) as StepNode).data.page!.site!;
+    sites[home] = sites[l.target] = home;
+  }
   const pos = layout(
     pieces.map((n) => ({ id: n.id, w: sizeOf(n).w, h: sizeOf(n).h })),
-    // ponytail: the site tree as extra links only, so a card of the journey can still land between a site's pages; dagre's compound clusters if that becomes a complaint.
     [...edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed })), ...treeLinks(nodes, edges)],
-    dir,
+    dir, sites,
   );
   const [out, inn, loopOut, loopIn] = dir === 'LR' ? ['r', 'l', 'b', 'b'] : ['b', 't', 'r', 'r'];
   return {
