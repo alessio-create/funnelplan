@@ -1025,7 +1025,8 @@ function Editor() {
                   const ids = new Set(gone.map((g) => g.id));
                   const freed = live.current.nodes.filter((n) => n.type === 'step' && !ids.has(n.id) && ids.has(n.data.page?.site ?? '')).length;
                   setNodes((ns) => unhook(ns, gone));
-                  if (freed) flash(`That page was a site's home: its ${freed === 1 ? 'page stays, on its own' : `${freed} pages stay, each on its own`}. Undo brings the site back.`);
+                  const std = gone.some((g) => g.type === 'step' && g.data.site?.standard?.length);
+                  if (freed) flash(`That page was a site's home: its ${freed === 1 ? 'page stays, on its own' : `${freed} pages stay, each on its own`}${std ? ', and its standard pages went with it' : ''}. Undo brings the site back.`, 6000);
                 }}
                 onNodeClick={(_, n) => { onPeekLeave(); if (n.type === 'step') keepInView(n.id); }}
                 onNodeDoubleClick={(_, n) => {
