@@ -41,6 +41,12 @@ test('a funnel arrives joined by arrows in the order people meet its pages; a we
   const sales = build('sales', 'general');
   assert.deepEqual(sales.edges.map((e) => `${e.source}>${e.target}`), ['home>order', 'order>upsell', 'upsell>thank-you']);
   assert.deepEqual(build('sales', 'law-firm').edges.map((e) => `${e.source}>${e.target}`), ['home>order', 'order>thank-you'], 'a dropped page is bridged');
+  // A website lands as a tree: the pages under the home in one row below it, wherever the home stands (off the 10px grid too).
+  const web = buildSite([{ ...card()[0], position: { x: 742, y: 3 } }], [], 'home', 'website', 'saas')!;
+  const row = sitePages(web.nodes, 'home').filter((x) => x.depth === 1).map((x) => x.node.position);
+  assert.equal(row.length, 6);
+  assert.equal(new Set(row.map((at) => at.y)).size, 1, 'the pages under the home sit in one row');
+  assert.ok(row.every((at) => at.y > 3 && at.x % 10 === 0));
 });
 
 test('the site roots at the journey card, keeps standard pages and the home address', () => {

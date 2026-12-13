@@ -279,7 +279,8 @@ function pageCard(nodes: AppNode[], id: string, data: StepData, near: AppNode, b
   const node: StepNode = { id, type: 'step', position: { x: 0, y: 0 }, data };
   const z = sizeOf(near);
   const grid = (v: number) => Math.round(v / 10) * 10;
-  const at = beside ? { x: near.position.x + z.w + 66, y: near.position.y } : { x: near.position.x + across * (CARD.w + 30), y: near.position.y + z.h + 60 };
+  // 300 a card: a multiple of the 10px grid, so the next sibling's spot is still clear of this one once both are snapped to it.
+  const at = beside ? { x: near.position.x + z.w + 66, y: near.position.y } : { x: near.position.x + across * 300, y: near.position.y + z.h + 60 };
   return { ...node, position: freeSpot(nodes, { x: grid(at.x), y: grid(at.y) }, 30, estimateHeight(node)) };
 }
 
