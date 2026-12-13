@@ -164,7 +164,24 @@ export function planToSite(plan: { id?: string; title: string; kind?: string; pa
 }
 export type DecisionData = { label: string; rate?: number };
 export type LaneData = { label: string; color: Color };
-export type NoteData = { text: string };
+/**
+ * Sticky notes take Snail's pastel squares: a light fill with dark text, on the dark board on purpose. A note saved
+ * before colours existed has none and shows amber; by: who wrote it ('claude' when the MCP server made it).
+ */
+export const NOTE_COLORS = {
+  slate: { fill: '#e2e8f0', text: '#0f172a' },
+  red: { fill: '#fecaca', text: '#7f1d1d' },
+  orange: { fill: '#fed7aa', text: '#7c2d12' },
+  amber: { fill: '#fde68a', text: '#78350f' },
+  green: { fill: '#bbf7d0', text: '#14532d' },
+  sky: { fill: '#bae6fd', text: '#0c4a6e' },
+  violet: { fill: '#ddd6fe', text: '#4c1d95' },
+  pink: { fill: '#fbcfe8', text: '#831843' },
+} as const;
+export type NoteColor = keyof typeof NOTE_COLORS;
+export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude' };
+/** How a note looks and who it says made it: amber and "You" unless it says otherwise. */
+export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], by: d.by === 'claude' ? 'Claude' : 'You' });
 
 export type StepNode = Node<StepData, 'step'>;
 export type DecisionNode = Node<DecisionData, 'decision'>;
@@ -341,7 +358,8 @@ function cleanNode(raw: unknown): AppNode | null {
     case 'note':
       return compact({
         id, type: 'note' as const, position, width: num(n.width) || 200,
-        height: num(n.height) || undefined, data: { text: str(d.text) },
+        height: num(n.height) || undefined,
+        data: compact({ text: str(d.text), color: typeof d.color === 'string' && Object.hasOwn(NOTE_COLORS, d.color) ? (d.color as NoteColor) : undefined, by: d.by === 'claude' || d.by === 'you' ? (d.by as 'claude' | 'you') : undefined }),
       });
   }
   return null;

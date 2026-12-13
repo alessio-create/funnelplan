@@ -20,8 +20,22 @@ colors:
   leak-red: "#ef6461"
   danger-rose: "#f28b8b"
   decision-amber: "#e9b949"
-  sticky-brown: "#2a2618"
-  sticky-cream: "#f3e6b5"
+  sticky-slate: "#e2e8f0"
+  sticky-slate-ink: "#0f172a"
+  sticky-red: "#fecaca"
+  sticky-red-ink: "#7f1d1d"
+  sticky-orange: "#fed7aa"
+  sticky-orange-ink: "#7c2d12"
+  sticky-amber: "#fde68a"
+  sticky-amber-ink: "#78350f"
+  sticky-green: "#bbf7d0"
+  sticky-green-ink: "#14532d"
+  sticky-sky: "#bae6fd"
+  sticky-sky-ink: "#0c4a6e"
+  sticky-violet: "#ddd6fe"
+  sticky-violet-ink: "#4c1d95"
+  sticky-pink: "#fbcfe8"
+  sticky-pink-ink: "#831843"
   accent-yellow: "#e9b949"
   accent-orange: "#f08a4b"
   accent-pink: "#ec6fb0"
@@ -203,7 +217,7 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 - **Hairline** (#262626) and **Hairline Strong** (#343434): every border and divider; strong for hover, focus and floating panels.
 - **Dot Grey** (#2a2a2a): canvas dots. **Edge Grey** (#4a4a4a): arrows at rest.
 - **Ink Muted** (#8a8a8a, 5.2:1 on cards): descriptions, card meta, secondary labels, counters and placeholders. **Ink Faint** (#5a5a5a): decoration only (the breadcrumb slash, disabled hints), never text someone has to read.
-- **Sticky Brown / Sticky Cream** (#2a2618 / #f3e6b5): free notes on the canvas.
+- **Sticky pastels** (fill / ink): Slate #e2e8f0 / #0f172a, Red #fecaca / #7f1d1d, Orange #fed7aa / #7c2d12, Amber #fde68a / #78350f (the default), Green #bbf7d0 / #14532d, Sky #bae6fd / #0c4a6e, Violet #ddd6fe / #4c1d95, Pink #fbcfe8 / #831843. Free notes on the canvas, taken from Snail. They are the one light thing on the dark board, on purpose: a note is a thought stuck on the drawing, not part of it. Violet appears here only, as a note colour; the No Purple Rule still holds for every accent, card and control.
 
 ### Named Rules
 **The No Purple Rule.** Purple is banned everywhere, accents included. Maps saved with a purple accent load as gray.
@@ -229,9 +243,9 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 
 ## Layout
 
-A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right), the canvas filling the rest, a 380px detail panel docked right when a piece is selected. The left tool rail floats over the canvas (36px buttons, 2px gaps) and folds to two columns below 820px window height; the minimap hides below 720px. The Claude bar floats 20px above the bottom, centered on the visible canvas (max 760px wide).
+A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right), the canvas filling the rest, a 380px detail panel docked right when a step or an arrow is selected (decisions, lanes and notes never open it). The floating bar sits 20px above the bottom, centered on the visible canvas; nothing floats on the left, so no card is ever covered there. On the map and the site board the Claude bar is an "Ask Claude" pill 20px from the bottom right that opens above itself (max 620px wide); in the Feed it floats 20px above the bottom, centered (max 760px wide). Fits measure the floating bar and keep every card above it. The minimap hides below 720px window height.
 
-Spacing runs on small steps: 2px between rail tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left.
+Spacing runs on small steps: 2px between bar tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left.
 
 Cards are a fixed 264px wide (decisions 132px square); the layout engine lays them out left-to-right or top-to-bottom and pushes overlaps apart, so every card stays fully visible.
 
@@ -244,15 +258,16 @@ Shadows exist only for things that float over the canvas:
 **Shadow Vocabulary**
 - **Menu** (`0 24px 60px rgba(0,0,0,0.55)`): popovers (map menu, Display, Export).
 - **Peek** (`0 18px 44px rgba(0,0,0,0.55)`): the hover description and the touchpoints flyout.
-- **Rail** (`0 12px 32px rgba(0,0,0,0.4)`): the left tool rail.
-- **Bar** (`0 12px 40px rgba(0,0,0,0.35)`): the Claude bar and simulation bar.
+- **Item bar** (`0 12px 32px rgba(0,0,0,0.45)`): the small bar over a picked decision, lane or note.
+- **Bar** (`0 12px 40px rgba(0,0,0,0.35)`): the floating bar, the Claude bar and pill, the simulation bar.
+- **Sticky** (`0 1px 2px rgba(0,0,0,.25), 0 6px 14px -8px rgba(0,0,0,.45)`): a sticky note, nearly flat, as in Snail.
 - **Selection ring** (`0 0 0 3px rgba(255,255,255,0.07)`): a selected card or decision.
 
-**The Flat Card Rule.** A card on the canvas never gets a drop shadow, gradient fill or glow. If it needs to stand out, it is selected (white border) or the path through it is lit.
+**The Flat Card Rule.** A card on the canvas never gets a drop shadow, gradient fill or glow. If it needs to stand out, it is selected (white border) or the path through it is lit. Sticky notes are not cards: they keep Snail's nearly flat Sticky shadow.
 
 ## Shapes
 
-Softly rounded rectangles throughout, tighter as things get smaller: 5px on the channel logo badge, 6px on status chips, step tags and keys, 8px on buttons and icon chips (9px on the 32px card chip), 10px on inputs, tabs and comments, 12px on cards, 14px on popovers, the rail and the hover peek. Switches and avatars are fully round. Decisions are the one exception to the rectangle: a 45-degree rotated square with 12px corners.
+Softly rounded rectangles throughout, tighter as things get smaller: 5px on the channel logo badge, 6px on status chips, step tags and keys, 8px on buttons and icon chips (9px on the 32px card chip), 10px on inputs, tabs and comments, 12px on cards and the item bar, 14px on popovers, the floating bar and the hover peek, 3px on sticky notes (Snail's square, nearly sharp). Switches, avatars, the Ask Claude pill and the phone's folded tools button are fully round. Decisions are the one exception to the rectangle: a 45-degree rotated square with 12px corners.
 
 Borders are always 1px hairlines; dashed borders mean "not yet": a "To write" chip, a lane, the empty preview in a peek.
 
@@ -289,11 +304,20 @@ Raised Graphite fill, 1px Hairline, 9 to 10px radius, padding 9px 11px, 13.5px t
 ### Navigation and menus
 The top bar groups by what things are: the map (name, menu, open, save) left, the views center, output (Display, Export, Share) right. Popovers are Card Charcoal panels with a Hairline Strong border, 14px radius, the Menu shadow, sections divided by hairlines and labeled in mono caps. Rows are 8px-padded with a 34px icon box and a two-line description.
 
-### Tool rail
-A floating column of 36x32 icon buttons in a 14px-radius panel. Hover or active tints the button with its kind's accent at 12%; a tooltip slides in from the right with the name and its keyboard key.
+### Floating bar
+One pill at the bottom centre of the board (the live Sitemap Studio's pattern): Card Charcoal, a Hairline Strong border, 14px radius, 46px high, the Bar shadow. Left to right on the map: Select (V) and Hand (H), "+ Step", Decision (D), Note (N), Lane (L); a hairline divider; Undo and Redo; a divider; zoom out, the zoom in mono (a click goes back to 100%), zoom in, Fit, Arrange (a menu: left to right, top to bottom); a divider; Shortcuts (?). Buttons are 34px squares; hover fills them with white at 12%; the active tool fills Hover Graphite with an inset Hairline Strong ring. A tooltip rises above each with its name and key. "+ Step" opens the touchpoint grid upward: every touchpoint grouped (Start and end, Reach, Pages, Conversations, Convert, Behind the scenes), each with its accent chip and its number key. Hand (the default) drags the map; Select drags a box around pieces. The site board uses the same bar with its own tools: + Page, + Section, Standard pages, Undo, Redo, zoom, Fit, Shortcuts. In Simulate the bar rises above the simulation bar. Below 640px it folds to one 48px round button that opens it (wrapping to two rows, above the Ask Claude pill).
+
+### Item bar
+A picked decision, lane or note never opens the side panel: a small bar floats 12px above it (Card Charcoal, Hairline Strong border, 12px radius, 4px inset) with what its panel had. Every one: Edit (as a double-click or Enter), Duplicate, Delete. A decision adds Arrows (a menu with where it comes from and leads to, each arrow's answer, Loop, remove, and "Add an arrow to"), its Yes share for the simulation (mono input, the example number as placeholder) and previous / next in reading order. A lane adds its seven accent swatches; a note its eight pastel swatches. The bar hides while the text is being written. Text is edited where it stands: the question in the diamond, the title in the lane's label, the words on the note; Enter ends it (Shift+Enter for a new line; a note takes Enter as a new line), so do Escape and a click on the board. A new decision, lane or note opens its text at once.
+
+### Sticky notes
+Snail's StickyItem: a square, 180x180 when added, 3px radius, the Sticky shadow, padding 16px with 32px at the bottom, a pastel fill with its dark ink (13.5px text), and the author at the foot left in 11px at 55% opacity: "You", or "Claude" when the MCP server left it. Empty, it says "Type anything" at half strength. It grows to show every word; it never cuts text. Picked, it gets a 1.5px Selection White outline 3px out.
+
+### Ask Claude pill
+On the map and the site board the Claude bar folds to a round pill at the bottom right: the sparkle, "Ask Claude" and the `/` key (Snail's pattern). A click, `/`, or a write Claude starts from a step opens it into the full bar above the pill's place; with nothing typed it folds again once you leave it. Folded, its field stays in the page out of sight, so `/` and Tab still reach it.
 
 ### Detail panel
-380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+380px, docked right, for a step or an arrow. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
 
 ### Claude switch
 A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.
@@ -312,7 +336,8 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 ### Don't:
 - **Don't** use purple anywhere, including card accents.
 - **Don't** add a light theme or a theme toggle; Sitemap Studio is black only.
-- **Don't** give canvas cards shadows, gradients or glows.
+- **Don't** give canvas cards shadows, gradients or glows (sticky notes keep their Sticky shadow).
+- **Don't** open the side panel for a decision, lane or note, or put anything on the left edge of the board.
 - **Don't** nest boxes inside boxes in panels (the overview is a score line, a fact list and an issue list, not cards in a card).
 - **Don't** color a selected state with the card's accent.
 - **Don't** put brand logos on cards; the platform is named in words in the kind line ("Ad · Google Ads").
