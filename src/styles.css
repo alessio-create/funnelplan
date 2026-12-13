@@ -899,3 +899,78 @@ details.lib-note summary::-webkit-details-marker { display: none; }
 details.lib-note summary::after { content: ' What these rules usually limit'; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 details.lib-note[open] summary::after { content: ''; }
 details.lib-note p { margin: 6px 0 0; }
+
+/* ================= Writing: one step editor for the Feed and the panel ================= */
+.se { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.se > .feed-desc, .se > .d-desc { margin-top: -6px; }
+.se-content { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.se-content > .feed-body { margin-top: 0; }
+.se-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
+.se-field > span { display: flex; justify-content: space-between; gap: 8px; }
+.se-field .num { font-size: 11px; color: var(--muted); }
+.se-field .num.over { color: #e9b949; }
+.se-field input, .se-claude input, .se-todo input, .se-live input, .se-page-tools select, .se .sec-fields input, .se .sec-fields select {
+  width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
+  font-size: 13.5px; color: var(--text); outline: none;
+}
+.se-field input:focus, .se-claude input:focus, .se-todo input:focus, .se-live input:focus, .se .sec-fields input:focus { border-color: var(--line-strong); }
+.se input::placeholder, .se textarea::placeholder { color: var(--muted); }
+.detail .se-field input, .detail .se-claude input, .detail .se-todo input, .detail .se-live input { padding: 0 11px; height: 34px; }
+.se-meta { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.se-meta .num { font-size: 11px; color: var(--muted); }
+.se-claude { display: flex; gap: 6px; }
+.se-claude .claude-btn { flex: none; height: 34px; padding: 0 12px; }
+.se .quick .pill { height: 26px; }
+
+/* Claude's draft: under the field, white-bordered while it streams, then Keep / Discard / Try again. */
+.se-preview { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); }
+.se-preview-head { display: flex; align-items: center; gap: 7px; min-height: 26px; font-size: 12px; color: var(--muted); }
+.se-preview-head svg { color: var(--text); flex: none; }
+.se-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); }
+.se-choice p { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; align-self: stretch; }
+.se-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Emails: the one before, read-only, and the sequence strip. */
+.se-prev { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 11px; border-radius: 9px; border: 1px dashed var(--line-strong); background: none; text-align: left; min-width: 0; }
+.se-prev .num { font-size: 11px; color: var(--muted); }
+.se-prev b { font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-prev span:last-child { font-size: 12.5px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
+.se-seq { display: flex; flex-wrap: wrap; gap: 6px; }
+.se-seq .pill { max-width: 100%; font-family: inherit; font-size: 12px; }
+.se-seq .pill .num { color: var(--muted); }
+.se-seq .pill { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 22px; }
+.se-seq .pill svg { vertical-align: -2px; }
+.se-seq .pill.on { border-color: #d6d6d6; }
+
+/* A page's content: its sections, inline. */
+.se-sections { display: flex; flex-direction: column; gap: 6px; }
+.se .sec-fields textarea { background: var(--surface); }
+.feed-card .sec-fields input, .feed-card .sec-fields select { background: var(--surface); }
+.se-write-sec { align-self: flex-start; }
+.se-page-tools, .se-live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.se-page-tools select { flex: 1 1 180px; width: auto; }
+.se-live input { flex: 1 1 200px; width: auto; }
+.se-live a { text-decoration: none; }
+.se-page-tools .num { margin-left: 4px; color: var(--muted); }
+
+/* How to do it and the Feed's comments: fold once filled. */
+.se-fold { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 26px; padding: 0 6px 0 2px; border: 0; background: none;
+  font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.se-fold:hover { color: var(--text); }
+.se-fold .num { text-transform: none; }
+.se-todo, .se-comments { display: flex; flex-direction: column; gap: 8px; }
+.se-todo ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.se-todo li::marker { font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.se-todo > .ghost { align-self: flex-start; }
+.se-divider { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0 0; }
+
+/* The Feed: the map's header folds to one line once it has scrolled away. */
+.feed-mini { position: sticky; top: 0; height: 0; z-index: 8; }
+.feed-mini-bar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 max(24px, calc((100% - 732px) / 2));
+  background: var(--bg); border-bottom: 1px solid var(--line); }
+.feed-mini-name { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.feed-mini-goal { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.feed-mini-bar .num { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.feed-mini-bar .spacer { flex: 1 0 0; }
+.feed { scroll-padding: 56px 0 120px; }
+.feed-inner { padding-bottom: 200px; }

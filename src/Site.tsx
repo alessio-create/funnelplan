@@ -380,10 +380,15 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
   );
 }
 
-/** One section in the panel: a row with its mockup, opening to type, title, copy, visual notes and button. */
-function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange, onMove, onRemove }: {
+/**
+ * One section: a row with its mockup, opening to its words (headline, subhead, body, button and where it goes). On the
+ * site board it also has its type, its block name and visual notes; `inline` (a step's content) keeps to the words, with
+ * `children` (Claude) under them.
+ */
+export function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange, onMove, onRemove, inline, children }: {
   s: Section; first: boolean; last: boolean; open: boolean; pages: SitePage[]; titleOf: (p: SitePage) => string;
   onOpen: () => void; onChange: (patch: Partial<Section>) => void; onMove: (dir: 1 | -1) => void; onRemove: () => void;
+  inline?: boolean; children?: ReactNode;
 }) {
   const to = s.cta?.to ?? '';
   const isUrl = to.startsWith('http');
@@ -404,16 +409,22 @@ function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange,
       </div>
       {open && (
         <div className="sec-fields">
-          <label>Type
-            <select value={s.type} onChange={(e) => onChange({ type: e.target.value as SectionType })}>
-              {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
-            </select>
-          </label>
-          <label>Title<input value={s.title} onChange={(e) => onChange({ title: e.target.value })} /></label>
-          <label>Copy<textarea rows={4} value={s.copy ?? ''} placeholder="The words of this block" onChange={(e) => onChange({ copy: e.target.value || undefined })} /></label>
-          <Advice title="How to write it" tips={SECTION_ADVICE[s.type].copy} />
-          <label>Visual notes<textarea rows={2} value={s.visual ?? ''} placeholder="Image, layout, style" onChange={(e) => onChange({ visual: e.target.value || undefined })} /></label>
-          <Advice title="How to show it" tips={SECTION_ADVICE[s.type].visual} />
+          {!inline && <>
+            <label>Type
+              <select value={s.type} onChange={(e) => onChange({ type: e.target.value as SectionType })}>
+                {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
+              </select>
+            </label>
+            <label>Block name<input value={s.title} onChange={(e) => onChange({ title: e.target.value })} /></label>
+          </>}
+          <label>Headline<input autoFocus value={s.headline ?? ''} placeholder="The first thing people read here" onChange={(e) => onChange({ headline: e.target.value || undefined })} /></label>
+          <label>Subhead<input value={s.subhead ?? ''} placeholder="The line under it" onChange={(e) => onChange({ subhead: e.target.value || undefined })} /></label>
+          <label>Body<textarea rows={inline ? 3 : 4} value={s.copy ?? ''} placeholder="The words of this block" onChange={(e) => onChange({ copy: e.target.value || undefined })} /></label>
+          {!inline && <>
+            <Advice title="How to write it" tips={SECTION_ADVICE[s.type].copy} />
+            <label>Visual notes<textarea rows={2} value={s.visual ?? ''} placeholder="Image, layout, style" onChange={(e) => onChange({ visual: e.target.value || undefined })} /></label>
+            <Advice title="How to show it" tips={SECTION_ADVICE[s.type].visual} />
+          </>}
           <div className="grid2">
             <label>Button<input value={s.cta?.text ?? ''} placeholder="Button text" onChange={(e) => setCta({ text: e.target.value })} /></label>
             <label>Goes to
@@ -425,6 +436,7 @@ function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange,
             </label>
           </div>
           {isUrl && <input type="url" value={to} aria-label="Button address" placeholder="https://…" onChange={(e) => setCta({ to: e.target.value.trim() || undefined })} />}
+          {children}
         </div>
       )}
     </div>

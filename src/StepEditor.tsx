@@ -1,0 +1,375 @@
+import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X } from 'lucide-react';
+import {
+  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, siteRoot, stepText, takesContent, treeOrder, wordsOf,
+  type AppEdge, type AppNode, type Comment, type Section, type SectionType, type SitePage, type StepData, type StepNode,
+} from './model.ts';
+import { emailChain } from './flow.ts';
+import { previewText } from './studio.ts';
+import { KINDS } from './nodes.tsx';
+import { PagePreview } from './Feed.tsx';
+import { SectionEditor } from './Site.tsx';
+
+/** Claude's answer waiting for Keep: one text, or three variants. `section`: written for one block of the page. */
+export type Draft = { id: string; section?: string; instruction: string; variants: boolean; texts: string[]; done: boolean };
+export type WriteOpts = { section?: string; variants?: boolean };
+
+/** What every step editor needs from the app, shared by the Feed's cards and the side panel. */
+export type EditorApi = {
+  nodes: AppNode[]; edges: AppEdge[];
+  saved: boolean;
+  busy: boolean; writing: string | null; todoBusy: string | null;
+  draft: Draft | null;
+  focusReq: { id: string; at: number } | null;
+  onData: (id: string, patch: Partial<StepData> & { label?: string }) => void;
+  write: (id: string, instruction: string, opts?: WriteOpts) => void;
+  keep: (i: number) => void; discard: () => void; retry: () => void; stop: () => void;
+  todo: (id: string) => void;
+  nextEmail: (id: string) => void;
+  go: (id: string) => void;
+  openSite: (id: string) => void;
+  setActive: (id: string) => void;
+};
+export const EditorContext = createContext<EditorApi | null>(null);
+
+export const QUICK_ASKS = ['Make it shorter', 'Make it more persuasive', 'Add a clear call to action', 'Write 3 variants to choose from'];
+const BUTTONS = ['Learn more', 'Sign up', 'Book now', 'Get offer', 'Download', 'Contact us'];
+const firstLines = (s: string | undefined, n = 2) => (s ?? '').trim().split('\n').filter((l) => l.trim()).slice(0, n).join('\n');
+
+/**
+ * A textarea that grows with its text. While typing at the end, it keeps the caret above the floating Claude bar
+ * (the Feed scrolls under it).
+ */
+export function AutoText({ value, onChange, placeholder, className, onKeyDown, label, first }: {
+  value: string; onChange: (v: string) => void; placeholder: string; className?: string;
+  onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void; label?: string; first?: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+    if (document.activeElement !== el || el.selectionEnd !== el.value.length) return;
+    const bar = document.querySelector('.studio')?.getBoundingClientRect();
+    const limit = (bar ? bar.top : innerHeight) - 28; // a line of air above the bar
+    const below = el.getBoundingClientRect().bottom - limit;
+    if (below > 0) el.closest('.feed, .d-body-scroll')?.scrollBy({ top: below });
+  }, [value]);
+  return <textarea ref={ref} rows={1} className={className} value={value} placeholder={placeholder} aria-label={label} data-first={first || undefined}
+    onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />;
+}
+
+/**
+ * One editor for a step, used by each Feed card and as the side panel's body, in this order: title, description, the
+ * content (fields, body or the page's sections) with its word count, Claude's preview and the Claude row, How to do it,
+ * comments. The panel adds its Flow / Simulation / Style tabs after it.
+ */
+export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
+  const x = useContext(EditorContext)!;
+  const { id, data: d } = node;
+  const set = (patch: Partial<StepData> & { label?: string }) => x.onData(id, patch);
+  const root = useRef<HTMLDivElement>(null);
+  const [instruction, setInstruction] = useState('');
+  const [copied, setCopied] = useState(false);
+  const writing = x.writing === id;
+  const draft = x.draft?.id === id ? x.draft : null;
+  const content = takesContent(d.kind) || !!d.body || !!d.fields;
+
+  // Asked to take the cursor (an add, prev / next, Alt+arrows): the first content field, in view.
+  useEffect(() => {
+    if (x.focusReq?.id !== id) return;
+    const el = root.current?.querySelector<HTMLElement>('[data-first]') ?? root.current?.querySelector<HTMLElement>('textarea, input');
+    if (!el) return;
+    if (mode === 'panel') { el.closest('.d-body-scroll')?.scrollTo({ top: 0 }); el.focus({ preventScroll: true }); }
+    else { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
+  }, [x.focusReq]);
+
+  const run = () => { if (!x.busy) { x.write(id, instruction.trim(), { variants: /\b3 variants\b/i.test(instruction) }); setInstruction(''); } };
+  const toContent = () => root.current?.querySelector<HTMLElement>('[data-first]')?.focus();
+  const ctrlEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(stepText(d)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked: nothing to say */ }
+  };
+
+  if (d.kind === 'start') {
+    return (
+      <div className="se" ref={root} data-step={id}>
+        {mode === 'panel'
+          ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
+          : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="se" ref={root} data-step={id} onFocus={() => x.setActive(id)}>
+      {mode === 'panel'
+        ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
+        : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
+      <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
+        onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
+
+      {(content || hasSections(d.kind)) && (
+        <section className="se-content" onKeyDown={ctrlEnter} aria-label="Content">
+          {hasSections(d.kind) ? <PageContent node={node} mode={mode} />
+            : <>
+              {d.kind === 'email' && <PreviousEmail id={id} />}
+              {FIELDS[d.kind]?.map((f, i) => (
+                <label key={f.key} className="se-field">
+                  <span>{f.name}<span className={`num${(d.fields?.[f.key]?.length ?? 0) > f.soft ? ' over' : ''}`}>{d.fields?.[f.key]?.length ?? 0} / {f.soft}</span></span>
+                  <input value={d.fields?.[f.key] ?? ''} data-first={i === 0 || undefined} list={f.key === 'button' && d.kind === 'ad' ? 'se-buttons' : undefined}
+                    placeholder={f.key === 'button' ? 'Learn more, Sign up, Book now…' : f.key === 'preview' ? 'The line inboxes show after the subject' : ''}
+                    onChange={(e) => set({ fields: { ...d.fields, [f.key]: e.target.value } })} />
+                </label>
+              ))}
+              {d.kind === 'ad' && <datalist id="se-buttons">{BUTTONS.map((b) => <option key={b} value={b} />)}</datalist>}
+              <div className={`feed-body${writing && !draft ? ' streaming' : ''}`}>
+                <AutoText value={d.body ?? ''} first={!FIELDS[d.kind]} label={d.kind === 'ad' ? 'Primary text' : 'Content'}
+                  placeholder={d.kind === 'email' ? 'The email itself: write it here, or let Claude draft it.' : d.kind === 'ad' ? 'Primary text: what the ad says.' : `The ${KINDS[d.kind].name.toLowerCase()} itself: write it here, or let Claude draft it.`}
+                  onChange={(v) => set({ body: v || undefined })} />
+              </div>
+              {d.kind === 'email' && <Sequence id={id} />}
+            </>}
+          <div className="se-meta">
+            <span className="num">{wordsOf(d)} words · {x.saved ? 'Saved' : 'Saving…'}</span>
+            {isWritten(d) && <button className="ghost icon small" aria-label="Copy content" title="Copy the content" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>}
+          </div>
+          {draft && !draft.section && <Preview draft={draft} />}
+          <div className="se-claude">
+            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={x.busy && !writing} aria-label="Instruction for Claude"
+              placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
+            {writing
+              ? <button className="claude-btn" onClick={x.stop}><Square size={13} /> Stop</button>
+              : <button className="claude-btn" disabled={x.busy} onClick={run} title={`${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
+                <Sparkles size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
+              </button>}
+          </div>
+          {isWritten(d) && !x.busy && (
+            <div className="quick">
+              {QUICK_ASKS.map((q) => <button key={q} className="pill link" onClick={() => x.write(id, q, { variants: q === QUICK_ASKS[3] })}>{q}</button>)}
+            </div>
+          )}
+        </section>
+      )}
+
+      <Todo id={id} list={d.todo} mode={mode} onChange={(todo) => set({ todo })} />
+      <CommentsBlock id={id} list={d.comments ?? []} mode={mode} onChange={(list) => set({ comments: list.length ? list : undefined })} />
+    </div>
+  );
+}
+
+/** Claude's text, streaming in, then Keep / Discard / Try again; three variants come as three choices. */
+function Preview({ draft }: { draft: Draft }) {
+  const x = useContext(EditorContext)!;
+  return (
+    <div className="se-preview" role="region" aria-label="Claude's draft" aria-live="polite">
+      <div className="se-preview-head">
+        <Sparkles size={13} /> {draft.done ? (draft.texts.length > 1 ? `${draft.texts.length} variants: keep one` : 'Claude’s draft: nothing changes until you keep it') : 'Claude is writing…'}
+        <span className="spacer" />
+        {!draft.done && <button className="ghost small" onClick={x.stop}><Square size={12} /> Stop</button>}
+      </div>
+      {draft.texts.map((t, i) => (
+        <div key={i} className={`se-choice${draft.done ? '' : ' streaming'}`}>
+          <p>{previewText(t) || '…'}</p>
+          {draft.done && draft.texts.length > 1 && <button className="ghost small" onClick={() => x.keep(i)}><Check size={13} /> Keep this one</button>}
+        </div>
+      ))}
+      {draft.done && (
+        <div className="se-preview-actions">
+          {draft.texts.length === 1 && <button className="primary small" onClick={() => x.keep(0)}><Check size={13} /> Keep</button>}
+          <button className="ghost small" onClick={x.discard}><X size={13} /> Discard</button>
+          <button className="ghost small" disabled={x.busy} onClick={x.retry}><RotateCcw size={13} /> Try again</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The email before this one in its sequence, read-only, so the next one follows on. */
+function PreviousEmail({ id }: { id: string }) {
+  const x = useContext(EditorContext)!;
+  const chain = emailChain(x.nodes, x.edges, id);
+  const prev = x.nodes.find((n) => n.id === chain[chain.indexOf(id) - 1]);
+  if (prev?.type !== 'step') return null;
+  return (
+    <button className="se-prev" onClick={() => x.go(prev.id)} title="Open the email before this one">
+      <span className="num">Before this · {chain.indexOf(id)}</span>
+      <b>{prev.data.fields?.subject || prev.data.label}</b>
+      {prev.data.body && <span>{firstLines(prev.data.body)}</span>}
+    </button>
+  );
+}
+
+/** The sequence strip: every email chained to this one, and the next one to add. */
+function Sequence({ id }: { id: string }) {
+  const x = useContext(EditorContext)!;
+  const chain = emailChain(x.nodes, x.edges, id);
+  const name = (e: string) => { const n = x.nodes.find((m) => m.id === e); return n?.type === 'step' ? n.data.fields?.subject || n.data.label : ''; };
+  return (
+    <nav className="se-seq" aria-label="Email sequence">
+      {chain.length > 1 && chain.map((e, i) => (
+        <button key={e} className={`pill link${e === id ? ' on' : ''}`} aria-current={e === id || undefined} onClick={() => e !== id && x.go(e)}>
+          <span className="num">{i + 1}</span> {name(e)}
+        </button>
+      ))}
+      <button className="pill link" onClick={() => x.nextEmail(chain[chain.length - 1])}><Plus size={12} /> Next email</button>
+    </nav>
+  );
+}
+
+/** A page's content is its sections: each one opens to its words, with Claude per section. Old page text shows as Notes. */
+function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
+  const x = useContext(EditorContext)!;
+  const { id, data: d } = node;
+  const [openSec, setOpenSec] = useState<string | null>(null);
+  const [showPage, setShowPage] = useState(mode === 'panel');
+  const site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
+  const root = siteRoot(site)!;
+  const titleOf = (p: SitePage) => (p.id === root.id ? d.label : p.title);
+  const pages = [...treeOrder(site).map((t) => t.page), ...site.pages.filter((p) => p.utility)];
+  const setSections = (fn: (s: Section[]) => Section[]) => x.onData(id, { site: { ...site, pages: site.pages.map((p) => (p.id === root.id ? { ...p, sections: fn(p.sections) } : p)) } });
+  const add = (type: SectionType) => {
+    const sid = crypto.randomUUID().slice(0, 8);
+    setSections((s) => (s.length >= 40 ? s : [...s, { id: sid, type, title: SECTION_NAMES[type] }]));
+    setOpenSec(sid); // its Headline takes the cursor
+  };
+  const many = site.pages.length > 1;
+  return (
+    <>
+      <div className="se-sections">
+        {root.sections.map((s, i) => (
+          <SectionEditor key={s.id} s={s} inline first={i === 0} last={i === root.sections.length - 1} open={openSec === s.id} pages={pages} titleOf={titleOf}
+            onOpen={() => setOpenSec(openSec === s.id ? null : s.id)}
+            onChange={(patch) => setSections((list) => list.map((y) => (y.id === s.id ? { ...y, ...patch } : y)))}
+            onMove={(dir) => setSections((list) => { const l = [...list]; [l[i], l[i + dir]] = [l[i + dir], l[i]]; return l; })}
+            onRemove={() => setSections((list) => list.filter((y) => y.id !== s.id))}>
+            {x.draft?.id === id && x.draft.section === s.id
+              ? <Preview draft={x.draft} />
+              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this section</button>}
+          </SectionEditor>
+        ))}
+        {!root.sections.length && <p className="d-empty">No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.</p>}
+      </div>
+      <div className="se-page-tools">
+        <select value="" aria-label="Add a section" data-first={!root.sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
+          <option value="">+ Add a section…</option>
+          {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
+        </select>
+        <button className="ghost small" onClick={() => x.openSite(id)}>
+          <PanelsTopLeft size={13} /> Open the site{many && <span className="num">{site.pages.length} pages</span>}
+        </button>
+      </div>
+      {d.body !== undefined && (
+        <label className="se-field">
+          <span>Notes</span>
+          <div className="feed-body"><AutoText value={d.body} placeholder="Notes on this page" label="Notes" onChange={(v) => x.onData(id, { body: v || undefined })} /></div>
+        </label>
+      )}
+      <div className="se-live">
+        <input type="url" value={d.url ?? ''} placeholder="https://… the page, once it is online" aria-label="Page address"
+          onChange={(e) => x.onData(id, { url: e.target.value.trim() || undefined })} />
+        {d.url && /^https?:\/\//.test(d.url) && <>
+          <button className="ghost small" aria-expanded={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <EyeOff size={13} /> : <Eye size={13} />} {showPage ? 'Hide' : 'Show'}</button>
+          <a className="ghost small" href={d.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>
+        </>}
+      </div>
+      {showPage && d.url && /^https?:\/\//.test(d.url) && <PagePreview url={d.url} />}
+    </>
+  );
+}
+
+/** How to do it: one line per step; Enter adds a line, Backspace on an empty one removes it. Folds once filled. */
+function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode: 'feed' | 'panel'; onChange: (l: string[] | undefined) => void }) {
+  const x = useContext(EditorContext)!;
+  const filled = list?.filter((l) => l.trim()).length ?? 0;
+  // Open while empty in the panel; in the Feed every piece has one, so it waits folded until asked for.
+  const [open, setOpen] = useState(mode === 'panel' && !filled);
+  const [focusAt, setFocusAt] = useState<number | null>(null);
+  const box = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (focusAt === null) return;
+    box.current?.querySelectorAll('input')[focusAt]?.focus();
+    setFocusAt(null);
+  }, [focusAt]);
+  const lines = list?.length ? list : [''];
+  const save = (next: string[]) => onChange(next.some((l) => l.trim()) || next.length > 1 ? next : undefined);
+  const key = (e: KeyboardEvent<HTMLInputElement>, i: number) => {
+    if (e.key === 'Enter') { e.preventDefault(); save([...lines.slice(0, i + 1), '', ...lines.slice(i + 1)]); setFocusAt(i + 1); }
+    else if (e.key === 'Backspace' && !lines[i] && lines.length > 1) { e.preventDefault(); save(lines.filter((_, j) => j !== i)); setFocusAt(Math.max(0, i - 1)); }
+  };
+  // Leaving the list tidies it: empty lines go.
+  const tidy = (e: React.FocusEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node) && list?.some((l) => !l.trim())) onChange(list.filter((l) => l.trim()).length ? list.filter((l) => l.trim()) : undefined); };
+  const busy = x.todoBusy === id;
+  return (
+    <section className="se-todo">
+      <button className="se-fold" aria-expanded={open} onClick={() => { setOpen(!open); if (!open && !filled) setFocusAt(0); }}>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} How to do it{filled ? <span className="num"> · {filled}</span> : null}
+      </button>
+      {open && <>
+        <ol ref={box} onBlur={tidy}>
+          {lines.map((l, i) => (
+            <li key={i}><input value={l} aria-label={`How to do it, line ${i + 1}`} placeholder={i === 0 ? 'First thing to do: Enter adds the next' : ''}
+              onChange={(e) => save(lines.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => key(e, i)} /></li>
+          ))}
+        </ol>
+        <button className="ghost small" disabled={x.busy} onClick={() => x.todo(id)}>
+          <Sparkles size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
+        </button>
+      </>}
+    </section>
+  );
+}
+
+/** Comments: always open in the panel; in the Feed folded to their count until opened. */
+function CommentsBlock({ id, list, mode, onChange }: { id: string; list: Comment[]; mode: 'feed' | 'panel'; onChange: (l: Comment[]) => void }) {
+  const [open, setOpen] = useState(mode === 'panel');
+  if (mode === 'panel') return <section className="d-comments"><h3>Comments {list.length ? <span className="muted">{list.length}</span> : null}</h3><Comments list={list} onChange={onChange} /></section>;
+  return (
+    <section className="se-comments" data-step-comments={id}>
+      <button className="se-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {list.length ? `${list.length} comment${list.length > 1 ? 's' : ''}` : 'Comment'}
+      </button>
+      {open && <Comments list={list} onChange={onChange} autoFocus={!list.length} />}
+    </section>
+  );
+}
+
+const ago = (at: number) => {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+
+/** Comments on a piece: notes for yourself or your team, kept with the map. */
+export function Comments({ list, onChange, autoFocus }: { list: Comment[]; onChange: (list: Comment[]) => void; autoFocus?: boolean }) {
+  const [text, setText] = useState('');
+  const add = () => {
+    const t = text.trim();
+    if (!t) return;
+    onChange([...list, { id: crypto.randomUUID().slice(0, 8), text: t, at: Date.now() }]);
+    setText('');
+  };
+  return (
+    <section className="comments">
+      {!list.length && <p className="d-empty">No comments yet. Leave a note on this step: a question, a decision, something to check.</p>}
+      {list.map((c) => (
+        <div key={c.id} className="comment">
+          <div className="comment-head"><span className="avatar">{c.by === 'claude' ? 'C' : 'Y'}</span><b>{c.by === 'claude' ? 'Claude' : 'You'}</b><span className="muted">{ago(c.at)}</span>
+            <button className="ghost icon small" aria-label="Delete comment" onClick={() => onChange(list.filter((y) => y.id !== c.id))}><X size={12} /></button>
+          </div>
+          <p>{c.text}</p>
+        </div>
+      ))}
+      <div className="comment-new">
+        <textarea rows={2} value={text} placeholder="Write a comment… (Ctrl Enter posts)" autoFocus={autoFocus} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add(); } }} aria-label="New comment" />
+        <button className="primary small" disabled={!text.trim()} onClick={add}>Comment</button>
+      </div>
+    </section>
+  );
+}
+
