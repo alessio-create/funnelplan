@@ -319,7 +319,9 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
               <button key={id} role="radio" aria-checked={lib.industry === id} className={`tray-chip${lib.industry === id ? ' on' : ''}`} onClick={() => setLib({ ...lib, industry: id })}>{INDUSTRIES[id].label}</button>
             ))}
           </div>
-          {INDUSTRIES[lib.industry].note && <p className="lib-note">{INDUSTRIES[lib.industry].note}</p>}
+          {INDUSTRIES[lib.industry].note && (INDUSTRIES[lib.industry].short
+            ? <details className="lib-note"><summary>{INDUSTRIES[lib.industry].short}</summary><p>{INDUSTRIES[lib.industry].note}</p></details>
+            : <p className="lib-note">{INDUSTRIES[lib.industry].note}</p>)}
           <div className="lib-go">
             <span className="num lib-preview">{PAGE_KINDS[plan[0].kind].label}{plan.length > 1 && ` + ${plan.length - 1} page${plan.length > 2 ? 's' : ''}`}, {plan.reduce((n, x) => n + x.sections.length, 0)} sections</span>
             <span className="spacer" />
@@ -365,7 +367,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
             <h2 id="picker-title">Add a section to {titleOf(target) || 'this page'}<span className="spacer" />
               <button className="ghost icon small" aria-label="Close" onClick={() => setView({ ...view, picker: false })}><X size={15} /></button></h2>
             <div className="picker-grid">
-              {SECTION_TYPES.map((t, i) => (
+              {SECTION_TYPES.filter((t) => !(INDUSTRY_IDS.includes(site.industry as IndustryId) && INDUSTRIES[site.industry as IndustryId].hideSections?.includes(t))).map((t, i) => (
                 <button key={t} className="picker-tile" autoFocus={i === 0} onClick={() => addSection(t)}>
                   <SectionMock type={t} big /><span>{SECTION_NAMES[t]}</span>
                 </button>

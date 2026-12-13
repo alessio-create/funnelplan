@@ -891,3 +891,11 @@ textarea::-webkit-resizer { background: transparent; }
 .advice summary { cursor: pointer; width: fit-content; font-size: 11.5px; color: var(--faint); }
 .advice summary:hover, .advice[open] summary { color: var(--muted); }
 .advice ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; line-height: 1.45; }
+
+/* The start panel never pushes its buttons out of view; a long industry note opens on demand. */
+.lib-start { max-height: calc(100% - 150px); overflow-y: auto; }
+details.lib-note summary { cursor: pointer; list-style: none; }
+details.lib-note summary::-webkit-details-marker { display: none; }
+details.lib-note summary::after { content: ' What these rules usually limit'; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+details.lib-note[open] summary::after { content: ''; }
+details.lib-note p { margin: 6px 0 0; }

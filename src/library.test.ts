@@ -63,3 +63,13 @@ test('what follows a page is always a known kind, for any page and project', () 
   assert.equal(nextKinds('sales')[0], 'order');
   assert.equal(nextKinds('quiz')[0], 'results');
 });
+
+test('a law-firm site carries no promise, guarantee or upsell in any project type', () => {
+  for (const p of PROJECT_IDS) {
+    const site = buildSite(p, 'law-firm', 'Studio');
+    if (!site) continue;
+    const words = JSON.stringify(site);
+    for (const bad of ['promise', 'Guarantee', 'One-time offer', 'Your result']) assert.ok(!words.includes(bad), `${p}: "${bad}" in a law-firm site`);
+    assert.ok(!site.pages.some((x) => x.kind === 'upsell' || x.kind === 'downsell'), `${p}: upsell or downsell page`);
+  }
+});

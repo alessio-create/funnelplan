@@ -95,7 +95,7 @@ export const PROJECTS: Record<ProjectId, Project> = {
  * (else the home). swap: a section type replaced by another block, or null to leave it out. words: section titles retitled.
  */
 export type Industry = {
-  label: string; note?: string; rename?: Partial<Record<PageKindId, string>>; drop?: PageKindId[];
+  label: string; note?: string; short?: string; brief?: string; hideSections?: SectionType[]; rename?: Partial<Record<PageKindId, string>>; drop?: PageKindId[];
   add?: (Omit<Step, 'parent'> & { title: string; under?: PageKindId })[]; swap?: Partial<Record<SectionType, Sec | null>>; words?: Record<string, string>;
 };
 export const INDUSTRY_IDS = ['general', 'law-firm', 'saas', 'coach', 'local', 'ecommerce', 'agency'] as const;
@@ -104,16 +104,25 @@ export const INDUSTRIES: Record<IndustryId, Industry> = {
   general: { label: 'General' },
   'law-firm': {
     label: 'Law firm',
-    note: 'Lawyers\' advertising rules (in Italy the Codice Deontologico Forense, art. 35, and their equivalents elsewhere) restrict testimonials, comparisons and promises of results: this set uses credentials, how the firm works, practice areas, questions and a consultation instead.',
+    note: 'Lawyers\' advertising is regulated and the rules vary by country and bar (in Italy art. 35 and art. 37 of the Codice Deontologico Forense). Many of them limit or ban testimonials, naming clients (in Italy even with their consent), comparisons with other lawyers, self-praise such as "best" or "leading", anything that promises or hints at a result, and free offers or urgency used to win clients. This set uses credentials, how the firm works, practice areas, fees, questions and a consultation instead: headlines say what the firm does and for whom, and each lawyer shows their professional title and bar. This is not legal advice: check your own bar\'s rules before publishing.',
+    // The line the start panel shows; the full note opens under it and always goes to Claude.
+    short: 'Lawyers\' advertising is regulated and varies by country and bar (in Italy art. 35 and art. 37 of the Codice Deontologico Forense). This set leaves out testimonials, client names, comparisons, self-praise and promised results. Not legal advice: check your bar\'s rules.',
+    // Only for Claude: how to write fees and the booking form.
+    brief: 'Fees: say how they are set (fixed, hourly or agreed in writing before work starts), what is included and what is billed separately; never compare with other firms\' fees, and no "no win, no fee" unless the rules allow it and you say what the client still pays. The booking form asks for contact details and the area of law only; case details wait for the meeting.',
+    hideSections: ['testimonials', 'stats', 'comparison', 'before-after', 'logo-ticker', 'countdown'],
     rename: { about: 'The firm', services: 'Practice areas', 'service-detail': 'Practice area', pricing: 'Fees', blog: 'Insights', booking: 'Book a consultation' },
-    drop: ['case-studies', 'case-study'],
+    drop: ['case-studies', 'case-study', 'upsell', 'downsell'],
     add: [
       { kind: 'about', title: 'Lawyer profiles', under: 'about', sections: [s('hero', 'Our lawyers'), s('team', 'Lawyer profiles'), s('features', 'Credentials and memberships')] },
       { kind: 'booking', title: 'Book a consultation', sections: [s('hero', 'Book a consultation'), s('form', 'Pick a time'), s('steps', 'How the first meeting works')] },
     ],
     swap: { testimonials: s('features', 'Credentials and memberships'), 'before-after': s('steps', 'How we work'), stats: null, comparison: null },
     words: { 'What you get': 'How we can help', 'What we offer': 'Areas we cover', 'What is included': 'How we handle it', 'The service': 'The practice area', 'Next step': 'Book a consultation',
-      'Plans': 'How fees work', 'Questions about pricing': 'Questions about fees', 'Pick a time': 'Book a consultation' },
+      'Plans': 'How fees work', 'Questions about pricing': 'Questions about fees', 'Pick a time': 'Book a consultation',
+      // Generic funnel titles that would carry a promise into a lawyer's page (compliance review 13/12).
+      'Hero with the promise': 'Who we help and how', 'Guarantee': 'What the fee covers', 'The solution': 'How we approach it',
+      'The offer': 'Fees for this service', 'Final call to action': 'Book a consultation', 'Your result': 'Your answers, in short',
+      'What we recommend': 'What to bring to a consultation' },
   },
   saas: {
     label: 'SaaS',
@@ -224,18 +233,18 @@ export function nextKinds(kind: string | undefined, projectId?: string): PageKin
 export function libraryBrief(site?: Site): string {
   if (!site?.project && !site?.industry) return '';
   const ind = site.industry ? industry(site.industry) : undefined;
-  return [site.project ? `Project type: ${project(site.project).label}.` : '', ind && site.industry !== 'general' ? `Industry: ${ind.label}.` : '', ind?.note ?? '']
+  return [site.project ? `Project type: ${project(site.project).label}.` : '', ind && site.industry !== 'general' ? `Industry: ${ind.label}.` : '', ind?.note ?? '', ind?.brief ?? '']
     .filter(Boolean).join(' ');
 }
 
 // ---------- How to write each section ----------
 export const SECTION_ADVICE: Record<SectionType, { copy: string[]; visual: string[] }> = {
   hero: {
-    copy: ['Say the outcome and who it is for in one headline of about ten words.', 'The line under it answers how, or for whom, without repeating the headline.', 'The button names what people get ("Get my plan"), not the click ("Submit").'],
+    copy: ['Say what you do and who it is for in one headline of about ten words.', 'The line under it answers how, or for whom, without repeating the headline.', 'The button names what people get ("Get my plan"), not the click ("Submit").'],
     visual: ['Show the real product, place or person at once: a photo, a screenshot or a short loop.', 'One button colour; any second action is a plain text link.', 'Pick the single strongest image instead of a slider.'],
   },
   features: {
-    copy: ['One benefit per item, starting with a verb.', 'Pair each benefit with the problem it takes away.', 'Six items at most; move the rest to their own section.'],
+    copy: ['One benefit per item, starting with a verb.', 'Pair each benefit with the need it answers.', 'Six items at most; move the rest to their own section.'],
     visual: ['One icon style throughout, all line or all filled.', 'Three columns on a wide screen, one on a phone, cards of equal height.'],
   },
   testimonials: {
@@ -243,11 +252,11 @@ export const SECTION_ADVICE: Record<SectionType, { copy: string[]; visual: strin
     visual: ['Real photos of the people, never illustrations or generated faces.', 'Make one strong quote larger than the rest.'],
   },
   cta: {
-    copy: ['Restate in one line the outcome the visitor came for.', 'The button says what happens after the click ("Book my call").', 'Add a line that lowers the risk, only if it is true: "No card needed", "Cancel anytime".'],
+    copy: ['Restate in one line what the visitor came for.', 'The button says what happens after the click ("Book my call").', 'Add a line that lowers the risk, only if it is true and the rules of your field allow it: "No card needed", "Cancel anytime".'],
     visual: ['Centre it on a band that contrasts with the page, with room around it.', 'One button only.'],
   },
   pricing: {
-    copy: ['Name each plan after who it is for, not after a tier.', 'Lead each plan with what it makes possible, then the list.', 'Say clearly what is billed, how often, and what is included.'],
+    copy: ['Name each plan after who it is for, not after a tier.', 'Lead each plan with what it covers, then the list.', 'Say clearly what is billed, how often, and what is included.'],
     visual: ['Three plans read best; mark the recommended one with more than colour.', 'Put the main button in the recommended plan.'],
   },
   faq: {
