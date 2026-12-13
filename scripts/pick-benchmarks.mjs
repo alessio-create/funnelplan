@@ -131,7 +131,9 @@ const block = [
 ].join('\n');
 
 const file = new URL('src/benchmarks.ts', root);
-const before = readFileSync(file, 'utf8');
+const onDisk = readFileSync(file, 'utf8');
+const crlf = onDisk.includes('\r\n'); // a Windows checkout: compare and write in the file's own line endings
+const before = onDisk.replace(/\r\n/g, '\n');
 const a = before.indexOf('// BEGIN GENERATED');
 const z = before.indexOf('// END GENERATED');
 if (a < 0 || z < 0) throw new Error('src/benchmarks.ts has lost its generated block markers');
@@ -143,6 +145,6 @@ if (process.argv.includes('--table')) {
   if (after !== before) { console.error('src/benchmarks.ts is out of date: run node scripts/pick-benchmarks.mjs'); process.exit(1); }
   console.log(`${rows.length} benchmark rows from ${sources.length} source pages: up to date.`);
 } else {
-  writeFileSync(file, after);
+  writeFileSync(file, crlf ? after.replace(/\n/g, '\r\n') : after);
   console.log(`Wrote ${rows.length} benchmark rows from ${sources.length} source pages.`);
 }
