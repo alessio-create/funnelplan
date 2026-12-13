@@ -293,7 +293,7 @@ The top bar groups by what things are: the map (name, menu, open, save) left, th
 A floating column of 36x32 icon buttons in a 14px-radius panel. Hover or active tints the button with its kind's accent at 12%; a tooltip slides in from the right with the name and its keyboard key.
 
 ### Detail panel
-380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body (title, description, then the Flow / Simulation / Style tabs, then Content and Comments), fixed footer. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
 
 ### Claude switch
 A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.
