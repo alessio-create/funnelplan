@@ -18,9 +18,13 @@ async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => voi
     });
   } catch (e) {
     if (signal.aborted) throw new StudioError('Stopped.');
-    throw new StudioError('Claude is not connected. Start the app with npm run dev on your computer.');
+    // The real reason: the bar may well show Claude as connected, so "not connected" would be a guess.
+    throw new StudioError(`The request to Claude did not go through (${e instanceof Error ? e.message : String(e)}). Is Sitemap Studio still running?`);
   }
-  if (!res.ok || !res.body) throw new StudioError('Claude is not connected. Start the app with npm run dev on your computer.');
+  if (!res.ok || !res.body) {
+    const why = (await res.text().catch(() => '')).trim().slice(0, 200);
+    throw new StudioError(`Claude could not answer (${res.status}${why ? `: ${why}` : ''}). Try again.`);
+  }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
   try {

@@ -21,7 +21,7 @@ import { CardActions, KINDS, KindChip, OrderContext, nodeTypes, pad } from './no
 import { TEMPLATES } from './templates.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { arrange, feedOrder, freeSpot, untangle, type Direction } from './flow.ts';
+import { arrange, feedOrder, freeSpot, nextEmail, untangle, type Direction } from './flow.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
 import { StudioError, claudeStatus, drawMap, drawSite, writeStep, writeTodo } from './studio.ts';
@@ -117,6 +117,8 @@ function Editor() {
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState<Busy>(null);
   const [ask, setAsk] = useState('');
+  // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
+  const [focusReq, setFocusReq] = useState<{ id: string; at: number } | null>(null);
   // Claude runs through Claude Code on this computer, on the person's own subscription.
   const [claudeOn, setClaudeOn] = useState(() => localStorage.getItem('sitemap-studio:claude') !== 'off');
   const [claude, setClaude] = useState<{ connected: boolean; version?: string; local: boolean } | null>(null);
@@ -370,22 +372,14 @@ function Editor() {
 
   // The "+" on an email card: the next email of the sequence, right after it in the flow.
   const addNextEmail = useCallback((id: string) => {
-    const src = rf.getNode(id);
+    const src = rf.getNode(id) ?? nodes.find((n) => n.id === id); // the Feed has no canvas: fall back to the state
     if (!src || src.type !== 'step') return;
     const nid = crypto.randomUUID().slice(0, 8);
-    const m = /(\d+)\s*$/.exec(src.data.label);
-    const label = m ? src.data.label.replace(/(\d+)\s*$/, String(Number(m[1]) + 1)) : `${src.data.label} 2`;
-    const next: AppNode = {
-      id: nid, type: 'step', selected: true,
-      position: { x: src.position.x + (src.measured?.width ?? 264) + 60, y: src.position.y },
-      data: { label, kind: 'email', color: src.data.color, note: src.data.note },
-    };
-    setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next]));
-    setEdges((es) => [
-      ...es.map((e) => (e.source === id && !e.data?.dashed ? makeEdge({ id: e.id, source: nid, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, label: typeof e.label === 'string' ? e.label : '', dashed: false }) : e)),
-      makeEdge({ source: id, target: nid, sourceHandle: 'r', targetHandle: 'l' }),
-    ]);
-  }, [rf, setEdges, setNodes]);
+    const next = nextEmail(src, edges, nid);
+    setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next.node]));
+    setEdges(next.edges);
+    setFocusReq({ id: nid, at: Date.now() });
+  }, [rf, nodes, edges, setEdges, setNodes]);
   const cardActions = useMemo(() => ({ addNextEmail }), [addNextEmail]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
