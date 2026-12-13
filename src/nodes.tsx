@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, type CSSProperties } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, CalendarClock, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
-import { COLORS, hasSections, isWritten, rootSections, takesContent, wordsOf, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { COLORS, hasSections, isWritten, noteLook, rootSections, takesContent, wordsOf, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -30,6 +30,33 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
 
 /** Actions a card can start (set by the app). */
 export const CardActions = createContext<{ addNextEmail?: (id: string) => void }>({});
+
+/**
+ * Decisions, lanes and notes are written where they stand, never in the side panel: `editing` is the one whose text
+ * is open, `patch` changes its words, `grow` makes a note tall enough for them.
+ */
+export const InPlace = createContext<{
+  editing: string | null; edit: (id: string | null) => void; patch: (id: string, data: { label?: string; text?: string }) => void; grow: (id: string, height: number) => void;
+}>({ editing: null, edit: () => {}, patch: () => {}, grow: () => {} });
+
+/** The text of a decision, lane or note while it is edited. Enter ends it (Shift+Enter is a new line), so do Escape and a click away. */
+function InlineText({ value, onChange, onDone, label, placeholder, multiline = false, className }: {
+  value: string; onChange: (v: string) => void; onDone: () => void; label: string; placeholder?: string; multiline?: boolean; className: string;
+}) {
+  // A piece just added is hidden until React Flow has measured it, and a hidden field takes no focus: try for a few frames.
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    let tries = 0, raf = 0;
+    const go = () => { ref.current?.focus(); if (document.activeElement !== ref.current && tries++ < 10) raf = requestAnimationFrame(go); };
+    go();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <textarea ref={ref} className={`nodrag nopan nowheel inline-text ${className}`} value={value} aria-label={label} placeholder={placeholder} rows={1}
+      onFocus={(e) => e.currentTarget.select()} onChange={(e) => onChange(e.target.value)} onBlur={onDone}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !multiline) { e.preventDefault(); e.currentTarget.blur(); } }} />
+  );
+}
 
 /** Step number of each piece in reading order, shared by the map and the feed. */
 export const OrderContext = createContext<Map<string, number>>(new Map());
@@ -123,6 +150,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
 
 export const Decision = memo(function Decision({ id, data, selected }: NodeProps<DecisionNode>) {
   const n = useContext(OrderContext).get(id);
+  const ip = useContext(InPlace);
   return (
     <div className={`decision${selected ? ' selected' : ''}`}>
       <Handles />
@@ -130,28 +158,47 @@ export const Decision = memo(function Decision({ id, data, selected }: NodeProps
       <div className="diamond" />
       <div className="decision-label">
         {n !== undefined && <span className="num">{pad(n)}</span>}
-        <span className="decision-text">{data.label || '?'}</span>
+        {ip.editing === id
+          ? <InlineText className="decision-edit" value={data.label} label="Question" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
+          : <span className="decision-text">{data.label || '?'}</span>}
       </div>
     </div>
   );
 });
 
-export const Lane = memo(function Lane({ data, selected }: NodeProps<LaneNode>) {
+export const Lane = memo(function Lane({ id, data, selected }: NodeProps<LaneNode>) {
+  const ip = useContext(InPlace);
   return (
     <>
       <NodeResizer isVisible={selected} minWidth={160} minHeight={80} color={COLORS[data.color]} />
       <div className={`lane${selected ? ' selected' : ''}`} style={accent(COLORS[data.color])}>
-        <div className="lane-label">{data.label}</div>
+        {ip.editing === id
+          ? <InlineText className="lane-label lane-edit" value={data.label} label="Lane title" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
+          : <div className="lane-label">{data.label}</div>}
       </div>
     </>
   );
 });
 
-export const Note = memo(function Note({ data, selected }: NodeProps<NoteNode>) {
+/** A sticky note as in Snail: a pastel square, nearly flat, with who wrote it at its foot. It grows to show all its words. */
+export const Note = memo(function Note({ id, data, selected, height }: NodeProps<NoteNode>) {
+  const ip = useContext(InPlace);
+  const editing = ip.editing === id;
+  const look = noteLook(data);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && height && el.scrollHeight > el.clientHeight + 1) ip.grow(id, Math.ceil(el.scrollHeight / 10) * 10);
+  }, [data.text, height, editing]);
   return (
     <>
-      <NodeResizer isVisible={selected} minWidth={120} minHeight={50} color={COLORS.yellow} />
-      <div className={`sticky${selected ? ' selected' : ''}`}>{data.text || ' '}</div>
+      <NodeResizer isVisible={selected && !editing} minWidth={120} minHeight={80} color="#d6d6d6" />
+      <div ref={box} className={`sticky${selected ? ' selected' : ''}`} style={{ background: look.fill, color: look.text }}>
+        {editing
+          ? <InlineText className="sticky-text" multiline value={data.text} label="Note" placeholder="Type anything" onChange={(text) => ip.patch(id, { text })} onDone={() => ip.edit(null)} />
+          : <div className={`sticky-text${data.text ? '' : ' empty'}`}>{data.text || 'Type anything'}</div>}
+        <span className="sticky-by" aria-hidden="true">{look.by}</span>
+      </div>
     </>
   );
 });
