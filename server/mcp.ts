@@ -4,7 +4,10 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
-import { KIND_COLOR, KIND_KEYS, COLORS, hasSections, makeEdge, type AppNode, type Color, type Kind, type MapDoc, type StepData } from '../src/model.ts';
+import {
+  KIND_COLOR, KIND_KEYS, COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections,
+  type AppNode, type Color, type Kind, type MapDoc, type Section, type SectionType, type StepData,
+} from '../src/model.ts';
 import { arrange, feedOrder, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
@@ -16,6 +19,11 @@ const fail = (t: string) => ({ content: [{ type: 'text' as const, text: t }], is
 const newId = () => Math.random().toString(36).slice(2, 10);
 const kinds = z.enum(KIND_KEYS as unknown as [Kind, ...Kind[]]);
 const platformIds = PLATFORMS.map((p) => p.id);
+const sectionSpec = z.object({
+  type: z.enum(SECTION_TYPES as unknown as [SectionType, ...SectionType[]]).describe('The kind of block'),
+  title: z.string().min(1).describe('Short title of the block'),
+  copy: z.string().optional().describe('The words of the block'),
+});
 
 function describe(doc: MapDoc) {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -26,7 +34,7 @@ function describe(doc: MapDoc) {
     const d = (n as Extract<AppNode, { type: 'step' }>).data;
     const p = platformOf(d);
     const words = d.body ? d.body.trim().split(/\s+/).length : 0;
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.site ? `, website of ${d.site.pages.length} page${d.site.pages.length > 1 ? 's' : ''} (get_site)` : ''}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
@@ -83,7 +91,7 @@ server.registerTool('add_step', {
     platform: z.enum(platformIds as [string, ...string[]]).optional().describe('The channel or tool it happens on, if any'),
     after: z.string().optional().describe('Id of the piece it follows'),
     content: z.string().optional().describe('The content itself: the email, the ad copy, the page outline'),
-    sections: z.array(z.string()).optional().describe('For a page or form: its sections top to bottom (Hero, Benefits, FAQ...)'),
+    sections: z.array(sectionSpec).optional().describe('For a page or form: its sections top to bottom, each {type, title, copy?}'),
   }),
 }, async ({ label, kind, description, platform, after, content, sections }) => edit((doc) => {
   if (after && !doc.nodes.some((n) => n.id === after)) return `No piece with id "${after}". Call get_map for the ids.`;
@@ -92,7 +100,7 @@ server.registerTool('add_step', {
   if (description) data.note = description;
   if (platform) data.platform = platform;
   if (content) data.body = content;
-  if (sections?.length && hasSections(kind)) data.sections = sections;
+  if (sections?.length && hasSections(kind)) data.site = withRootSections(undefined, label, sections);
   doc.nodes.push({ id, type: 'step', position: place(doc, after), data });
   if (after) doc.edges.push(makeEdge({ source: after, target: id, sourceHandle: 'r', targetHandle: 'l' }));
   return { doc, note: `Added "${label}" with id ${id}.` };
@@ -117,7 +125,7 @@ server.registerTool('update_step', {
     id: z.string(), label: z.string().optional(), description: z.string().optional(), kind: kinds.optional(),
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
     color: z.enum(Object.keys(COLORS) as [Color, ...Color[]]).optional(),
-    sections: z.array(z.string()).optional().describe('For a page or form: its sections top to bottom; [] removes them'),
+    sections: z.array(sectionSpec).optional().describe('For a page or form: the sections of its main page, top to bottom; [] removes them. Other pages of its website stay'),
     url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
     todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
   }),
@@ -127,7 +135,7 @@ server.registerTool('update_step', {
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? sections : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { site: withRootSections(n.data.site, label || n.data.label, sections) }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 
@@ -195,5 +203,44 @@ server.registerTool('check_map', {
   const h = checkMap(doc.nodes, doc.edges);
   return text(`Health: ${h.score ?? 'not scored (no arrows)'}\n${h.issues.map((i) => `- [${i.level}] ${i.title}: ${i.why}${i.ids.length ? ` Pieces: ${i.ids.join(', ')}` : ''}`).join('\n') || 'Nothing to fix.'}`);
 });
+
+const sectionLines = (list: Section[], ind: string) => list.map((s, i) =>
+  `${ind}${i + 1}. ${SECTION_NAMES[s.type]}: ${s.title}${s.copy ? `\n${ind}   Copy: ${s.copy.replace(/\s+/g, ' ')}` : ''}${s.visual ? `\n${ind}   Visual: ${s.visual}` : ''}${s.cta ? `\n${ind}   Button: "${s.cta.text}"${s.cta.to ? ` -> ${s.cta.to}` : ''}` : ''}`);
+
+server.registerTool('get_site', {
+  description: 'Read the website behind a page or form card: its pages as a tree (ids, titles, goals) and each page\'s sections top to bottom with their copy, plus the standard pages (404, privacy, cookies, terms).',
+  inputSchema: z.object({ stepId: z.string().describe('Id of the page or form card, from get_map') }),
+}, async ({ stepId }) => {
+  const n = readStore().doc.nodes.find((x) => x.id === stepId);
+  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return fail(`No page or form card with id "${stepId}". Call get_map for the ids.`);
+  const site = n.data.site;
+  if (!site) return text(`"${n.data.label}" has no website yet: plan one with plan_site.`);
+  const tree = treeOrder(site).flatMap(({ page, depth }) => {
+    const ind = '  '.repeat(depth);
+    return [`${ind}- [${page.id}] ${depth ? page.title : n.data.label}${page.kind ? ` (${page.kind})` : ''}${page.goal ? `. Goal: ${page.goal}` : ''}`, ...sectionLines(page.sections, `${ind}    `)];
+  });
+  const std = site.pages.filter((p) => p.utility).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility!]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
+  return text(`Website of "${n.data.label}", ${site.pages.length} page${site.pages.length > 1 ? 's' : ''}. The first page is the card itself.\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages:\n${std.join('\n')}` : ''}`);
+});
+
+server.registerTool('plan_site', {
+  description: 'Plan the website behind a page or form card: replaces its pages and sections (standard pages are kept). The first page is the card itself; every other page names its parent by id or title. A single landing page is one page.',
+  inputSchema: z.object({
+    stepId: z.string().describe('Id of the page or form card, from get_map'),
+    pages: z.array(z.object({
+      id: z.string().optional().describe('Short id (letters, digits, - or _); kept from get_site to keep a page'),
+      title: z.string().min(1),
+      kind: z.string().optional().describe('landing, about, pricing, blog, contact...'),
+      parent: z.string().optional().describe('Id or title of the parent page; empty for the first page'),
+      goal: z.string().optional().describe('What the page must get done, one sentence'),
+      sections: z.array(sectionSpec).describe('Top to bottom'),
+    })).min(1).max(60),
+  }),
+}, async ({ stepId, pages }) => edit((doc) => {
+  const n = doc.nodes.find((x) => x.id === stepId);
+  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
+  n.data.site = planToSite(pages, n.data.site);
+  return { doc, note: `Website of "${n.data.label}" planned: ${n.data.site?.pages.length ?? 0} pages.` };
+}));
 
 await server.connect(new StdioServerTransport());

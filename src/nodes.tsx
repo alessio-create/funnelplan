@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
-import { COLORS, hasSections, takesContent, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { COLORS, hasSections, rootSections, takesContent, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -98,7 +98,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         {n !== undefined && <span className="num tag">{pad(n)}</span>}
       </div>
       {data.note && <div className="card-desc">{data.note}</div>}
-      {hasSections(data.kind) && data.sections?.some((x) => x.trim()) ? <div className="card-sections">{data.sections.filter((x) => x.trim()).join(' · ')}</div> : null}
+      {hasSections(data.kind) && rootSections(data).length ? <div className="card-sections">{rootSections(data).map((s) => s.title).join(' · ')}</div> : null}
       {last && (
         <div className="card-comment">
           <span className="avatar">{last.by === 'claude' ? 'C' : 'Y'}</span>

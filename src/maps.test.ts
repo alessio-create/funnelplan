@@ -31,14 +31,25 @@ test('sanitize drops unknown fields, bad colors and dangling edges', () => {
   assert.throws(() => sanitize({ nodes: 'x' }));
 });
 
-test('page sections survive saving, and junk in them is dropped', () => {
+test('a map saved with sections as words opens with them as the typed sections of the page', () => {
   const doc = sanitize({
     version: 1, name: 'm', edges: [],
-    nodes: [{ id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Landing', kind: 'page', color: 'yellow', sections: ['Hero', 42, '', 'FAQ'] } }],
+    nodes: [{ id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Landing', kind: 'page', color: 'yellow',
+      sections: ['Hero with the offer', 42, '', 'Customer reviews', 'Pricing plans', 'FAQ', 'Who it is for', 'Book a call'] } }],
   });
   const n = doc.nodes[0];
-  assert.equal(n.type, 'step');
-  assert.deepEqual(n.type === 'step' ? n.data.sections : null, ['Hero', 'FAQ']);
+  assert.ok(n.type === 'step');
+  const pages = n.data.site!.pages;
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].title, 'Landing');
+  assert.equal(pages[0].parentId, null);
+  assert.deepEqual(pages[0].sections.map((s) => [s.type, s.title]), [
+    ['hero', 'Hero with the offer'], ['testimonials', 'Customer reviews'], ['pricing', 'Pricing plans'], ['faq', 'FAQ'],
+    ['custom', 'Who it is for'], ['cta', 'Book a call'],
+  ]);
+  assert.equal(new Set(pages[0].sections.map((s) => s.id)).size, 6, 'every section gets its own id');
+  assert.equal('sections' in n.data, false, 'the old field is gone');
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc, 'and it saves the same way again');
 });
 
 test('the brief, a page address and the instructions survive saving; unsafe addresses do not', () => {

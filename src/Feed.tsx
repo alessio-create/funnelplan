@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, ExternalLink, Eye, EyeOff, Map as MapIcon, Sparkles, Square, X } from 'lucide-react';
-import { COLORS, answerOf, hasSections, takesContent, type AppEdge, type AppNode, type LaneNode, type StepData } from './model.ts';
+import { ArrowRight, Check, ExternalLink, Eye, EyeOff, Map as MapIcon, PanelsTopLeft, Sparkles, Square, X } from 'lucide-react';
+import { COLORS, answerOf, hasSections, rootSections, takesContent, type AppEdge, type AppNode, type LaneNode, type StepData } from './model.ts';
 import { KINDS, KindChip, pad } from './nodes.tsx';
 import { laneOf } from './flow.ts';
 
@@ -14,6 +14,7 @@ type Props = {
   onWrite: (id: string) => void;
   onStop: () => void;
   onOpenInMap: (id: string) => void;
+  onOpenSite: (id: string) => void;
 };
 
 function AutoText({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
@@ -27,7 +28,7 @@ function AutoText({ value, onChange, placeholder, className }: { value: string; 
 
 const wayOf = (e: AppEdge) => answerOf(e.label) ?? 'other';
 
-export default function Feed({ nodes, edges, order, header, writing, onData, onWrite, onStop, onOpenInMap }: Props) {
+export default function Feed({ nodes, edges, order, header, writing, onData, onWrite, onStop, onOpenInMap, onOpenSite }: Props) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const lanes = nodes.filter((n): n is LaneNode => n.type === 'lane');
   const label = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : ''; };
@@ -75,9 +76,14 @@ export default function Feed({ nodes, edges, order, header, writing, onData, onW
                       <>
                         {n.data.kind !== 'start' && <AutoText className="feed-desc" value={n.data.note ?? ''} placeholder="One line: what happens here"
                           onChange={(v) => onData(id, { note: v || undefined })} />}
-                        {hasSections(n.data.kind) && n.data.sections?.some((x) => x.trim()) ? (
-                          <ol className="feed-sections" aria-label="Sections">{n.data.sections.filter((x) => x.trim()).map((s, i) => <li key={i}>{s}</li>)}</ol>
-                        ) : null}
+                        {hasSections(n.data.kind) && (
+                          <div className="feed-site">
+                            {rootSections(n.data).length > 0 && <ol className="feed-sections" aria-label="Sections">{rootSections(n.data).map((s) => <li key={s.id}>{s.title}</li>)}</ol>}
+                            <button className="ghost small" onClick={() => onOpenSite(id)}>
+                              <PanelsTopLeft size={13} /> Open the site{(n.data.site?.pages.length ?? 0) > 1 ? <span className="num">{n.data.site!.pages.length} pages</span> : null}
+                            </button>
+                          </div>
+                        )}
                         {hasSections(n.data.kind) && n.data.url ? (
                           <div className="feed-live">
                             <button className="ghost small" aria-expanded={shown.has(id)} onClick={() => toggle(id)}>

@@ -11,11 +11,11 @@ import { toPng, toSvg } from 'html-to-image';
 import {
   Activity, ArrowDown, History, Rocket, ArrowRight, Check, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, Copy, CopyPlus, Diamond, Ellipsis, FileImage,
   FileJson, FilePlus2, FolderOpen, GitBranch, Keyboard, LayoutList, Link2, ListChecks, Map as MapIcon, Network,
-  PenTool, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, X, type LucideIcon,
+  PanelsTopLeft, PenTool, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, X, type LucideIcon,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, answerOf, hasSections, makeEdge, sanitize, takesContent,
-  type AppEdge, type AppNode, type Color, type Comment, type Kind, type MapDoc, type StepData,
+  COLORS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, answerOf, hasSections, makeEdge, rootSections, sanitize, takesContent,
+  type AppEdge, type AppNode, type Color, type Comment, type Kind, type MapDoc, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, KINDS, KindChip, OrderContext, nodeTypes, pad } from './nodes.tsx';
 import { TEMPLATES } from './templates.ts';
@@ -24,7 +24,8 @@ import { toPrompt } from './prompt.ts';
 import { arrange, feedOrder, freeSpot, untangle, type Direction } from './flow.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
-import { StudioError, claudeStatus, drawMap, writeStep, writeTodo } from './studio.ts';
+import { StudioError, claudeStatus, drawMap, drawSite, writeStep, writeTodo } from './studio.ts';
+import { SectionMock, SiteBoard, type SiteView } from './Site.tsx';
 import Feed, { PagePreview } from './Feed.tsx';
 import { EXAMPLE_DAYS, EXAMPLE_RATE, EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
@@ -42,8 +43,8 @@ const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const SHORTCUTS: [string, string][] = [
   ['1 0', 'Add Start, Ad, Social, Page, Form, Email, Message, Call, Booking, Goal (1 to 0)'],
   ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'],
-  ['M F S', 'Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'], ['Enter', 'Send to Claude'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
-  ['Esc', 'Clear the selection'], ['Delete', 'Delete what is selected'],
+  ['M F S', 'Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'], ['Enter', 'Send to Claude; on a selected page, open its site'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
+  ['Esc', 'Clear the selection; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
 ];
 // The three ways to look at a map: one switch in the middle of the top bar.
@@ -94,7 +95,7 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | null;
+type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'site' } | null;
 
 function Editor() {
   const [initial] = useState(loadSaved);
@@ -347,6 +348,15 @@ function Editor() {
   const patchData = useCallback((id: string, patch: Partial<StepData> & { label?: string; text?: string }) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
 
+  // The site board: a page card opens into its website, edited through patchData so undo covers it.
+  const [site, setSite] = useState<SiteView | null>(null);
+  const siteAsk = useRef<HTMLInputElement>(null);
+  const siteStep = site ? nodes.find((n): n is StepNode => n.id === site.step && n.type === 'step' && hasSections(n.data.kind)) : undefined;
+  useEffect(() => { if (site && !siteStep) setSite(null); }, [site, siteStep]);
+  useEffect(() => { if (view !== 'map') setSite(null); }, [view]);
+  const openSite = (id: string) => { onPeekLeave(); setView('map'); setSite({ step: id, page: null, picker: false }); };
+  const closeSite = () => { const id = site?.step; setSite(null); if (id) setTimeout(() => focus(id), 60); };
+
   const addNode = (node: Omit<AppNode, 'id' | 'position'>) => {
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     const mid = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
@@ -464,6 +474,15 @@ function Editor() {
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
     if (mod && k === 'd') { e.preventDefault(); duplicate(); return; }
     if (mod || e.altKey) return;
+    if (site) {
+      if (e.key === 'Escape') { if (keysOpen) setKeysOpen(false); else if (site.picker) setSite({ ...site, picker: false }); else if (site.page) setSite({ ...site, page: null }); else closeSite(); return; }
+      if (e.key === '/') { e.preventDefault(); siteAsk.current?.focus(); return; }
+      if (e.key === '?') { setKeysOpen((o) => !o); return; }
+      if (k === 'f') return setView('feed');
+      if (k === 's') return setView('sim');
+      return; // the journey's shortcuts would act on the map behind the board
+    }
+    if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && hasSections(node.data.kind) && !el.closest('button, a')) return openSite(node.id);
     if (e.key === 'Escape') { setKeysOpen(false); setMoreOpen(false); select(null); return; }
     if (e.key === '?') { setKeysOpen((o) => !o); return; }
     if (e.key === '/') { e.preventDefault(); askInput.current?.focus(); return; }
@@ -553,6 +572,24 @@ function Editor() {
       flash(change ? 'Map updated' : 'Map drawn');
     } catch (err) {
       flash(err instanceof StudioError ? err.message : 'Something went wrong while drawing.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Claude plans the website behind the open page card.
+  const runSite = async (prompt: string) => {
+    if (!site || needKey() || busy) return false;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setBusy({ kind: 'site' });
+    try {
+      patchData(site.step, { site: await drawSite(doc(), site.step, prompt, ctrl.signal) });
+      flash('Site planned: undo brings the previous one back');
+      return true;
+    } catch (err) {
+      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while planning.');
+      return false;
     } finally {
       setBusy(null);
     }
@@ -648,7 +685,7 @@ function Editor() {
   }, [focusId, nodes, edges, display, order, orderMap]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
-  const panelOpen = view !== 'feed' && (!!node || !!edge || overviewOpen);
+  const panelOpen = view !== 'feed' && !site && (!!node || !!edge || overviewOpen);
   /*
    * The side panel takes 380px from the canvas when it opens. If the whole map was on screen, it is fitted
    * again into the space left. If you had zoomed in, your zoom stays and the view slides by half the panel, so what
@@ -814,6 +851,7 @@ function Editor() {
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgesFocusable={false}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
                 onNodeClick={(_, n) => { onPeekLeave(); keepInView(n.id); }}
+                onNodeDoubleClick={(_, n) => { if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id); }}
                 onNodeMouseEnter={onPeekEnter} onNodeMouseLeave={onPeekLeave} onMoveStart={(e) => { onPeekLeave(); if (e) atFit.current = false; }}
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
@@ -883,10 +921,16 @@ function Editor() {
                 </div>
               }
               onData={patchData} onWrite={(id) => runWrite(id)} onStop={stop}
-              onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} />
+              onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} onOpenSite={openSite} />
           )}
 
-          {view !== 'feed' && (node || edge) && (
+          {site && siteStep && (
+            <SiteBoard step={siteStep} view={site} setView={setSite} onData={(patch) => patchData(siteStep.id, patch)} onBack={closeSite}
+              onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
+              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} />
+          )}
+
+          {view !== 'feed' && !site && (node || edge) && (
             <aside className="detail" aria-label="Details">
               <div className="d-head">
                 {node?.type === 'step' ? (
@@ -917,6 +961,19 @@ function Editor() {
                         onChange={(e) => patchData(node.id, { note: e.target.value || undefined })} aria-label="Description" />
                     )}
                     {hasSections(node.data.kind) && (
+                      <section className="d-sections">
+                        <h3>Sections <span className="muted">{rootSections(node.data).length || ''}</span></h3>
+                        {rootSections(node.data).length ? (
+                          <ol className="d-sec-list">{rootSections(node.data).map((s) => (
+                            <li key={s.id}><SectionMock type={s.type} /><span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{s.title || SECTION_NAMES[s.type]}</b></span></li>
+                          ))}</ol>
+                        ) : <p className="d-empty">No sections yet. Open the site to lay the page out block by block, add more pages, or let Claude plan it.</p>}
+                        <button className="claude-btn" onClick={() => openSite(node.id)}>
+                          <PanelsTopLeft size={15} /> Open the site{(node.data.site?.pages.length ?? 0) > 1 && <span className="num">{node.data.site!.pages.length} pages</span>}
+                        </button>
+                      </section>
+                    )}
+                    {hasSections(node.data.kind) && (
                       <section className="d-live">
                         <h3>Live page {node.data.url && <a className="ghost small" href={node.data.url} target="_blank" rel="noreferrer">Open</a>}</h3>
                         <input type="url" value={node.data.url ?? ''} placeholder="https://… the page, once it is online"
@@ -934,15 +991,6 @@ function Editor() {
                         <button className="ghost small" disabled={!!busy} onClick={() => runTodo(node.id)}>
                           <Sparkles size={13} /> {busy?.kind === 'todo' && busy.id === node.id ? 'Claude is writing…' : node.data.todo?.length ? 'Rewrite them with Claude' : 'Write them with Claude'}
                         </button>
-                      </section>
-                    )}
-                    {hasSections(node.data.kind) && (
-                      <section className="d-sections">
-                        <h3>Sections <span className="muted">{node.data.sections?.length || ''}</span></h3>
-                        <textarea rows={Math.max(3, (node.data.sections?.length ?? 0) + 1)} value={(node.data.sections ?? []).join('\n')}
-                          placeholder={'One per line, top to bottom:\nHero\nBenefits\nFAQ'} aria-label="Sections, one per line"
-                          onChange={(e) => patchData(node.id, { sections: e.target.value.split('\n').some((l) => l.trim()) ? e.target.value.split('\n') : undefined })}
-                          onBlur={(e) => { const list = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean); patchData(node.id, { sections: list.length ? list : undefined }); }} />
                       </section>
                     )}
                     <Tabs value={tab} onChange={setTab}
@@ -1064,12 +1112,12 @@ function Editor() {
             </aside>
           )}
 
-          {view !== 'feed' && !node && !edge && overviewOpen && (
+          {view !== 'feed' && !site && !node && !edge && overviewOpen && (
             <Overview name={name} description={description} goal={goal} topic={topic} health={health} nodes={nodes} simOn={simOn}
               onPick={focus} onSim={() => setView('sim')} onClose={() => setOverviewOpen(false)} />
           )}
 
-          {simOn ? (
+          {site ? null : simOn ? (
             <SimBar people={simPeople} days={simDays} speed={simSpeed} playing={playing && health.path}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
               onPeople={setSimPeople} onDays={setSimDays} onSpeed={setSimSpeed}
@@ -1146,7 +1194,7 @@ function Editor() {
             </div>
           </div>
         )}
-        {peek && view !== 'feed' && (() => {
+        {peek && view !== 'feed' && !site && (() => {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
         })()}

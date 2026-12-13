@@ -1,5 +1,5 @@
 import type { Color, DecisionNode, Kind, MapDoc, NoteNode, StepNode } from './model.ts';
-import { compact, makeEdge } from './model.ts';
+import { compact, makeEdge, withRootSections } from './model.ts';
 
 // Templates were drawn on a grid for smaller cards; scale it so 220px cards never touch.
 const X = (v: number) => Math.round(v * 1.5);
@@ -293,7 +293,7 @@ const described = (id: string, build: () => MapDoc) => (): MapDoc => {
   return {
     ...doc,
     nodes: doc.nodes.map((n) => (n.type === 'step' && (notes[n.id] || sections[n.id])
-      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { sections: sections[n.id] }) } } : n)),
+      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { site: withRootSections(undefined, n.data.label, sections[n.id].map((title) => ({ title }))) }) } } : n)),
   };
 };
 
