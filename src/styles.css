@@ -731,3 +731,29 @@ textarea::-webkit-resizer { background: transparent; }
 .d-sections textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 9px 11px; font-size: 13px; line-height: 1.6; resize: vertical; outline: none; }
 .d-sections textarea:focus { border-color: var(--line-strong); }
 .d-sections h3 .muted { font-family: inherit; }
+
+/* ================= The brief, the live page, the instructions ================= */
+.pop-brief { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.pop-brief input { height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; outline: none; }
+.pop-brief input:focus { border-color: var(--line-strong); }
+.feed-brief { display: grid; gap: 6px; margin-top: 10px; }
+.feed-brief label { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.feed-brief input { height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); font-size: 13.5px; outline: none; }
+.feed-brief input:focus { border-color: var(--line-strong); }
+.brief { margin: 10px 0 0; display: grid; gap: 6px; }
+.brief div { display: grid; grid-template-columns: 52px 1fr; gap: 8px; font-size: 13px; }
+.brief dt { color: var(--muted); }
+.brief dd { margin: 0; }
+.d-live h3 a { text-transform: none; letter-spacing: 0; text-decoration: none; height: 22px; }
+.page-preview { display: flex; flex-direction: column; gap: 6px; }
+.page-preview iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.page-preview .d-empty { font-size: 12px; }
+.d-todo textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 9px 11px; font-size: 13px; line-height: 1.6; resize: vertical; outline: none; }
+.d-todo textarea:focus { border-color: var(--line-strong); }
+.d-todo > .ghost { align-self: flex-start; }
+.feed-live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.feed-live a { text-decoration: none; }
+.feed-live .page-preview { flex-basis: 100%; }
+.feed-todo { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+.feed-todo h4 { margin: 0 0 6px; font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.feed-todo ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.5; }

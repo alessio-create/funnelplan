@@ -34,10 +34,11 @@ export type Color = keyof typeof COLORS;
 // rate (0-1) and days are the piece's own numbers for the journey simulation.
 // platform: an id from platforms.ts, or 'none'; unset = detected from the words.
 // sections: the blocks of a page or form, top to bottom (Hero, Benefits, FAQ...), what a site builder needs.
+// url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 export type StepData = {
   label: string; kind: Kind; color: Color; note?: string; body?: string; emoji?: string; done?: boolean;
-  rate?: number; days?: number; platform?: string; comments?: Comment[]; sections?: string[];
+  rate?: number; days?: number; platform?: string; comments?: Comment[]; sections?: string[]; url?: string; todo?: string[];
 };
 /** Pieces that are built as pages on the site, so they have sections and go into the build prompt. */
 export const hasSections = (k: Kind) => k === 'page' || k === 'form';
@@ -54,7 +55,11 @@ export type AppNode = StepNode | DecisionNode | LaneNode | NoteNode;
 export type EdgeData = { dashed: boolean };
 export type AppEdge = Edge<EdgeData>;
 
-export type MapDoc = { version: 1; name: string; description?: string; nodes: AppNode[]; edges: AppEdge[] };
+/**
+ * goal: what the journey is for, in one line (the outcome to reach). topic: what it is about and for whom.
+ * Together they are the brief Claude writes every step and every instruction from.
+ */
+export type MapDoc = { version: 1; name: string; description?: string; goal?: string; topic?: string; nodes: AppNode[]; edges: AppEdge[] };
 
 export type EdgeSpec = {
   id?: string;
@@ -111,6 +116,12 @@ const sections = (v: unknown) => {
   const list = v.slice(0, 40).filter((x) => typeof x === 'string').map((x) => str(x, 120)).filter(Boolean);
   return list.length ? list : undefined;
 };
+const lines = (v: unknown, max: number, len: number) => {
+  if (!Array.isArray(v)) return undefined;
+  const list = v.slice(0, max).filter((x) => typeof x === 'string').map((x) => str(x, len)).filter(Boolean);
+  return list.length ? list : undefined;
+};
+const webUrl = (v: unknown) => (typeof v === 'string' && /^https?:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
 const handle = (v: unknown) => (['t', 'r', 'b', 'l'].includes(v as string) ? (v as string) : null);
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
@@ -131,7 +142,7 @@ function cleanNode(raw: unknown): AppNode | null {
           note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, emoji: str(d.emoji, 8) || undefined,
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
-          sections: sections(d.sections),
+          sections: sections(d.sections), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
         }),
       };
     case 'decision':
@@ -170,5 +181,6 @@ export function sanitize(raw: unknown): MapDoc {
       label: str(e.label, 200), dashed: obj(e.data).dashed === true,
     })];
   });
-  return compact({ version: 1 as const, name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined, nodes, edges });
+  return compact({ version: 1 as const, name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
+    goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, nodes, edges });
 }

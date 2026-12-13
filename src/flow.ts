@@ -111,9 +111,28 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
     && cy >= l.position.y && cy <= l.position.y + (l.height ?? 0));
 }
 
+/**
+ * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
+ * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
+ * sections 41, the status chips 34, the latest comment 56; the start card 50. Too small an estimate made cards overlap.
+ */
+export function estimateHeight(n: AppNode): number {
+  if (n.type === 'decision') return 132;
+  if (n.type !== 'step') return CARD.h;
+  const d = n.data;
+  if (d.kind === 'start') return 50;
+  const lines = (text: string, perLine: number, max: number) => Math.min(max, Math.max(1, Math.ceil(text.length / perLine)));
+  let h = 66 + (lines(d.label, 22, 3) - 1) * 18;
+  if (d.note) h += 10 + lines(d.note, 40, 3) * 19;
+  if (d.sections?.some((x) => x.trim()) && (d.kind === 'page' || d.kind === 'form')) h += 41;
+  if (d.kind !== 'goal' || d.comments?.length || d.rate !== undefined) h += 34;
+  if (d.comments?.length) h += 56;
+  return h;
+}
+
 const sizeOf = (n: AppNode) => ({
   w: n.measured?.width ?? n.width ?? (n.type === 'decision' ? 132 : CARD.w),
-  h: n.measured?.height ?? n.height ?? (n.type === 'decision' ? 132 : CARD.h),
+  h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
 
 /**

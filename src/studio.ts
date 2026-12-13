@@ -1,6 +1,6 @@
 import { KIND_COLOR, KIND_KEYS, hasSections, makeEdge, type AppEdge, type AppNode, type Kind, type MapDoc, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
-import { feedOrder, layout } from './flow.ts';
+import { estimateHeight, feedOrder, layout } from './flow.ts';
 
 export class StudioError extends Error {}
 
@@ -123,7 +123,11 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
   const edgesIn = (Array.isArray(ai.edges) ? ai.edges : []).filter((e) => ids.has(e?.source) && ids.has(e?.target));
   const old = new Map(keep.map((n) => [n.id, n]));
   const fresh = layout(
-    clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : n.id)),
+    // Sized like the cards will be, so a map drawn by Claude opens with no card on top of another.
+    clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : {
+      id: n.id, w: 264,
+      h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, sections: Array.isArray(n.sections) ? n.sections : undefined } }),
+    })),
     edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed })),
   );
   const anchor = keep.length ? { x: Math.max(...keep.map((n) => n.position.x)) + 320, y: 0 } : { x: 0, y: 0 };
@@ -160,6 +164,8 @@ function mapForPrompt(doc: MapDoc) {
   return JSON.stringify({
     name: doc.name,
     description: doc.description ?? '',
+    goal: doc.goal ?? '',
+    topic: doc.topic ?? '',
     nodes: order.map((id) => {
       const n = byId.get(id)!;
       return n.type === 'decision'
@@ -202,6 +208,30 @@ Write the piece ready to use, not advice about it. No preamble, no closing remar
 Use short paragraphs. Use "- " for lists. Fit what comes before and after it in the journey.
 Write in the language of the map.`;
 
+const TODO_SYSTEM = `You turn one piece of a customer-journey map into exactly three instructions for the person or team who will carry it out.
+Each instruction is one short imperative sentence (at most 20 words), concrete and in order: what to set up, what to make, how to check it worked.
+Serve the map's goal and topic. No numbering, no preamble. Never invent prices, results or testimonials.
+Write in the language of the map.`;
+const TODO_SCHEMA = { type: 'object', additionalProperties: false, required: ['todo'], properties: { todo: { type: 'array', items: { type: 'string' } } } };
+
+/** Three instructions to carry one step out, from the map's goal and topic. */
+export async function writeTodo(doc: MapDoc, stepId: string, signal: AbortSignal): Promise<string[]> {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  if (!step || step.type !== 'step') throw new StudioError('Pick a step on the map first.');
+  const prompt = [
+    `The map:\n${mapForPrompt(doc)}`,
+    `The piece: "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+  ].filter(Boolean).join('\n\n');
+  const out = await ask({ system: TODO_SYSTEM, prompt, schema: TODO_SCHEMA }, signal, () => {});
+  let list: unknown = (out.structured as { todo?: unknown } | undefined)?.todo;
+  if (!Array.isArray(list)) { try { list = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).todo; } catch { list = null; } }
+  const clean = Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 300)).slice(0, 3) : [];
+  if (!clean.length) throw new StudioError('Claude returned no instructions. Try again.');
+  return clean;
+}
+
 /** Stream the content of one step into `onText`. Returns the full text. */
 export async function writeStep(doc: MapDoc, stepId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -215,6 +245,8 @@ export async function writeStep(doc: MapDoc, stepId: string, instruction: string
     `Write the piece "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
     from.length ? `People arrive from: ${from.join(', ')}.` : '',
     to.length ? `Next they go to: ${to.join(', ')}.` : '',
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
     step.data.body ? `Current draft, to improve:\n${step.data.body}` : '',
     instruction ? `Instruction: ${instruction}` : '',
   ].filter(Boolean);

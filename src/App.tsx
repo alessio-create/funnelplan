@@ -24,8 +24,8 @@ import { toPrompt } from './prompt.ts';
 import { arrange, feedOrder, freeSpot, untangle, type Direction } from './flow.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
-import { StudioError, claudeStatus, drawMap, writeStep } from './studio.ts';
-import Feed from './Feed.tsx';
+import { StudioError, claudeStatus, drawMap, writeStep, writeTodo } from './studio.ts';
+import Feed, { PagePreview } from './Feed.tsx';
 import { EXAMPLE_DAYS, EXAMPLE_RATE, EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
@@ -94,12 +94,14 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | null;
+type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | null;
 
 function Editor() {
   const [initial] = useState(loadSaved);
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description ?? '');
+  const [goal, setGoal] = useState(initial.goal ?? '');
+  const [topic, setTopic] = useState(initial.topic ?? '');
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<AppEdge>(initial.edges);
   const [view, setView] = useState<View>('map');
@@ -138,11 +140,13 @@ function Editor() {
     setTimeout(() => setToast((t) => (t === msg ? '' : t)), ms);
   }, []);
 
-  const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, nodes, edges }), [name, description, nodes, edges]);
+  const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, nodes, edges }), [name, description, goal, topic, nodes, edges]);
 
   const loadDoc = useCallback((d: MapDoc) => {
     setName(d.name);
     setDescription(d.description ?? '');
+    setGoal(d.goal ?? '');
+    setTopic(d.topic ?? '');
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     fitSoon.current = true;
@@ -220,6 +224,8 @@ function Editor() {
     shared.current.last = JSON.stringify(d);
     setName(d.name);
     setDescription(d.description ?? '');
+    setGoal(d.goal ?? '');
+    setTopic(d.topic ?? '');
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     if (note) flash(note);
@@ -490,6 +496,22 @@ function Editor() {
 
   const stop = () => abort.current?.abort();
 
+  // Three instructions for one step, from the map's goal and topic.
+  const runTodo = async (id: string) => {
+    if (needKey() || busy) return;
+    if (!goal && !topic) flash('Tip: set the goal and topic in the Map menu, so the instructions serve them.');
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setBusy({ kind: 'todo', id });
+    try {
+      patchData(id, { todo: await writeTodo(doc(), id, ctrl.signal) });
+    } catch (err) {
+      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const runWrite = async (id: string, instruction = '') => {
     if (needKey() || busy) return;
     const ctrl = new AbortController();
@@ -701,6 +723,8 @@ function Editor() {
                     <input className="pop-name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Map name" />
                     <textarea className="pop-desc" rows={2} value={description} placeholder="What this map is for, in a sentence or two."
                       onChange={(e) => setDescription(e.target.value)} aria-label="Map description" />
+                    <label className="pop-brief"><span>Goal</span><input value={goal} placeholder="The outcome this journey is for" onChange={(e) => setGoal(e.target.value)} /></label>
+                    <label className="pop-brief"><span>Topic</span><input value={topic} placeholder="What it is about, and for whom" onChange={(e) => setTopic(e.target.value)} /></label>
                     <div className="pop-meta">{health.stats.pieces} pieces · {health.stats.decisions} decisions · {health.content.written} written</div>
                   </div>
                   <div className="pop-section">
@@ -850,6 +874,10 @@ function Editor() {
                     <input className="ov-title" value={name} onChange={(e) => setName(e.target.value)} aria-label="Map name" />
                     <textarea className="ov-desc" rows={2} value={description} placeholder="What this map is for, in a sentence or two."
                       onChange={(e) => setDescription(e.target.value)} aria-label="Map description" />
+                    <div className="feed-brief">
+                      <label><span>Goal</span><input value={goal} placeholder="The outcome this journey is for" onChange={(e) => setGoal(e.target.value)} /></label>
+                      <label><span>Topic</span><input value={topic} placeholder="What it is about, and for whom" onChange={(e) => setTopic(e.target.value)} /></label>
+                    </div>
                   </div>
                   <button className="primary" disabled={!!busy} onClick={writeAll}><Sparkles size={15} /> Write all with Claude</button>
                 </div>
@@ -887,6 +915,26 @@ function Editor() {
                     {node.data.kind !== 'start' && (
                       <textarea className="d-desc" rows={2} value={node.data.note ?? ''} placeholder="One line: what happens here"
                         onChange={(e) => patchData(node.id, { note: e.target.value || undefined })} aria-label="Description" />
+                    )}
+                    {hasSections(node.data.kind) && (
+                      <section className="d-live">
+                        <h3>Live page {node.data.url && <a className="ghost small" href={node.data.url} target="_blank" rel="noreferrer">Open</a>}</h3>
+                        <input type="url" value={node.data.url ?? ''} placeholder="https://… the page, once it is online"
+                          onChange={(e) => patchData(node.id, { url: e.target.value.trim() || undefined })} aria-label="Page address" />
+                        {node.data.url && /^https?:\/\//.test(node.data.url) && <PagePreview url={node.data.url} />}
+                      </section>
+                    )}
+                    {node.data.kind !== 'start' && (
+                      <section className="d-todo">
+                        <h3>How to do it</h3>
+                        <textarea rows={Math.max(3, (node.data.todo?.length ?? 0) + 1)} value={(node.data.todo ?? []).join('\n')}
+                          placeholder={'Three steps to carry it out, one per line'} aria-label="How to do it, one step per line"
+                          onChange={(e) => patchData(node.id, { todo: e.target.value.split('\n').some((l) => l.trim()) ? e.target.value.split('\n') : undefined })}
+                          onBlur={(e) => { const list = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean); patchData(node.id, { todo: list.length ? list : undefined }); }} />
+                        <button className="ghost small" disabled={!!busy} onClick={() => runTodo(node.id)}>
+                          <Sparkles size={13} /> {busy?.kind === 'todo' && busy.id === node.id ? 'Claude is writing…' : node.data.todo?.length ? 'Rewrite them with Claude' : 'Write them with Claude'}
+                        </button>
+                      </section>
                     )}
                     {hasSections(node.data.kind) && (
                       <section className="d-sections">
@@ -1017,7 +1065,7 @@ function Editor() {
           )}
 
           {view !== 'feed' && !node && !edge && overviewOpen && (
-            <Overview name={name} description={description} health={health} nodes={nodes} simOn={simOn}
+            <Overview name={name} description={description} goal={goal} topic={topic} health={health} nodes={nodes} simOn={simOn}
               onPick={focus} onSim={() => setView('sim')} onClose={() => setOverviewOpen(false)} />
           )}
 

@@ -38,7 +38,7 @@ function systemMap(): MapDoc {
       s('md', 760, 680, 'Medium', 'content', 'gray', 'Strategy'),
       s('ss', 960, 680, 'Substack', 'content', 'gray', 'Strategy'),
       s('loc', 1440, 290, 'Locations', 'system', 'gray'),
-      ...dest.map((label, i) => s(`d${i}`, 1700, i * 110 - 40, label, i < 3 ? 'page' : 'community', 'yellow')),
+      ...dest.map((label, i) => s(`d${i}`, 1700, i * 122 - 76, label, i < 3 ? 'page' : 'community', 'yellow')),
       s('com', 1440, 640, 'Community', 'community', 'pink'),
       s('rh', 1440, 780, 'Resource hub', 'content', 'gray'),
       s('q', 1960, 290, 'Questionnaire page', 'form', 'red', 'Typeform'),
