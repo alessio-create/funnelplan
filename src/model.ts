@@ -52,7 +52,8 @@ export const UTILITY_KINDS = ['not-found', 'privacy', 'cookies', 'terms'] as con
 export type UtilityKind = (typeof UTILITY_KINDS)[number];
 /** The root page (parentId null, not utility) is the page the journey card stands for. */
 export type SitePage = { id: string; title: string; kind?: string; parentId: string | null; sections: Section[]; url?: string; goal?: string; utility?: UtilityKind };
-export type Site = { pages: SitePage[] };
+/** project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude. */
+export type Site = { pages: SitePage[]; project?: string; industry?: string };
 
 export const SECTION_NAMES: Record<SectionType, string> = {
   hero: 'Hero', features: 'Features', testimonials: 'Testimonials', cta: 'Call to action', pricing: 'Pricing', faq: 'FAQ', form: 'Form',
@@ -100,7 +101,7 @@ export function withRootSections(site: Site | undefined, label: string, list: { 
   })).filter((s) => s.title.trim());
   const root = siteRoot(site);
   const pages = root ? site!.pages.map((p) => (p === root ? { ...p, sections } : p)) : [{ id: 'home', title: label, parentId: null, sections }, ...(site?.pages ?? [])];
-  return pages.length === 1 && !sections.length ? undefined : sanitizeSite({ pages });
+  return pages.length === 1 && !sections.length ? undefined : sanitizeSite({ ...site, pages });
 }
 
 /**
@@ -118,7 +119,7 @@ export function planToSite(plan: { id?: string; title: string; kind?: string; pa
     return compact({ id: ids[i], title: p.title, kind: p.kind || undefined, parentId: parent && parent !== ids[i] ? parent : null, sections, goal: p.goal || undefined,
       url: i === 0 ? root?.url : undefined });
   });
-  return sanitizeSite({ pages: [...pages, ...(prev?.pages.filter((p) => p.utility) ?? [])] });
+  return sanitizeSite({ ...prev, pages: [...pages, ...(prev?.pages.filter((p) => p.utility) ?? [])] });
 }
 export type DecisionData = { label: string; rate?: number };
 export type LaneData = { label: string; color: Color };
@@ -190,6 +191,7 @@ const comments = (v: unknown) => {
   return list.length ? list : undefined;
 };
 const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
+const slug = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z-]{0,29}$/.test(v) ? v : undefined);
 const pageId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '');
 
 /**
@@ -226,7 +228,7 @@ export function sanitizeSite(raw: unknown): Site | undefined {
   }
   const ids = new Set(pages.map((x) => x.id));
   const target = (v: unknown) => (typeof v === 'string' && ids.has(v) ? v : httpsUrl(v));
-  return {
+  return compact({
     pages: pages.map(({ p, id, utility }) => {
       const sids = new Set<string>();
       const sections = (Array.isArray(p.sections) ? p.sections : []).slice(0, 40).map(obj).map((s, j) => {
@@ -245,7 +247,8 @@ export function sanitizeSite(raw: unknown): Site | undefined {
         url: webUrl(p.url), goal: str(p.goal, 300) || undefined, utility,
       });
     }),
-  };
+    project: slug(r.project), industry: slug(r.industry),
+  });
 }
 
 /** A map saved before sites existed: its `sections: string[]` become the root page of a one-page site. */
