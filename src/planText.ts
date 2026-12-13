@@ -1,5 +1,5 @@
 import type { Currency, MapDoc, Niche } from './model.ts';
-import { NICHE_NAMES } from './benchmarks.ts';
+import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
 
@@ -21,8 +21,9 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
 /**
  * The plan in plain lines, every number with where it comes from: the project, each channel with its inputs and its
  * forecast row, the totals against the target, and the rest of the journey. For Claude: the strategy draft and get_map.
+ * brief: false leaves out the name, description, goal and topic (get_map prints those itself).
  */
-export function planLines(doc: MapDoc): { lines: string[]; forecast: Forecast } {
+export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]; forecast: Forecast } {
   const plan = doc.plan ?? {};
   const niche = plan.niche ?? 'all';
   const days = plan.days ?? 30;
@@ -30,11 +31,11 @@ export function planLines(doc: MapDoc): { lines: string[]; forecast: Forecast } 
   const result = simulate(doc.nodes, doc.edges, { people: 0, days, niche });
   const f = forecast(result, doc.nodes, plan);
   const lines = [
-    `Project: ${doc.name}`,
-    doc.description && `What it is: ${doc.description}`,
-    doc.goal && `Goal: ${doc.goal}`,
+    brief && `Project: ${doc.name}`,
+    brief && doc.description && `What it is: ${doc.description}`,
+    brief && doc.goal && `Goal: ${doc.goal}`,
     plan.target !== undefined && `Target: ${count(plan.target)} people reach the goal in ${days} days`,
-    doc.topic && `Topic: ${doc.topic}`,
+    brief && doc.topic && `Topic: ${doc.topic}`,
     plan.audience && `Audience: ${plan.audience}`,
     `Niche: ${NICHE_NAMES[niche]}. Window: ${days} days. Money shown in ${cur} (published figures are in USD, used as is).`,
   ].filter((x): x is string => !!x);
@@ -54,9 +55,9 @@ export function planLines(doc: MapDoc): { lines: string[]; forecast: Forecast } 
       mode === 'ad' && `${out.byClick ? 'cost per click' : 'cost per 1,000 views'} ${out.cost ? out.cost.value : 'unknown'} (${origin(out.cost, niche)})`,
       mode === 'posts' && `posts ${r.posts ?? 'not set'}`,
       mode === 'posts' && r.followers !== undefined && `followers ${count(r.followers)}`,
-      mode === 'posts' && `views per post ${out.perPost ? count(out.perPost.value) : 'unknown'} (${origin(out.perPost, niche)})`,
+      mode === 'posts' && `views per post ${out.perPost ? count(out.perPost.value) : 'unknown'} (${!out.perPost && r.followers === undefined && bench('views', { platform: platformOf(n.data)?.id, followers: 10_000 }) ? 'published by follower bracket: followers not set' : origin(out.perPost, niche)})`,
       mode === 'list' && `people reached ${r.views === undefined ? 'not set' : count(r.views)}`,
-      `views ${count(src.views)}`,
+      mode !== 'list' && `views ${count(src.views)}`,
       `click rate ${pct(out.rate.value)} (${origin(out.rate, niche)})`,
       `clicks ${count(src.clicks)}${src.emails > 1 ? ` across the ${src.emails} emails of its sequence` : ''}`,
       row && `reach the goal ${count(row.reached)}`,
