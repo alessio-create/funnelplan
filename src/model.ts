@@ -15,8 +15,11 @@ export const KIND_COLOR: Record<Kind, Color> = {
 /** Which answer an arrow carries: "Yes" (or the Italian "Sì") / "No" / neither. One rule for health, order, Feed and simulation. */
 export const answerOf = (label: unknown): 'yes' | 'no' | null =>
   /^(yes|s[iì])$/i.test(String(label ?? '')) ? 'yes' : /^no$/i.test(String(label ?? '')) ? 'no' : null;
-/** Pieces with something to write (the email, the ad, the page). Start, goal and checklist tasks have none. */
-export const takesContent = (k: Kind) => k !== 'start' && k !== 'goal' && k !== 'task';
+/**
+ * Pieces with something to write (the email, the ad, the page). Start, goal and checklist tasks have none, and neither
+ * have a list or an internal system: nobody reads them. A body already written on one still shows and still counts.
+ */
+export const takesContent = (k: Kind) => !['start', 'goal', 'task', 'data', 'system'].includes(k);
 
 // One accent per color; cards tint their chip, border and glow from it, in dark and light.
 export const COLORS = {
@@ -36,18 +39,55 @@ export type Color = keyof typeof COLORS;
 // site: the website a page or form opens into: its pages as a tree, each with its sections top to bottom.
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
+// fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
+// headline and button. body stays the main text (the email itself, the ad's primary text).
 export type StepData = {
-  label: string; kind: Kind; color: Color; note?: string; body?: string; emoji?: string; done?: boolean;
+  label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
 };
 /** Pieces that are built as pages on the site, so they have sections and go into the build prompt. */
 export const hasSections = (k: Kind) => k === 'page' || k === 'form';
 
+/** The named fields each kind has, in order, with the soft length a reader takes in at a glance. */
+export const FIELDS: Partial<Record<Kind, { key: string; name: string; soft: number }[]>> = {
+  email: [{ key: 'subject', name: 'Subject', soft: 50 }, { key: 'preview', name: 'Preview line', soft: 90 }],
+  ad: [{ key: 'headline', name: 'Headline', soft: 40 }, { key: 'button', name: 'Button', soft: 20 }],
+};
+const fieldName = (k: string) => Object.values(FIELDS).flat().find((f) => f!.key === k)?.name ?? k;
+
+/** A section is written once any of its words are. */
+const sectionWritten = (s: Section) => !!(s.copy?.trim() || s.headline?.trim() || s.subhead?.trim());
+/** Written: the body, any field, or (a page) any section with words. */
+export const isWritten = (d: StepData) =>
+  !!d.body?.trim() || Object.values(d.fields ?? {}).some((v) => v.trim()) || (hasSections(d.kind) && rootSections(d).some(sectionWritten));
+
+/** Everything written on a step as plain lines: its fields, the page's sections, then the body. For copying, counting and Claude. */
+export function stepText(d: StepData): string {
+  const out = Object.entries(d.fields ?? {}).filter(([, v]) => v.trim()).map(([k, v]) => `${fieldName(k)}: ${v.trim()}`);
+  if (hasSections(d.kind)) {
+    for (const s of rootSections(d).filter(sectionWritten)) {
+      out.push(`[${s.title || SECTION_NAMES[s.type]}]`);
+      if (s.headline?.trim()) out.push(`Headline: ${s.headline.trim()}`);
+      if (s.subhead?.trim()) out.push(`Subhead: ${s.subhead.trim()}`);
+      if (s.copy?.trim()) out.push(s.copy.trim());
+      if (s.cta?.text.trim()) out.push(`Button: ${s.cta.text.trim()}`);
+    }
+  }
+  if (d.body?.trim()) out.push(...(out.length ? ['', d.body.trim()] : [d.body.trim()]));
+  return out.join('\n');
+}
+/** Words written on a step: fields, sections and body (labels not counted). */
+export const wordsOf = (d: StepData) => [
+  ...Object.values(d.fields ?? {}), d.body ?? '',
+  ...(hasSections(d.kind) ? rootSections(d).flatMap((s) => [s.headline ?? '', s.subhead ?? '', s.copy ?? '', s.cta?.text ?? '']) : []),
+].join(' ').split(/\s+/).filter(Boolean).length;
+
 // ---------- The website behind a page card ----------
 export const SECTION_TYPES = ['hero', 'features', 'testimonials', 'cta', 'pricing', 'faq', 'form', 'video', 'steps', 'stats', 'comparison', 'before-after', 'logo-ticker', 'gallery', 'team', 'blog-list', 'contact', 'countdown', 'banner', 'footer', 'custom'] as const;
 export type SectionType = (typeof SECTION_TYPES)[number];
 /** cta.to: a SitePage id of the same site, or an https URL. */
-export type Section = { id: string; type: SectionType; title: string; copy?: string; visual?: string; cta?: { text: string; to?: string } };
+/** title: the block's name on the site board. headline, subhead, copy (the body) and cta.text: the words people read. */
+export type Section = { id: string; type: SectionType; title: string; headline?: string; subhead?: string; copy?: string; visual?: string; cta?: { text: string; to?: string } };
 export const UTILITY_KINDS = ['not-found', 'privacy', 'cookies', 'terms'] as const;
 export type UtilityKind = (typeof UTILITY_KINDS)[number];
 /** The root page (parentId null, not utility) is the page the journey card stands for. */
@@ -94,10 +134,11 @@ export function treeOrder(site?: Site): { page: SitePage; depth: number }[] {
  * The root page's sections replaced by `list` (types guessed from titles when missing); the other pages stay.
  * A site left with nothing but an empty root page is no site at all.
  */
-export function withRootSections(site: Site | undefined, label: string, list: { type?: string; title: string; copy?: string }[]): Site | undefined {
+export function withRootSections(site: Site | undefined, label: string, list: { type?: string; title: string; headline?: string; subhead?: string; copy?: string }[]): Site | undefined {
   const sections = list.slice(0, 40).map((s, i) => compact({
     id: `s${i + 1}`, type: (SECTION_TYPES as readonly string[]).includes(s.type ?? '') ? (s.type as SectionType) : guessType(String(s.title ?? '')),
-    title: String(s.title ?? '').slice(0, 120), copy: typeof s.copy === 'string' ? s.copy.slice(0, 4000) || undefined : undefined,
+    title: String(s.title ?? '').slice(0, 120), headline: str(s.headline, 300) || undefined, subhead: str(s.subhead, 500) || undefined,
+    copy: typeof s.copy === 'string' ? s.copy.slice(0, 4000) || undefined : undefined,
   })).filter((s) => s.title.trim());
   const root = siteRoot(site);
   const pages = root ? site!.pages.map((p) => (p === root ? { ...p, sections } : p)) : [{ id: 'home', title: label, parentId: null, sections }, ...(site?.pages ?? [])];
@@ -239,7 +280,8 @@ export function sanitizeSite(raw: unknown): Site | undefined {
         const cta = str(c.text, 80).trim() ? compact({ text: str(c.text, 80), to: target(c.to) }) : undefined;
         return compact({
           id: sid, type: (SECTION_TYPES as readonly string[]).includes(s.type as string) ? (s.type as SectionType) : 'custom',
-          title: str(s.title, 120), copy: str(s.copy, 4000) || undefined, visual: str(s.visual, 1000) || undefined, cta,
+          title: str(s.title, 120), headline: str(s.headline, 300) || undefined, subhead: str(s.subhead, 500) || undefined,
+          copy: str(s.copy, 4000) || undefined, visual: str(s.visual, 1000) || undefined, cta,
         });
       });
       return compact({
@@ -259,6 +301,11 @@ const lines = (v: unknown, max: number, len: number) => {
   const list = v.slice(0, max).filter((x) => typeof x === 'string').map((x) => str(x, len)).filter(Boolean);
   return list.length ? list : undefined;
 };
+/** Named fields: at most 12, short lowercase keys, text values up to 1000 characters; empty ones dropped. */
+const fields = (v: unknown) => {
+  const list = Object.entries(obj(v)).filter(([k, x]) => /^[a-z][a-z0-9_]{0,19}$/.test(k) && typeof x === 'string' && x.trim()).slice(0, 12);
+  return list.length ? Object.fromEntries(list.map(([k, x]) => [k, str(x, 1000)])) : undefined;
+};
 const webUrl = (v: unknown) => (typeof v === 'string' && /^https?:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
 const handle = (v: unknown) => (['t', 'r', 'b', 'l'].includes(v as string) ? (v as string) : null);
 const obj = (v: unknown): Record<string, unknown> =>
@@ -277,7 +324,7 @@ function cleanNode(raw: unknown): AppNode | null {
         id, type: 'step', position,
         data: compact({
           label: str(d.label), kind: kind(d.kind), color: color(d.color),
-          note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, emoji: str(d.emoji, 8) || undefined,
+          note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, fields: fields(d.fields), emoji: str(d.emoji, 8) || undefined,
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site) ?? legacySite(d.sections, str(d.label)), url: webUrl(d.url), todo: lines(d.todo, 10, 300),

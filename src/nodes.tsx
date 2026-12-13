@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
-import { COLORS, hasSections, rootSections, takesContent, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { COLORS, hasSections, isWritten, rootSections, takesContent, wordsOf, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -35,7 +35,6 @@ export const CardActions = createContext<{ addNextEmail?: (id: string) => void }
 export const OrderContext = createContext<Map<string, number>>(new Map());
 export const pad = (n: number) => String(n).padStart(2, '0');
 const accent = (c: string) => ({ '--a': c }) as CSSProperties;
-const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
 /** Live count of people who reached this piece, shown while the simulation runs. */
 function SimBadge({ id, goal }: { id: string; goal?: boolean }) {
@@ -111,8 +110,8 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           onClick={(e) => { e.stopPropagation(); actions.addNextEmail!(id); }}><Plus size={14} /></button>
       )}
       <div className="card-meta">
-        {data.body
-          ? <span className="status written"><PenLine size={11} /> {words(data.body)} words</span>
+        {isWritten(data)
+          ? <span className="status written"><PenLine size={11} /> {wordsOf(data)} words</span>
           : data.kind === 'task' ? (data.done && <span className="status written"><Check size={11} /> Done</span>)
           : takesContent(data.kind) && <span className="status todo"><CircleDashed size={11} /> To write</span>}
         {data.comments?.length ? <span className="status"><MessageCircle size={11} /> {data.comments.length}</span> : null}

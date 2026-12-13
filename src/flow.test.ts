@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { feedOrder, freeSpot, layout } from './flow.ts';
+import { feedOrder, freeSpot, layout, nextEmail } from './flow.ts';
 import { makeEdge, type AppNode } from './model.ts';
 
 const build = (id: string) => TEMPLATES.find((t) => t.id === id)!.build();
@@ -101,4 +101,18 @@ test('a card is laid out as tall as it will be: sections and comments make room'
   assert.ok(estimateHeight(page({ site })) > plain);
   assert.ok(estimateHeight(page({ comments: [{ id: 'c', text: 'hi', at: 0 }] })) > plain);
   assert.equal(estimateHeight({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Start', kind: 'start', color: 'green' } }), 50);
+});
+
+test('the next email takes over every arrow onward, a dashed loop included, and the first email leads to it', () => {
+  const email: AppNode = { id: 'e1', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Welcome 1', kind: 'email', color: 'blue' } };
+  const edges = [
+    makeEdge({ source: 'p', target: 'e1' }),
+    makeEdge({ source: 'e1', target: 'p', dashed: true, sourceHandle: 'b', targetHandle: 'b' }),
+  ];
+  const out = nextEmail(email as never, edges, 'e2');
+  assert.equal(out.node.data.label, 'Welcome 2');
+  const from = (id: string) => out.edges.filter((e) => e.source === id).map((e) => [e.target, !!e.data?.dashed]);
+  assert.deepEqual(from('e1'), [['e2', false]], 'the first email now leads only to the new one');
+  assert.deepEqual(from('e2'), [['p', true]], 'the new email carries the loop back on');
+  assert.deepEqual(out.edges.filter((e) => e.target === 'e1').map((e) => e.source), ['p']);
 });

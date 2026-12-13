@@ -1,4 +1,4 @@
-import { answerOf, takesContent, type AppEdge, type AppNode, type Kind } from './model.ts';
+import { answerOf, isWritten, takesContent, type AppEdge, type AppNode, type Kind } from './model.ts';
 
 /*
  * Map health: the checks a strategist would run on a journey before trusting it.
@@ -32,11 +32,11 @@ export function checkMap(nodes: AppNode[], edges: AppEdge[]): Health {
     decisions: pieces.length - steps.length,
     loops: real.filter((e) => e.data?.dashed).length,
     lanes: nodes.filter((n) => n.type === 'lane').length,
-    written: steps.filter((n) => n.data.body).length,
+    written: steps.filter((n) => isWritten(n.data)).length,
     kinds: new Set(steps.map((n) => n.data.kind)).size,
   };
   const writable = steps.filter((n) => takesContent(n.data.kind));
-  const content = { written: writable.filter((n) => n.data.body).length, total: writable.length };
+  const content = { written: writable.filter((n) => isWritten(n.data)).length, total: writable.length };
   if (!pieces.length) return { score: null, content, path: false, issues: [], stats };
   if (!real.length) {
     return {
@@ -86,7 +86,7 @@ export function checkMap(nodes: AppNode[], edges: AppEdge[]): Health {
   const noNote = steps.filter((n) => !n.data.note && n.data.kind !== 'start' && n.data.kind !== 'goal');
   add('low', `${noNote.length} ${noNote.length === 1 ? 'step has' : 'steps have'} no description`, 'One line on what happens there makes the map readable to someone else.', noNote);
   // Content is counted on its own line (content.written / content.total), so it never props up or drags down the structure score.
-  const noBody = writable.filter((n) => !n.data.body);
+  const noBody = writable.filter((n) => !isWritten(n.data));
   if (noBody.length) issues.push({ level: 'low', content: true, title: `${noBody.length} ${noBody.length === 1 ? 'step has' : 'steps have'} no content yet`, why: 'Write the email, the ad, the page in the Feed, or let Claude draft it.', ids: noBody.map((n) => n.id) });
 
   const order: Level[] = ['high', 'medium', 'low'];

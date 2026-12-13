@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { answerOf, rootSections, type AppEdge, type AppNode, type LaneNode } from './model.ts';
+import { answerOf, makeEdge, rootSections, type AppEdge, type AppNode, type LaneNode, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -217,6 +217,43 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
     if (x !== lx || y !== ly) return { ...n, position: { x, y }, width, height };
     return width === n.width && height === n.height ? n : { ...n, width, height };
   });
+}
+
+/** The email sequence a step belongs to: emails joined by plain (not dashed) email-to-email arrows, first to last. */
+export function emailChain(nodes: AppNode[], edges: AppEdge[], id: string): string[] {
+  const isEmail = (x: string) => { const n = nodes.find((m) => m.id === x); return n?.type === 'step' && n.data.kind === 'email'; };
+  if (!isEmail(id)) return [id];
+  const seen = new Set([id]);
+  const walk = (from: string, back: boolean) => {
+    const out: string[] = [];
+    for (let cur = from; ;) {
+      const e = edges.find((x) => !x.data?.dashed && (back ? x.target === cur : x.source === cur) && isEmail(back ? x.source : x.target) && !seen.has(back ? x.source : x.target));
+      if (!e) return out;
+      cur = back ? e.source : e.target;
+      seen.add(cur);
+      out.push(cur);
+    }
+  };
+  return [...walk(id, true).reverse(), id, ...walk(id, false)];
+}
+
+/** The "+" on an email card: the next email of the sequence, right after `src`, which takes over the arrows that left it. */
+export function nextEmail(src: StepNode, edges: AppEdge[], nid: string): { node: StepNode; edges: AppEdge[] } {
+  const m = /(\d+)\s*$/.exec(src.data.label);
+  const label = m ? src.data.label.replace(/(\d+)\s*$/, String(Number(m[1]) + 1)) : `${src.data.label} 2`;
+  const node: StepNode = {
+    id: nid, type: 'step', selected: true,
+    position: { x: src.position.x + (src.measured?.width ?? CARD.w) + 60, y: src.position.y },
+    data: { label, kind: 'email', color: src.data.color, note: src.data.note },
+  };
+  return {
+    node,
+    edges: [
+      // Every way on, a dashed loop back too: otherwise an email whose only exit loops back leaves the new one a dead end.
+      ...edges.map((e) => (e.source === src.id ? makeEdge({ id: e.id, source: nid, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, label: typeof e.label === 'string' ? e.label : '', dashed: e.data?.dashed }) : e)),
+      makeEdge({ source: src.id, target: nid, sourceHandle: 'r', targetHandle: 'l' }),
+    ],
+  };
 }
 
 /**

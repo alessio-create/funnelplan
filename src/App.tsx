@@ -9,24 +9,25 @@ import {
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
 import {
-  Activity, ArrowDown, History, Rocket, ArrowRight, Check, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, Copy, CopyPlus, Diamond, Ellipsis, FileImage,
+  Activity, ArrowDown, History, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, CopyPlus, Diamond, Ellipsis, FileImage,
   FileJson, FilePlus2, FolderOpen, GitBranch, Keyboard, LayoutList, Link2, ListChecks, Map as MapIcon, Network,
-  PanelsTopLeft, PenTool, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, X, type LucideIcon,
+  PenTool, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, X, type LucideIcon,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, answerOf, hasSections, makeEdge, rootSections, sanitize, takesContent,
-  type AppEdge, type AppNode, type Color, type Comment, type Kind, type MapDoc, type StepData, type StepNode,
+  COLORS, KIND_COLOR, KIND_KEYS, answerOf, hasSections, isWritten, makeEdge, sanitize, takesContent,
+  type AppEdge, type AppNode, type Color, type Kind, type MapDoc, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, KINDS, KindChip, OrderContext, nodeTypes, pad } from './nodes.tsx';
 import { TEMPLATES } from './templates.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { arrange, feedOrder, freeSpot, untangle, type Direction } from './flow.ts';
+import { arrange, feedOrder, freeSpot, nextEmail, untangle, type Direction } from './flow.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
-import { StudioError, claudeStatus, drawMap, drawSite, writeStep, writeTodo } from './studio.ts';
-import { SectionMock, SiteBoard, type SiteView } from './Site.tsx';
-import Feed, { PagePreview } from './Feed.tsx';
+import { StudioError, claudeStatus, drawMap, drawSite, parseDraft, splitVariants, writeStep, writeTodo } from './studio.ts';
+import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
+import { SiteBoard, type SiteView } from './Site.tsx';
+import Feed from './Feed.tsx';
 import { EXAMPLE_DAYS, EXAMPLE_RATE, EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
@@ -74,8 +75,6 @@ const ALL_SHOWN: Display = { lanes: true, notes: true, numbers: true, desc: true
 function loadDisplay(): Display {
   try { return { ...ALL_SHOWN, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') }; } catch { return ALL_SHOWN; }
 }
-// Quick asks for Claude once a step has content.
-const QUICK_ASKS = ['Make it shorter', 'Make it more persuasive', 'Add a clear call to action', 'Write 3 variants to choose from'];
 
 function loadSaved(): MapDoc {
   try {
@@ -86,7 +85,6 @@ function loadSaved(): MapDoc {
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'map';
-const words = (s?: string) => (s ?? '').trim().split(/\s+/).filter(Boolean).length;
 
 function download(href: string, filename: string) {
   const a = document.createElement('a');
@@ -114,9 +112,11 @@ function Editor() {
   useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); }, [display]);
   const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
   const peekTimer = useRef<number | undefined>(undefined);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; map?: boolean }>({ text: '' });
   const [busy, setBusy] = useState<Busy>(null);
   const [ask, setAsk] = useState('');
+  // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
+  const [focusReq, setFocusReq] = useState<{ id: string; at: number } | null>(null);
   // Claude runs through Claude Code on this computer, on the person's own subscription.
   const [claudeOn, setClaudeOn] = useState(() => localStorage.getItem('sitemap-studio:claude') !== 'off');
   const [claude, setClaude] = useState<{ connected: boolean; version?: string; local: boolean } | null>(null);
@@ -125,7 +125,6 @@ function Editor() {
   useEffect(() => { claudeStatus().then(setClaude); }, []);
   const [moreOpen, setMoreOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const askInput = useRef<HTMLInputElement>(null);
   const [simPeople, setSimPeople] = useState(10000);
   const [simDays, setSimDays] = useState(30);
@@ -136,9 +135,10 @@ function Editor() {
   const rf = useReactFlow<AppNode, AppEdge>();
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  const flash = useCallback((msg: string, ms = 3200) => {
-    setToast(msg);
-    setTimeout(() => setToast((t) => (t === msg ? '' : t)), ms);
+  /** mapOnly: about what the canvas shows, so never shown over the Feed. */
+  const flash = useCallback((msg: string, ms = 3200, mapOnly = false) => {
+    setToast({ text: msg, map: mapOnly });
+    setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
   const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, nodes, edges }), [name, description, goal, topic, nodes, edges]);
@@ -164,10 +164,12 @@ function Editor() {
       .finally(() => history.replaceState(null, '', location.pathname));
   }, [flash, loadDoc]);
 
-  // Autosave in this browser.
+  // Autosave in this browser. `saved` drives the "Saved / Saving…" under each piece's content.
+  const [saved, setSaved] = useState(true);
   useEffect(() => {
+    setSaved(false);
     const t = setTimeout(() => {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitize(doc()))); } catch { /* storage full or blocked */ }
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitize(doc()))); setSaved(true); } catch { /* storage full or blocked */ }
     }, 400);
     return () => clearTimeout(t);
   }, [doc]);
@@ -175,20 +177,25 @@ function Editor() {
   // Undo history: a snapshot each time the map settles (selection and hover are not changes).
   const hist = useRef({ past: [] as string[], future: [] as string[], last: '', skip: false });
   const [, setHistoryTick] = useState(0);
+  const live = useRef({ nodes, edges });
+  live.current = { nodes, edges };
+  /** Take the snapshot now: before Keep (so typing and Claude's text are two undo steps) and before undo or redo. */
+  const record = useCallback(() => {
+    const h = hist.current;
+    const snap = JSON.stringify(sanitize(live.current));
+    if (h.skip) { h.skip = false; h.last = snap; return; }
+    if (snap === h.last) return;
+    if (h.last) h.past = [...h.past.slice(-99), h.last];
+    h.future = [];
+    h.last = snap;
+    setHistoryTick((n) => n + 1);
+  }, []);
   useEffect(() => {
-    const t = setTimeout(() => {
-      const h = hist.current;
-      const snap = JSON.stringify(sanitize({ nodes, edges }));
-      if (h.skip) { h.skip = false; h.last = snap; return; }
-      if (snap === h.last) return;
-      if (h.last) h.past = [...h.past.slice(-99), h.last];
-      h.future = [];
-      h.last = snap;
-      setHistoryTick((n) => n + 1);
-    }, 300);
+    const t = setTimeout(record, 300);
     return () => clearTimeout(t);
-  }, [nodes, edges]);
+  }, [nodes, edges, record]);
   const travel = useCallback((dir: 'undo' | 'redo') => {
+    if (!hist.current.skip) record();
     const h = hist.current;
     const from = dir === 'undo' ? h.past : h.future;
     if (!from.length) return;
@@ -201,7 +208,7 @@ function Editor() {
     setNodes(d.nodes);
     setEdges(d.edges);
     setHistoryTick((n) => n + 1);
-  }, [setEdges, setNodes]);
+  }, [record, setEdges, setNodes]);
 
   const duplicate = useCallback(() => {
     const picked = nodes.filter((n) => n.selected);
@@ -248,7 +255,9 @@ function Editor() {
       }).catch(() => {});
     }, 1500);
     return () => { alive = false; clearInterval(t); };
-  }, [applyShared, rf]);
+    // Once per page load: `rf` changes each time the canvas mounts (Feed -> Map), and re-reading the file then
+    // replaced what was typed in the last half second (not yet saved there) with the file's older copy.
+  }, [applyShared]);
   useEffect(() => {
     if (shared.current.rev < 0) return;
     const t = setTimeout(() => {
@@ -311,7 +320,7 @@ function Editor() {
     let k = Math.min(3, ordered.length);
     while (k < ordered.length && zoomFor(ordered.slice(0, k + 1)) >= READABLE) k++;
     rf.fitView({ ...FIT, duration, nodes: ordered.slice(0, k).map((n) => ({ id: n.id })) });
-    if (!hinted.current) { hinted.current = true; flash(`Showing the first ${k} of ${ordered.length} pieces, readable. Press . to see the whole map.`); }
+    if (!hinted.current) { hinted.current = true; flash(`Showing the first ${k} of ${ordered.length} pieces, readable. Press . to see the whole map.`, 3200, true); }
   }, [rf, flash]);
   const hinted = useRef(false);
   const fitSoon = useRef(true); // fit as soon as the cards on screen are measured
@@ -354,8 +363,16 @@ function Editor() {
   const siteStep = site ? nodes.find((n): n is StepNode => n.id === site.step && n.type === 'step' && hasSections(n.data.kind)) : undefined;
   useEffect(() => { if (site && !siteStep) setSite(null); }, [site, siteStep]);
   useEffect(() => { if (view !== 'map') setSite(null); }, [view]);
-  const openSite = (id: string) => { onPeekLeave(); setView('map'); setSite({ step: id, page: null, picker: false }); };
-  const closeSite = () => { const id = site?.step; setSite(null); if (id) setTimeout(() => focus(id), 60); };
+  // "Back to the journey" returns to the view the site was opened from: the Feed stays the Feed.
+  const siteFrom = useRef<View>('map');
+  const openSite = (id: string) => { onPeekLeave(); siteFrom.current = view; setView('map'); setSite({ step: id, page: null, picker: false }); };
+  const closeSite = () => {
+    const id = site?.step;
+    setSite(null);
+    if (!id) return;
+    if (siteFrom.current === 'feed') { setView('feed'); setActive(id); setFocusReq({ id, at: Date.now() }); }
+    else setTimeout(() => focus(id), 60);
+  };
 
   const addNode = (node: Omit<AppNode, 'id' | 'position'>) => {
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
@@ -368,22 +385,14 @@ function Editor() {
 
   // The "+" on an email card: the next email of the sequence, right after it in the flow.
   const addNextEmail = useCallback((id: string) => {
-    const src = rf.getNode(id);
+    const src = rf.getNode(id) ?? nodes.find((n) => n.id === id); // the Feed has no canvas: fall back to the state
     if (!src || src.type !== 'step') return;
     const nid = crypto.randomUUID().slice(0, 8);
-    const m = /(\d+)\s*$/.exec(src.data.label);
-    const label = m ? src.data.label.replace(/(\d+)\s*$/, String(Number(m[1]) + 1)) : `${src.data.label} 2`;
-    const next: AppNode = {
-      id: nid, type: 'step', selected: true,
-      position: { x: src.position.x + (src.measured?.width ?? 264) + 60, y: src.position.y },
-      data: { label, kind: 'email', color: src.data.color, note: src.data.note },
-    };
-    setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next]));
-    setEdges((es) => [
-      ...es.map((e) => (e.source === id && !e.data?.dashed ? makeEdge({ id: e.id, source: nid, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, label: typeof e.label === 'string' ? e.label : '', dashed: false }) : e)),
-      makeEdge({ source: id, target: nid, sourceHandle: 'r', targetHandle: 'l' }),
-    ]);
-  }, [rf, setEdges, setNodes]);
+    const next = nextEmail(src, edges, nid);
+    setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next.node]));
+    setEdges(next.edges);
+    setFocusReq({ id: nid, at: Date.now() });
+  }, [rf, nodes, edges, setEdges, setNodes]);
   const cardActions = useMemo(() => ({ addNextEmail }), [addNextEmail]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
@@ -469,6 +478,14 @@ function Editor() {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && k === 's') { e.preventDefault(); saveFile(); return; }
+    if (e.altKey && !mod && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !site) { e.preventDefault(); jumpStep(e.key === 'ArrowDown' ? 1 : -1); return; }
+    // Right after Keep, Ctrl+Z in that step's fields takes Claude's text back (the browser's own undo cannot: React set the value).
+    if (typing && mod && k === 'z' && !e.shiftKey && kept.current && el.closest('[data-step]')?.getAttribute('data-step') === kept.current) {
+      e.preventDefault();
+      kept.current = null;
+      travel('undo');
+      return;
+    }
     if (typing) { if (e.key === 'Escape') (el as HTMLElement).blur(); return; }
     if (mod && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 'redo' : 'undo'); return; }
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
@@ -531,29 +548,57 @@ function Editor() {
     }
   };
 
-  const runWrite = async (id: string, instruction = '') => {
-    if (needKey() || busy) return;
+  /*
+   * Claude writes into a preview under the field (the draft); the person's text changes only on Keep, as one undo step.
+   * direct: "Write all" fills empty pieces straight away (nothing of the person's is there to replace; undo covers it).
+   */
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const kept = useRef<string | null>(null); // the step Claude's text was just kept on: Ctrl+Z in its fields undoes the Keep
+  const runWrite = async (id: string, instruction = '', opts: WriteOpts & { direct?: boolean } = {}) => {
+    if (needKey() || busy) return false;
+    const variants = opts.variants ?? /\b3 variants\b/i.test(instruction);
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'write', id });
+    if (!opts.direct) setDraft({ id, section: opts.section, instruction, variants, texts: [''], done: false });
     try {
-      await writeStep(doc(), id, instruction, ctrl.signal, (full) => patchData(id, { body: full }));
+      const full = await writeStep(doc(), id, instruction, ctrl.signal, (t) => { if (!opts.direct) setDraft((dr) => dr && { ...dr, texts: [t] }); }, { section: opts.section, variants });
+      if (opts.direct) {
+        const n = live.current.nodes.find((x) => x.id === id);
+        if (n?.type === 'step') patchData(id, parseDraft(n.data, full, opts.section));
+      } else setDraft((dr) => dr && { ...dr, texts: variants && splitVariants(full).length > 1 ? splitVariants(full) : [full.trim()], done: true });
       return true;
     } catch (err) {
-      flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      // Stopped half way: what came so far stays in the preview, to keep or discard.
+      setDraft((dr) => (dr && dr.texts[0].trim() ? { ...dr, done: true } : null));
       return false;
     } finally {
       setBusy(null);
     }
   };
+  const keepDraft = (i: number) => {
+    const n = draft && live.current.nodes.find((x) => x.id === draft.id);
+    if (!draft || n?.type !== 'step') return setDraft(null);
+    record(); // what was typed before is its own undo step
+    patchData(draft.id, parseDraft(n.data, draft.texts[i], draft.section));
+    kept.current = draft.id;
+    setDraft(null);
+  };
+  const retryDraft = () => { if (draft) runWrite(draft.id, draft.instruction, { section: draft.section, variants: draft.variants }); };
+  /** Edits made by the person: after one, Ctrl+Z in a field is the field's own undo again. */
+  const editData = useCallback((id: string, patch: Partial<StepData> & { label?: string }) => {
+    if (kept.current === id) kept.current = null;
+    patchData(id, patch);
+  }, [patchData]);
 
   const writeAll = async () => {
-    const todo = order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && takesContent(n.data.kind) && !n.data.body; });
+    const todo = order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && takesContent(n.data.kind) && !isWritten(n.data); });
     if (!todo.length) return flash(order.length ? 'Every step already has content.' : 'No steps yet: add some first.');
     if (needKey() || !confirm(`Let Claude write ${todo.length} pieces, one after another? It uses your Claude subscription.`)) return;
     for (const id of todo) {
       document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (!(await runWrite(id))) break;
+      if (!(await runWrite(id, '', { direct: true }))) break;
     }
   };
 
@@ -599,11 +644,14 @@ function Editor() {
   const selectedEdges = edges.filter((e) => e.selected);
   const node = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : null;
   const edge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : null;
-  const writeTarget = view !== 'feed' && node?.type === 'step' && takesContent(node.data.kind) ? node : null;
+  // The bar writes the step being worked on: the selected card on the map, the focused card in the Feed.
+  const [active, setActive] = useState<string | null>(null);
+  const activeNode = view === 'feed' ? nodes.find((n) => n.id === active) : node;
+  const writeTarget = activeNode?.type === 'step' && takesContent(activeNode.data.kind) ? activeNode : null;
 
   const submitAsk = async () => {
     const text = ask.trim();
-    if (writeTarget) { if (text && await runWrite(writeTarget.id, text)) setAsk(''); return; }
+    if (writeTarget) { if (text) { setAsk(''); await runWrite(writeTarget.id, text); } return; }
     if (text) runMap(text, order.length === 0);
   };
 
@@ -725,15 +773,34 @@ function Editor() {
   };
   const onPeekLeave = () => { window.clearTimeout(peekTimer.current); setPeek(null); };
 
-  // Previous / next piece in reading order, for the panel arrows.
+  // Previous / next piece in reading order, for the panel arrows: it opens at the top, the cursor in its content.
   const step = (dir: 1 | -1) => {
     if (!node) return;
     const i = order.indexOf(node.id);
     const next = order[i + dir];
-    if (next) focus(next);
+    if (next) { focus(next); setFocusReq({ id: next, at: Date.now() }); }
   };
-  const copyBody = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { flash('Could not copy'); }
+  /** Alt+Down / Alt+Up: the next or previous step's content, in the Feed or in the panel. */
+  const jumpStep = (dir: 1 | -1) => {
+    const steps = order.filter((id) => nodes.find((n) => n.id === id)?.type === 'step');
+    const cur = view === 'feed' ? active : node?.id;
+    const i = cur ? steps.indexOf(cur) : -1;
+    const next = steps[i < 0 ? 0 : i + dir];
+    if (!next) return;
+    if (view === 'feed') setActive(next); else focus(next);
+    setFocusReq({ id: next, at: Date.now() });
+  };
+  /** In the Feed, a step opens where it sits; on the map, it is selected and its panel opens. */
+  const goToStep = (id: string) => {
+    if (view === 'feed') setActive(id); else focus(id);
+    setFocusReq({ id, at: Date.now() });
+  };
+  const editor: EditorApi = {
+    nodes, edges, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
+    draft, focusReq, focused: () => setFocusReq(null), onData: editData,
+    write: (id, instruction, opts) => { runWrite(id, instruction, opts); },
+    keep: keepDraft, discard: () => setDraft(null), retry: retryDraft, stop,
+    todo: runTodo, nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
   };
 
   const templateInfo = useMemo(() => TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.build().description ?? '' })), []);
@@ -747,6 +814,7 @@ function Editor() {
   return (
     <OrderContext.Provider value={orderMap}>
     <CardActions.Provider value={cardActions}>
+    <EditorContext.Provider value={editor}>
       <div className="app">
         <header className="bar">
           <div className="bar-left">
@@ -905,7 +973,14 @@ function Editor() {
               </ReactFlow>
             </div>
           ) : (
-            <Feed nodes={nodes} edges={edges} order={order} writing={busy?.kind === 'write' ? busy.id : null}
+            <Feed nodes={nodes} edges={edges} order={order}
+              mini={<>
+                <b className="feed-mini-name">{name || 'Untitled map'}</b>
+                {goal && <span className="feed-mini-goal">{goal}</span>}
+                <span className="spacer" />
+                <span className="num">{health.content.written}/{health.content.total} written</span>
+                <button className="ghost small" disabled={!!busy} onClick={writeAll}><Sparkles size={13} /> Write all</button>
+              </>}
               header={
                 <div className="feed-head">
                   <div className="overview">
@@ -920,8 +995,7 @@ function Editor() {
                   <button className="primary" disabled={!!busy} onClick={writeAll}><Sparkles size={15} /> Write all with Claude</button>
                 </div>
               }
-              onData={patchData} onWrite={(id) => runWrite(id)} onStop={stop}
-              onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} onOpenSite={openSite} />
+              onData={editData} onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} />
           )}
 
           {site && siteStep && (
@@ -955,44 +1029,8 @@ function Editor() {
               <div className="d-body-scroll">
                 {node?.type === 'step' && (
                   <>
-                    <textarea className="d-title" rows={1} value={node.data.label} onChange={(e) => patchData(node.id, { label: e.target.value })} aria-label="Title" />
-                    {node.data.kind !== 'start' && (
-                      <textarea className="d-desc" rows={2} value={node.data.note ?? ''} placeholder="One line: what happens here"
-                        onChange={(e) => patchData(node.id, { note: e.target.value || undefined })} aria-label="Description" />
-                    )}
-                    {hasSections(node.data.kind) && (
-                      <section className="d-sections">
-                        <h3>Sections <span className="muted">{rootSections(node.data).length || ''}</span></h3>
-                        {rootSections(node.data).length ? (
-                          <ol className="d-sec-list">{rootSections(node.data).map((s) => (
-                            <li key={s.id}><SectionMock type={s.type} /><span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{s.title || SECTION_NAMES[s.type]}</b></span></li>
-                          ))}</ol>
-                        ) : <p className="d-empty">No sections yet. Open the site to lay the page out block by block, add more pages, or let Claude plan it.</p>}
-                        <button className="claude-btn" onClick={() => openSite(node.id)}>
-                          <PanelsTopLeft size={15} /> Open the site{(node.data.site?.pages.length ?? 0) > 1 && <span className="num">{node.data.site!.pages.length} pages</span>}
-                        </button>
-                      </section>
-                    )}
-                    {hasSections(node.data.kind) && (
-                      <section className="d-live">
-                        <h3>Live page {node.data.url && <a className="ghost small" href={node.data.url} target="_blank" rel="noreferrer">Open</a>}</h3>
-                        <input type="url" value={node.data.url ?? ''} placeholder="https://… the page, once it is online"
-                          onChange={(e) => patchData(node.id, { url: e.target.value.trim() || undefined })} aria-label="Page address" />
-                        {node.data.url && /^https?:\/\//.test(node.data.url) && <PagePreview url={node.data.url} />}
-                      </section>
-                    )}
-                    {node.data.kind !== 'start' && (
-                      <section className="d-todo">
-                        <h3>How to do it</h3>
-                        <textarea rows={Math.max(3, (node.data.todo?.length ?? 0) + 1)} value={(node.data.todo ?? []).join('\n')}
-                          placeholder={'Three steps to carry it out, one per line'} aria-label="How to do it, one step per line"
-                          onChange={(e) => patchData(node.id, { todo: e.target.value.split('\n').some((l) => l.trim()) ? e.target.value.split('\n') : undefined })}
-                          onBlur={(e) => { const list = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean); patchData(node.id, { todo: list.length ? list : undefined }); }} />
-                        <button className="ghost small" disabled={!!busy} onClick={() => runTodo(node.id)}>
-                          <Sparkles size={13} /> {busy?.kind === 'todo' && busy.id === node.id ? 'Claude is writing…' : node.data.todo?.length ? 'Rewrite them with Claude' : 'Write them with Claude'}
-                        </button>
-                      </section>
-                    )}
+                    <StepEditor key={node.id} node={node} mode="panel" />
+                    <hr className="se-divider" />
                     <Tabs value={tab} onChange={setTab}
                       items={node.data.kind === 'start' ? PANEL_TABS.filter(([v]) => v !== 'sim') : PANEL_TABS} />
                     {tab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
@@ -1033,34 +1071,6 @@ function Editor() {
                         </label>
                         <label>Color</label>
                         <Swatches value={node.data.color} onChange={(color) => patchData(node.id, { color })} />
-                      </section>
-                    )}
-                    {takesContent(node.data.kind) && (
-                      <section className="d-content">
-                        <h3>Content</h3>
-                        <div className="d-sub">
-                          <span>{words(node.data.body)} words</span>
-                          {node.data.body && <button className="ghost icon small" aria-label="Copy content" onClick={() => copyBody(node.data.body!)}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>}
-                        </div>
-                        <textarea className={`d-body${busy?.kind === 'write' && busy.id === node.id ? ' streaming' : ''}`} rows={10} value={node.data.body ?? ''}
-                          placeholder={`The ${KINDS[node.data.kind].name.toLowerCase()} itself: write it here, or let Claude draft it.`}
-                          onChange={(e) => patchData(node.id, { body: e.target.value || undefined })} />
-                        <div className="d-claude">
-                          {busy?.kind === 'write' && busy.id === node.id
-                            ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop writing</button>
-                            : <button className="claude-btn" disabled={!!busy} onClick={() => runWrite(node.id)}><Sparkles size={14} /> {node.data.body ? 'Improve with Claude' : 'Write with Claude'}</button>}
-                          {node.data.body && !busy && (
-                            <div className="quick">
-                              {QUICK_ASKS.map((q) => <button key={q} className="pill link" onClick={() => runWrite(node.id, q)}>{q}</button>)}
-                            </div>
-                          )}
-                        </div>
-                      </section>
-                    )}
-                    {node.data.kind !== 'start' && (
-                      <section className="d-comments">
-                        <h3>Comments {node.data.comments?.length ? <span className="muted">{node.data.comments.length}</span> : null}</h3>
-                        <Comments list={node.data.comments ?? []} onChange={(list) => patchData(node.id, { comments: list.length ? list : undefined })} />
                       </section>
                     )}
                   </>
@@ -1134,7 +1144,7 @@ function Editor() {
             <form className={`studio${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); submitAsk(); }}>
               <Sparkles size={17} className="studio-icon" />
               {writeTarget && (
-                <span className="studio-tag">Writing <b>{writeTarget.data.label}</b><button type="button" aria-label="Stop writing for this step" onClick={() => select(null)}><X size={12} /></button></span>
+                <span className="studio-tag">Writing <b>{writeTarget.data.label}</b><button type="button" aria-label="Stop writing for this step" onClick={() => (view === 'feed' ? setActive(null) : select(null))}><X size={12} /></button></span>
               )}
               <input ref={askInput} value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!busy || !claudeOn}
                 placeholder={busy?.kind === 'map' ? `Claude is drawing your map… ${busy.chars ? `${Math.round(busy.chars / 4)} tokens` : ''}`
@@ -1198,8 +1208,9 @@ function Editor() {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
         })()}
-        {toast && <div className="toast" role="status">{toast}</div>}
+        {toast.text && !(toast.map && (view === 'feed' || !!site)) && <div className="toast" role="status">{toast.text}</div>}
       </div>
+    </EditorContext.Provider>
     </CardActions.Provider>
     </OrderContext.Provider>
   );
@@ -1325,43 +1336,6 @@ function Swatches({ value, onChange }: { value: Color; onChange: (c: Color) => v
   );
 }
 
-
-const ago = (at: number) => {
-  const s = Math.max(0, (Date.now() - at) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-};
-
-/** Comments on a piece: notes for yourself or your team, kept with the map. */
-function Comments({ list, onChange }: { list: Comment[]; onChange: (list: Comment[]) => void }) {
-  const [text, setText] = useState('');
-  const add = () => {
-    const t = text.trim();
-    if (!t) return;
-    onChange([...list, { id: crypto.randomUUID().slice(0, 8), text: t, at: Date.now() }]);
-    setText('');
-  };
-  return (
-    <section className="comments">
-      {!list.length && <p className="d-empty">No comments yet. Leave a note on this step: a question, a decision, something to check.</p>}
-      {list.map((c) => (
-        <div key={c.id} className="comment">
-          <div className="comment-head"><span className="avatar">{c.by === 'claude' ? 'C' : 'Y'}</span><b>{c.by === 'claude' ? 'Claude' : 'You'}</b><span className="muted">{ago(c.at)}</span>
-            <button className="ghost icon small" aria-label="Delete comment" onClick={() => onChange(list.filter((x) => x.id !== c.id))}><X size={12} /></button>
-          </div>
-          <p>{c.text}</p>
-        </div>
-      ))}
-      <div className="comment-new">
-        <textarea rows={2} value={text} placeholder="Write a comment…" onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add(); } }} aria-label="New comment" />
-        <button className="primary small" disabled={!text.trim()} onClick={add}>Comment</button>
-      </div>
-    </section>
-  );
-}
 
 /** A button in the left rail: icon, name and key shown on hover. */
 function Tool({ icon: Icon, name, label, hint, color, active, disabled, onClick }: {
