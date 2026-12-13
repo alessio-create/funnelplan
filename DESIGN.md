@@ -167,6 +167,7 @@ The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfac
 - Mono type for numbers, counts and labels; Inter for everything people read and write.
 - Depth by shade, not shadow; shadows only on things that float above the canvas.
 - Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
+- Every number says where it comes from: yours, a published source (a small tag that opens the figure) or an example in amber.
 - A steady camera: opening or closing the side panel keeps your zoom and slides the view by half the panel; only a map shown whole is fitted again.
 
 ## Colors
@@ -181,7 +182,7 @@ A grey-scale studio lit by small, purposeful accents: seven card hues, one green
 - **Written Green** (#4ade80): status only. A card's "N words" chip, the connected-to-Claude dot.
 - **Run Green** (#3fbf7f): the simulation. Switches when on, the goal badge, the conversion number, the progress line.
 - **Leak Red** (#ef6461): people dropping out in the simulation, high-severity health issues, disconnected Claude.
-- **Decision Amber** (#e9b949): decisions (Yes/No diamonds) and medium-severity issues.
+- **Decision Amber** (#e9b949): decisions (Yes/No diamonds), medium-severity issues, a number that is an example or carries a caution, and a forecast short of its target.
 - **Danger Rose** (#f28b8b): destructive ghost buttons (delete).
 
 ### Tertiary
@@ -210,7 +211,7 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 
 **The White Is Selection Rule.** A selected card, decision, edge or streaming field turns white-bordered, never accent-colored. Accent color never signals state.
 
-**The Color Is Information Rule.** Green means written, running or connected; red means lost or broken; amber means a choice. If a color does not carry one of those meanings or a card's kind, it is grey.
+**The Color Is Information Rule.** Green means written, running or connected; red means lost or broken; amber means a choice or an assumption to check. If a color does not carry one of those meanings or a card's kind, it is grey.
 
 ## Typography
 
@@ -229,9 +230,9 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 
 ## Layout
 
-A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right), the canvas filling the rest, a 380px detail panel docked right when a piece is selected. The left tool rail floats over the canvas (36px buttons, 2px gaps) and folds to two columns below 820px window height; the minimap hides below 720px. The Claude bar floats 20px above the bottom, centered on the visible canvas (max 760px wide).
+A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right; the right side keeps the width it needs and the views give way to it), the canvas filling the rest, a 380px detail panel docked right when a piece is selected. The left tool rail floats over the canvas (36px buttons, 2px gaps) and folds to two columns below 820px window height; the minimap hides below 720px. The Claude bar floats 20px above the bottom, centered on the visible canvas (max 760px wide).
 
-Spacing runs on small steps: 2px between rail tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left.
+Spacing runs on small steps: 2px between rail tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left. The Plan is a centered column too (max 840px), laid over the canvas so the map keeps its zoom behind it.
 
 Cards are a fixed 264px wide (decisions 132px square); the layout engine lays them out left-to-right or top-to-bottom and pushes overlaps apart, so every card stays fully visible.
 
@@ -242,7 +243,7 @@ Flat and tonal. Surfaces step up by shade (Canvas Black, Panel Black, Card Charc
 Shadows exist only for things that float over the canvas:
 
 **Shadow Vocabulary**
-- **Menu** (`0 24px 60px rgba(0,0,0,0.55)`): popovers (map menu, Display, Export).
+- **Menu** (`0 24px 60px rgba(0,0,0,0.55)`): popovers (map menu, Display, Export, the source of a number).
 - **Peek** (`0 18px 44px rgba(0,0,0,0.55)`): the hover description and the touchpoints flyout.
 - **Rail** (`0 12px 32px rgba(0,0,0,0.4)`): the left tool rail.
 - **Bar** (`0 12px 40px rgba(0,0,0,0.35)`): the Claude bar and simulation bar.
@@ -266,7 +267,7 @@ Quiet by default, one loud action at most.
 - Disabled: 45% opacity. Focus: 2px #e6e6e6 outline, 2px offset.
 
 ### Segmented controls (views, tabs)
-A Raised Graphite track with a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Map / Feed / Simulate in the top bar; Flow / Simulation / Style tabs in the detail panel.
+A Raised Graphite track with a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Plan / Map / Feed / Simulate in the top bar; Flow / Simulation / Style tabs in the detail panel.
 
 ### Cards (signature component)
 The step card is the product. 264px wide, Card Charcoal, 1px Hairline, 12px radius, padding 14px 15px 12px. Anatomy, top to bottom:
@@ -279,6 +280,12 @@ States: hover brightens the border to #3a3a3a; selected is a Selection White bor
 
 ### Feed fork
 Where a piece's arrows answer Yes and No (a decision, or any step), the Feed splits into two ways side by side: "If yes" in Written Green, "If no" in Leak Red, each a 10px-radius box with a 6% tint and its destinations as numbered buttons that jump to them. A missing way says so ("No arrow yet"). Steps reached by an answer carry a small tag, "If no · "Qualified?"", that jumps back. The Feed reads the Yes way first.
+
+### Plan
+One column, four parts under mono caps headings, no boxes around the parts: the project as labelled fields on a 12-column grid (the name large and borderless above them); the channels as Card Charcoal cards with a hairline and a 14px radius, one per step that brings people in, the title opening that step on the Map; the rest of the journey as a hairline-ruled list, the name left and its two numbers right; the strategy as a writing field with Claude's draft in the same preview a step uses. Under the channels sit the totals, then one line for the target ("Target N · forecast N · short by N", the shortfall in Decision Amber, "on track" in Run Green), then the sentence that says it is a forecast and not a promise. The bar that asks Claude to draw the map is not shown here: the Plan has its own Claude button, and nothing floats over a number.
+
+### Reach fields and the source of a number
+The numbers a person types sit in a grid of labelled 34px inputs (columns of 124px at least). An empty input shows the number in use as its placeholder, and an 11px mono line under it says where that number comes from: "yours" in Ink Muted, "example" in Decision Amber, or a source tag, a 20px Raised Graphite chip with the source and its year (an amber "!" when the figure carries a caution, "all industries" beside it when the source has nothing for the niche). Where nothing is published the line says so and the field stays empty. The tag opens a popover (Card Charcoal, Hairline Strong, 14px radius, the Menu shadow, 360px wide): the figure at Headline size, what it measures, then niche, region, period and date as a mono-labelled list, any caution in amber, the researcher's note in Ink Muted, the link to the source page, and the other published figures, each with "Use this". The numbers the app works out sit under a hairline as a strip of label and mono value pairs (Views, Clicks, Reach the goal, Cost per result). The same fields are the Simulation tab of the detail panel. In Simulate, when the plan has a budget or posts, the People field becomes a read-only Raised Graphite button, "From the plan: N views, N clicks", that opens the Plan.
 
 ### Chips and status
 Icon chips are accent-tinted squares (22 to 32px). Status chips are mono 11px in Raised Graphite with a hairline; semantic variants recolor text and border only.
@@ -293,7 +300,7 @@ The top bar groups by what things are: the map (name, menu, open, save) left, th
 A floating column of 36x32 icon buttons in a 14px-radius panel. Hover or active tints the button with its kind's accent at 12%; a tooltip slides in from the right with the name and its keyboard key.
 
 ### Detail panel
-380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+380px, docked right. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. Simulation holds the reach fields of a step that can bring people in, then the share that moves on and the days spent there, each with its source line. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
 
 ### Claude switch
 A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.
@@ -308,6 +315,7 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 - **Do** keep readable text and placeholders at Ink Muted (#8a8a8a) or brighter; Ink Faint (#5a5a5a) is decoration only.
 - **Do** use the thin dark scrollbar (8px, #2e2e2e thumb, no arrows) everywhere.
 - **Do** honor reduced motion: every animation and transition switches off.
+- **Do** say where a default number comes from, next to the number: yours, a source tag, or "example".
 
 ### Don't:
 - **Don't** use purple anywhere, including card accents.
@@ -317,3 +325,4 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 - **Don't** color a selected state with the card's accent.
 - **Don't** put brand logos on cards; the platform is named in words in the kind line ("Ad · Google Ads").
 - **Don't** add text fields to the Start card.
+- **Don't** present an example as a benchmark, or a forecast as a promise.

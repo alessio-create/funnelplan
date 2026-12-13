@@ -1,17 +1,19 @@
 # Sitemap Studio
 
-Map a customer journey or a funnel, plan the pages it needs, write every step, check it and see how it converts. Then hand the pages to your vibe-coding tool. With Claude in the map.
+Map a customer journey or a funnel, plan its budget, its content and the pages it needs, write every step, check it and see how it converts. Then hand the pages to your vibe-coding tool. With Claude in the map.
 
 ![A customer journey in Sitemap Studio](docs/map.png)
 
 Sitemap Studio is a free, open-source journey builder for the maps marketers and builders usually draw by hand in a whiteboard tool: acquisition systems, launch flows with yes/no branches, ad-to-call journeys, delivery checklists. Unlike a whiteboard, the map has an order, every step holds its real content, and the app tells you where the journey breaks.
 
-**Try it:** [sitemapstudio.xyz](https://sitemapstudio.xyz) (map, Feed, Simulate, share, export) · **Run it on your computer** for Claude.
+**Try it:** [sitemapstudio.xyz](https://sitemapstudio.xyz) (Plan, Map, Feed, Simulate, share, export) · **Run it on your computer** for Claude.
 
 ## What it does
 
+- **Plan.** One page for what the project is and what it must reach: the goal and how many people should get there in how many days, the topic, the audience, the niche. Under it, every channel that brings people in: give an ad its budget, posts their number and your followers, a list the people it reaches, and the row shows its views, its clicks, how many of them reach the goal and what each one costs, with the totals against your target. Write the strategy there, or let Claude draft it from the plan's own numbers.
+- **Numbers with their source.** Where you have no number of your own, the app starts from a published figure and names it: the cost of 1,000 views on Meta, LinkedIn and TikTok, the cost of a search click, the click rate of an ad, the views of a post by follower bracket, the conversion of a landing page, the click rate of an email, by industry where the source has one. A tag under each number opens the figure with its period, its region and its source page. Every other default is an example and says so in amber. Where nothing is published the field stays empty.
 - **Map.** A dark canvas with 16 touchpoint types (ad, page, email, call, payment…), yes/no decisions, lanes, sticky notes and dashed loops back. Select a piece and its path lights up. Cards keep their size at every zoom; text never spills out of them.
-- **A brief for every map.** Set its goal (the outcome) and topic (what it is about, for whom) in the Map menu. Claude writes every step and every instruction from them.
+- **A brief for every map.** Set its goal (the outcome) and topic (what it is about) in Plan, with the audience next to them. Claude writes every step and every instruction from them.
 - **How to do it.** Each step holds three short instructions for whoever carries it out, written by you or by Claude from the brief. They also travel in Copy as prompt.
 - **The live page, inside the map.** Give a page or form its address and see the real page in the side panel, or inline as you scroll the Feed.
 - **Pages, sections and the site behind them.** A page or a form card lists its sections top to bottom (Hero, Benefits, FAQ…). Open the site (double-click the card) to plan the website behind it: its pages as a tree, each section drawn as a small mockup with its copy, visual notes and button, and the standard pages (404, privacy, cookies, terms) in a tray. Claude plans the pages and sections from a sentence.
@@ -19,10 +21,10 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **Copy as prompt.** Export the pages, in the order visitors reach them, with their sections and copy, as a prompt to paste into Lovable, v0, Bolt or Cursor. Plan first, build once.
 - **Feed.** The same map as a numbered list in the order a person meets each piece. A decision splits into its two ways, "If yes" and "If no". Write the real content of every step there: the email, the ad, the page.
 - **Health.** A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No. Content is counted on its own line ("0/14 written").
-- **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. The rates are example assumptions, not benchmarks, and the app says so; set your own on each step.
+- **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. With a budget or posts in the plan the crowd is the people who clicked; with none, a number you choose. Every rate is yours, a published figure or an example, and says which.
 - **Claude, on your computer.** Describe a strategy and Claude draws the map. Ask for a change and it edits it. Select a step and Claude writes it, streamed in place.
 - **Claude Code builds maps too (MCP).** 17 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
-- **Keyboard first.** 1 to 0 add touchpoints, D / L / N add a decision, lane or note, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
+- **Keyboard first.** P, M, F and S switch between Plan, Map, Feed and Simulate, 1 to 0 add touchpoints, D / L / N add a decision, lane or note, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
 - **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
 
 ## Requirements
@@ -43,7 +45,7 @@ The first screen offers an example map, a map drawn by Claude from your descript
 
 | | Hosted (sitemapstudio.xyz) | On your computer (`npm run dev`) |
 |---|---|---|
-| Map, Feed, Simulate, Health | yes | yes |
+| Plan, Map, Feed, Simulate, Health | yes | yes |
 | Share links, Copy as prompt, PNG / SVG / JSON export | yes | yes |
 | Claude draws, edits and writes | no | yes |
 | Live sync with Claude Code (MCP) | no | yes |
@@ -75,7 +77,28 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. Keep the app open (`npm run dev`) to watch the map change.
+Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. `set_brief` also sets the plan (audience, niche, window in days, target, strategy), `update_step` a step's budget, posts or list size, and `get_map` returns the forecast with the origin of every number. Keep the app open (`npm run dev`) to watch the map change.
+
+## Where the numbers come from
+
+Every default number is copied from a published report, never estimated.
+
+| Number | Source |
+|---|---|
+| Cost per 1,000 views of Meta ads | [Superads Facebook Ads Insights](https://www.superads.ai/facebook-ads-costs/cpm-cost-per-mille) |
+| Click rate of Meta ads, by industry | [LocaliQ / WordStream Facebook Advertising Benchmarks 2026](https://localiq.com/blog/facebook-advertising-benchmarks/) |
+| Cost per 1,000 views and click rate of LinkedIn ads | [ZenABM LinkedIn Ads Benchmarks](https://zenabm.com/blog/linkedin-ads-benchmarks-2026) |
+| Cost per 1,000 views and click rate of TikTok ads | [Lebesgue TikTok Ads Benchmarks](https://lebesgue.io/questions/categories/tiktok-ads) (e-commerce data, no sample size stated) |
+| Cost per click and click rate of search ads, by industry | [LocaliQ / WordStream Search Advertising Benchmarks 2026](https://localiq.com/blog/search-advertising-benchmarks/) |
+| Views per post by followers: Instagram, TikTok, Facebook | [Socialinsider Social Media Video Statistics 2026](https://www.socialinsider.io/social-media-benchmarks/social-media-video-statistics) |
+| Views per post by followers: LinkedIn (text posts) | [Socialinsider LinkedIn Benchmarks 2026](https://www.socialinsider.io/social-media-benchmarks/linkedin) |
+| Conversion of a landing page, by industry | [Unbounce Conversion Benchmark Report 2024](https://unbounce.com/landing-pages/whats-a-good-conversion-rate/) |
+| Click rate and open rate of an email, by industry | [MailerLite Email Marketing Benchmarks 2025](https://www.mailerlite.com/blog/compare-your-email-performance-metrics-industry-benchmarks) |
+
+- The research behind them is `docs/benchmarks/research.json`: 359 entries, each with its page, its period, its region and whether it could be verified. Only verified entries are used.
+- `scripts/pick-benchmarks.mjs` picks the rows and writes the table in `src/benchmarks.ts`. `node scripts/pick-benchmarks.mjs --table` prints every number with its source, and `--check` fails if the table and the research disagree (the tests run it).
+- These are averages and medians of other people's campaigns, most of them in US dollars, some from sources that do not state their region. They are a place to start: type your own numbers as soon as you have them.
+- There is no default for YouTube or Google Display ads (the figures found are ranges with no stated method: too weak to start from), for accounts under 1,000 or over 1,000,000 followers, or for the share of viewers who click from an organic post. Those fields stay empty, or use an example and say so.
 
 ## Where your map lives
 
@@ -90,7 +113,8 @@ The local server only answers this computer, even when started with `--host`: re
 ## Limits, said plainly
 
 - One map at a time (plus the previous one).
-- Simulation rates are example assumptions until sourced benchmarks exist.
+- The forecast is an estimate from published averages and your own numbers, not a promise. A rate with no published figure is an example assumption and is marked as one.
+- Money is shown in the currency you pick; published figures are in US dollars and nothing is converted.
 - Very long maps make long share links; use a `.json` file for those.
 - English interface. Importing a live page from its URL is not built yet.
 
@@ -102,6 +126,7 @@ npm run check                        # tests
 npm run build                        # type check + static build in dist/
 npm run preview                      # serve the build, Claude included
 npm run try-map -- "your strategy"   # draw a map with Claude from the terminal
+node scripts/pick-benchmarks.mjs --table   # every default number with its source
 ```
 
 ## Make it yours
@@ -109,6 +134,7 @@ npm run try-map -- "your strategy"   # draw a map with Claude from the terminal
 - Touchpoint icons and names: `src/nodes.tsx` (`KINDS`). Any piece can also take an emoji as its icon.
 - Colors: `src/model.ts` (`COLORS`). Design rules: `DESIGN.md`.
 - Templates: `src/templates.ts`. A template is a function that returns nodes and edges.
+- Default numbers: add verified entries to `docs/benchmarks/research.json`, pick them in `scripts/pick-benchmarks.mjs` and run it to rewrite the table in `src/benchmarks.ts`.
 
 ## Contributing
 
