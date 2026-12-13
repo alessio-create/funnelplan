@@ -23,8 +23,8 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **Health.** A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No. Content is counted on its own line ("0/14 written").
 - **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. With a budget or posts in the plan the crowd is the people who clicked; with none, a number you choose. Every rate is yours, a published figure or an example, and says which.
 - **Claude, on your computer.** Describe a strategy and Claude draws the map. Ask for a change and it edits it. Select a step and Claude writes it, streamed in place.
-- **Claude Code builds maps too (MCP).** 17 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
-- **Keyboard first.** P, M, F and S switch between Plan, Map, Feed and Simulate, 1 to 0 add touchpoints, D / L / N add a decision, lane or note, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
+- **Claude Code builds maps too (MCP).** 18 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
+- **Keyboard first.** P, M, F and S switch between Plan, Map, Feed and Simulate, 1 to 0 add touchpoints, D / L / N add a decision, lane or note, V / H switch between select and hand, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
 - **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
 
 ## Requirements
@@ -59,6 +59,25 @@ Sitemap Studio starts the Claude Code that is already on your computer (`claude 
 - The switch in the Claude bar shows whether Claude Code was found. If it says "Not connected", install Claude Code and run `claude` once.
 - Windows: the app looks for `claude.exe` from the npm and native installers. Installed another way (pnpm, Volta, Scoop)? Set `CLAUDE_BIN` to the full path of `claude.exe`.
 
+## The Claude Code plugin
+
+Install Sitemap Studio as a plugin and Claude Code gets the map tools plus four skills that guide the work:
+
+```
+/plugin install sitemap-studio --marketplace alessio-create/sitemap-studio
+```
+
+(or, from a terminal: `claude plugin marketplace add alessio-create/sitemap-studio`, then `claude plugin install sitemap-studio@sitemap-studio`)
+
+| Skill | Ask for it like this |
+|---|---|
+| `journey-map` | "Map the funnel of my webinar in Sitemap Studio" |
+| `site-plan` | "Plan the pages of a law firm website for the landing page card" |
+| `email-sequence` | "How many emails after the sign-up? Write the first three" |
+| `map-review` | "Check my funnel: what is missing?" |
+
+The skills work on the map the app has open: keep Sitemap Studio running (`npm run dev`) to watch it change. Claude Code installs the plugin's npm packages itself; if that step fails on your machine, clone the repo and use the MCP setup below. In Claude Desktop chat the skills load but the local map tools do not: use Claude Code, or Cowork on the same computer.
+
 ## Claude Code and Claude Desktop (MCP)
 
 The repo ships a `.mcp.json`: open Claude Code in this folder, approve the `sitemap-studio` server once, and ask "draw the customer journey of my webinar funnel in Sitemap Studio". From anywhere else:
@@ -77,7 +96,7 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. `set_brief` also sets the plan (audience, niche, window in days, target, strategy), `update_step` a step's budget, posts or list size, and `get_map` returns the forecast with the origin of every number. Keep the app open (`npm run dev`) to watch the map change.
+Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `add_note`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. Keep the app open (`npm run dev`) to watch the map change.
 
 ## Where the numbers come from
 

@@ -5,8 +5,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import {
-  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections, wordsOf,
-  type AppNode, type Color, type Kind, type MapDoc, type Section, type SectionType, type StepData,
+  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections, wordsOf,
+  type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
 import { NICHES, compact, type Niche } from '../src/model.ts';
 import { planLines } from '../src/planText.ts';
@@ -184,6 +184,21 @@ server.registerTool('add_comment', {
   if (!n || n.type !== 'step') return `No card with id "${id}".`;
   n.data.comments = [...(n.data.comments ?? []), { id: newId(), text: body, at: Date.now(), by: 'claude' }];
   return { doc, note: `Comment added on "${n.data.label}".` };
+}));
+
+server.registerTool('add_note', {
+  description: 'Put a sticky note on the canvas, signed as Claude: a thought, a question or a reminder that is not a step of the journey. Optionally next to a piece.',
+  inputSchema: z.object({
+    text: z.string().min(1), near: z.string().optional().describe('Id of the piece it sits above'),
+    color: z.enum(Object.keys(NOTE_COLORS) as [NoteColor, ...NoteColor[]]).optional().describe('The note colour; amber when left out'),
+  }),
+}, async ({ text: body, near, color }) => edit((doc) => {
+  const a = near ? doc.nodes.find((n) => n.id === near) : undefined;
+  if (near && !a) return `No piece with id "${near}".`;
+  const id = newId();
+  const position = a ? { x: a.position.x, y: a.position.y - 220 } : place(doc);
+  doc.nodes.push({ id, type: 'note', position, width: 180, height: 180, data: { text: body, ...(color && { color }), by: 'claude' } });
+  return { doc, note: `Note added with id ${id}.` };
 }));
 
 server.registerTool('connect', {

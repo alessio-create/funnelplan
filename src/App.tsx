@@ -4,20 +4,21 @@ const SHARE_BASE = 'https://sitemapstudio.xyz/';
 export const REPO_URL = 'https://github.com/alessio-create/sitemap-studio';
 const PREVIOUS_KEY = 'sitemap-studio:previous';
 import {
-  Background, BackgroundVariant, ConnectionMode, ControlButton, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, addEdge,
+  Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,
   getNodesBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection,
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
 import {
-  Activity, ArrowDown, History, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, CopyPlus, Diamond, Ellipsis, FileImage,
-  FileJson, FilePlus2, FolderOpen, GitBranch, Keyboard, LayoutList, Link2, ListChecks, Map as MapIcon, Network,
-  PenTool, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, X, type LucideIcon,
+  Activity, ArrowDown, History, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, CopyPlus, Diamond, FileImage,
+  FileJson, FilePlus2, FolderOpen, GitBranch, Hand, Keyboard, LayoutList, Link2, ListChecks, Map as MapIcon, MousePointer2, Network,
+  PenTool, Pencil, Plus, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X, type LucideIcon,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, answerOf, hasSections, isWritten, makeEdge, sanitize, takesContent,
-  type AppEdge, type AppNode, type Color, type Kind, type MapDoc, type StepData, type StepNode,
+  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isWritten, makeEdge, noteLook, sanitize, takesContent,
+  type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
-import { CardActions, KINDS, KindChip, OrderContext, nodeTypes, pad } from './nodes.tsx';
+import { CardActions, InPlace, KINDS, KindChip, OrderContext, nodeTypes, pad } from './nodes.tsx';
+import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
@@ -28,7 +29,7 @@ import { StudioError, claudeStatus, drawMap, drawSite, parseDraft, splitVariants
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { biggestDrop, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
@@ -40,16 +41,22 @@ import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
 
 const STORAGE_KEY = 'sitemap-studio:map';
-// The touchpoints most maps need; the rest sit behind "More".
+// The touchpoints most maps need: each has a number key (the + Step grid shows them all).
 const PALETTE: Kind[] = ['start', 'ad', 'social', 'page', 'form', 'email', 'message', 'call', 'booking', 'goal'];
-// Number keys add the palette touchpoints in order: 1 = Start ... 0 = Goal.
+// Number keys add them in order: 1 = Start ... 0 = Goal.
 const KIND_HOTKEY = new Map(PALETTE.map((k, i) => [String((i + 1) % 10), k]));
 const hotkeyOf = (k: Kind) => [...KIND_HOTKEY].find(([, v]) => v === k)?.[0];
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+// The "+ Step" grid on the floating bar: every touchpoint, grouped by what it does.
+const STEP_GROUPS: [string, Kind[]][] = [
+  ['Start and end', ['start', 'goal']], ['Reach', ['ad', 'social', 'content', 'community']], ['Pages', ['page', 'form']],
+  ['Conversations', ['email', 'message', 'call']], ['Convert', ['booking', 'payment']], ['Behind the scenes', ['data', 'system', 'task']],
+];
 const SHORTCUTS: [string, string][] = [
   ['1 0', 'Add Start, Ad, Social, Page, Form, Email, Message, Call, Booking, Goal (1 to 0)'],
-  ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'],
-  ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'], ['Enter', 'Send to Claude; on a selected page, open its site'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
+  ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
+  ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'],
+  ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
 ];
@@ -59,10 +66,12 @@ type View = (typeof VIEWS)[number][0];
 const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
 const PANEL_TABS = [['flow', 'Flow'], ['sim', 'Simulation'], ['style', 'Style']] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
-// Leave room for the palette (left) and the Claude bar (bottom).
 const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
 const PANEL = 380; // the side panel width (.detail in styles.css)
-const FIT = { padding: { top: '40px', right: '40px', bottom: '100px', left: '130px' } } as const;
+/** Fits leave room for the floating bar at the bottom, measured, so it never covers a card. */
+const fitPad = () => ({ side: 40, bottom: bottomRoom(document.querySelector('.canvas')) });
+const px = (n: number) => `${n}px` as const;
+const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.side), right: px(p.side), bottom: px(p.bottom), left: px(p.side) } }; };
 // What can be hidden on the map (Display menu), kept per browser.
 const DISPLAY_KEY = 'sitemap-studio:display';
 const DISPLAY_ITEMS = [
@@ -129,9 +138,15 @@ function Editor() {
   const hosted = claude?.local === false;
   useEffect(() => { localStorage.setItem('sitemap-studio:claude', claudeOn ? 'on' : 'off'); }, [claudeOn]);
   useEffect(() => { claudeStatus().then(setClaude); }, []);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const askInput = useRef<HTMLInputElement>(null);
+  // Hand: a drag on the canvas moves the map (as before). Select: it draws a box around pieces.
+  const [tool, setTool] = useState<'select' | 'hand'>('hand');
+  // The decision, lane or note whose text is open on the canvas.
+  const [editing, setEditing] = useState<string | null>(null);
+  // On the map the Claude bar folds to an "Ask Claude" pill, bottom right, until it is used.
+  const [askFocus, setAskFocus] = useState(false);
+  const dock = useRef<HTMLElement | null>(null);
+  const openAsk = () => dock.current?.querySelector<HTMLElement>('input:not(:disabled), a')?.focus();
   const [simPeople, setSimPeople] = useState(10000);
   const simDays = plan.days ?? 30; // the plan's window
   const [simSpeed, setSimSpeed] = useState(1);
@@ -311,7 +326,7 @@ function Editor() {
 
   const atFit = useRef(true); // the view shows the whole map, as fitView left it
   const dragging = useRef(false);
-  const fitAll = useCallback((duration: number) => { atFit.current = true; rf.fitView({ ...FIT, duration }); }, [rf]);
+  const fitAll = useCallback((duration: number) => { atFit.current = true; rf.fitView({ ...fitOptions(), duration }); }, [rf]);
   /*
    * Automatic fits (opening a map, a template, the side panel) keep cards readable: if the whole map would be
    * smaller than READABLE, show its first pieces in reading order instead. "." still shows everything.
@@ -320,8 +335,10 @@ function Editor() {
     atFit.current = true;
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     const all = rf.getNodes().filter((n) => n.type === 'step' || n.type === 'decision');
+    const FIT = fitOptions();
     if (!box || !all.length) return void rf.fitView({ ...FIT, duration });
-    const zoomFor = (ns: typeof all) => { const b = getNodesBounds(ns); return Math.min((box.width - 170) / b.width, (box.height - 140) / b.height); };
+    const pad = fitPad();
+    const zoomFor = (ns: typeof all) => { const b = getNodesBounds(ns); return Math.min((box.width - 2 * pad.side) / b.width, (box.height - pad.side - pad.bottom) / b.height); };
     if (zoomFor(all) >= READABLE) return void rf.fitView({ ...FIT, duration });
     const byId = new Map(all.map((n) => [n.id, n]));
     const ordered = feedOrder(rf.getNodes() as AppNode[], rf.getEdges() as AppEdge[]).map((id) => byId.get(id)!).filter(Boolean);
@@ -362,7 +379,7 @@ function Editor() {
     }, 30);
   }, [rf]);
 
-  const patchData = useCallback((id: string, patch: Partial<StepData> & { label?: string; text?: string }) =>
+  const patchData = useCallback((id: string, patch: Partial<StepData> | Partial<DecisionData> | Partial<LaneData> | Partial<NoteData>) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
 
   // The site board: a page card opens into its website, edited through patchData so undo covers it.
@@ -391,6 +408,7 @@ function Editor() {
     const center = freeSpot(rf.getNodes() as AppNode[], { x: Math.round((c.x - 132) / 10) * 10, y: Math.round((c.y - 70) / 10) * 10 });
     const id = crypto.randomUUID().slice(0, 8);
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...node, id, position: center, selected: true } as AppNode]);
+    return id;
   };
 
   // The "+" on an email card: the next email of the sequence, right after it in the flow.
@@ -406,6 +424,10 @@ function Editor() {
   const cardActions = useMemo(() => ({ addNextEmail }), [addNextEmail]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
+  // A new decision, lane or note opens its text straight away: there is no panel to type in.
+  const addDecision = () => setEditing(addNode({ type: 'decision', data: { label: 'Yes or no?' } }));
+  const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
+  const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
 
   const keepPrevious = () => { if (nodes.length) try { localStorage.setItem(PREVIOUS_KEY, JSON.stringify(sanitize(doc()))); } catch { /* storage full */ } };
   const confirmReplace = () => {
@@ -510,9 +532,10 @@ function Editor() {
       return; // the journey's shortcuts would act on the map behind the board
     }
     if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && hasSections(node.data.kind) && !el.closest('button, a')) return openSite(node.id);
-    if (e.key === 'Escape') { setKeysOpen(false); setMoreOpen(false); select(null); return; }
+    if (e.key === 'Enter' && view === 'map' && node && (node.type === 'decision' || node.type === 'lane' || node.type === 'note') && !el.closest('button, a')) { e.preventDefault(); return setEditing(node.id); }
+    if (e.key === 'Escape') { setKeysOpen(false); select(null); return; }
     if (e.key === '?') { setKeysOpen((o) => !o); return; }
-    if (e.key === '/') { e.preventDefault(); askInput.current?.focus(); return; }
+    if (e.key === '/') { e.preventDefault(); openAsk(); return; }
     if (k === 'm') return setView('map');
     if (k === 'f') return setView('feed');
     if (k === 's') return setView('sim');
@@ -523,10 +546,12 @@ function Editor() {
     if (e.key === '.') return void fitAll(400);
     if (e.key === '+' || e.key === '=') { atFit.current = false; return void rf.zoomIn({ duration: 200 }); }
     if (e.key === '-' || e.key === '_') { atFit.current = false; return void rf.zoomOut({ duration: 200 }); }
+    if (k === 'v') return setTool('select');
+    if (k === 'h') return setTool('hand');
     if (KIND_HOTKEY.has(e.key)) return addStep(KIND_HOTKEY.get(e.key)!);
-    if (k === 'd') return addNode({ type: 'decision', data: { label: 'Yes or no?' } });
-    if (k === 'l') return addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } });
-    if (k === 'n') return addNode({ type: 'note', width: 200, data: { text: '' } });
+    if (k === 'd') { e.preventDefault(); return addDecision(); } // the key must not land in the text it opens
+    if (k === 'l') { e.preventDefault(); return addLane(); }
+    if (k === 'n') { e.preventDefault(); return addNote(); }
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keyRef.current(e);
@@ -537,7 +562,7 @@ function Editor() {
   // ---------- Studio (Claude) ----------
   const needKey = () => {
     if (hosted) { flash('Claude works when you run Sitemap Studio on your computer: see the README.'); return true; }
-    if (!claudeOn) { flash('Claude is off: turn it on in the bar at the bottom.'); return true; }
+    if (!claudeOn) { flash('Claude is off: turn it on in the Claude bar (press /).'); return true; }
     if (claude && !claude.connected) { flash('Claude Code is not set up on this computer: install it, sign in with "claude", then reload.'); return true; }
     return false;
   };
@@ -661,6 +686,20 @@ function Editor() {
   const activeNode = view === 'feed' ? nodes.find((n) => n.id === active) : node;
   const writeTarget = activeNode?.type === 'step' && takesContent(activeNode.data.kind) ? activeNode : null;
 
+  /*
+   * On the map the Claude bar is a pill at the bottom right (Snail's pattern). It opens on a click, on "/", and while
+   * Claude works (a write started from a step shows its Stop there); with nothing typed it folds again once left.
+   * Folded, its fields stay in the page, out of sight, so "/" and Tab still reach them. The Feed keeps the full bar.
+   */
+  const docked = view === 'map';
+  const folded = docked && !askFocus && !ask.trim() && !busy;
+  const dockProps = {
+    ref: (el: HTMLElement | null) => { dock.current = el; },
+    onFocus: () => setAskFocus(true),
+    onBlur: (e: React.FocusEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAskFocus(false); },
+    onMouseDown: (e: React.MouseEvent) => { if (folded) { e.preventDefault(); openAsk(); } },
+  };
+
   const submitAsk = async () => {
     const text = ask.trim();
     if (writeTarget) { if (text) { setAsk(''); await runWrite(writeTarget.id, text); } return; }
@@ -747,7 +786,10 @@ function Editor() {
   }, [focusId, nodes, edges, display, order, orderMap]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
-  const panelOpen = view !== 'feed' && view !== 'plan' && !site && (!!node || !!edge || overviewOpen);
+  // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
+  const panelNode = node?.type === 'step' ? node : null;
+  const pick = node && node.type !== 'step' && view !== 'feed' && view !== 'plan' && !site ? node : null;
+  const panelOpen = view !== 'feed' && view !== 'plan' && !site && (!!panelNode || !!edge || overviewOpen);
   /*
    * The side panel takes 380px from the canvas when it opens. If the whole map was on screen, it is fitted
    * again into the space left. If you had zoomed in, your zoom stays and the view slides by half the panel, so what
@@ -809,6 +851,12 @@ function Editor() {
     if (view === 'feed') setActive(id); else focus(id);
     setFocusReq({ id, at: Date.now() });
   };
+  const inPlace = useMemo(() => ({
+    editing, edit: setEditing, patch: (id: string, data: { label?: string; text?: string }) => patchData(id, data),
+    grow: (id: string, height: number) => setNodes((ns) => ns.map((n) => (n.id === id && (n.height ?? 0) < height ? { ...n, height } : n))),
+  }), [editing, patchData, setNodes]);
+  // A piece no longer picked (deleted, undone, another one clicked) closes its text.
+  useEffect(() => { if (editing && !nodes.some((n) => n.id === editing)) setEditing(null); }, [editing, nodes]);
   const editor: EditorApi = {
     nodes, edges, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
     draft, focusReq, focused: () => setFocusReq(null), onData: editData,
@@ -823,7 +871,6 @@ function Editor() {
     if (view === 'feed') setView('map');
     loadDoc({ version: 1, name: 'Untitled map', nodes: [], edges: [] });
   };
-  const decisionTab: PanelTab = tab === 'sim' ? 'sim' : 'flow';
 
   return (
     <OrderContext.Provider value={orderMap}>
@@ -924,14 +971,20 @@ function Editor() {
             onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
         </header>
 
-        <main className={`main${panelOpen ? ' has-detail' : ''}`}>
+        <main className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
-            <div ref={canvasRef} onWheelCapture={() => { atFit.current = false; }} className={`canvas${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+            <div ref={canvasRef} onWheelCapture={() => { atFit.current = false; }}
+              onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+              <InPlace.Provider value={inPlace}>
               <ReactFlow
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgesFocusable={false}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
-                onNodeClick={(_, n) => { onPeekLeave(); keepInView(n.id); }}
-                onNodeDoubleClick={(_, n) => { if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id); }}
+                onNodeClick={(_, n) => { onPeekLeave(); if (n.type === 'step') keepInView(n.id); }}
+                onNodeDoubleClick={(_, n) => {
+                  if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id);
+                  else if (n.type !== 'step') setEditing(n.id);
+                }}
+                panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
                 onNodeMouseEnter={onPeekEnter} onNodeMouseLeave={onPeekLeave} onMoveStart={(e) => { onPeekLeave(); if (e) atFit.current = false; }}
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
@@ -942,11 +995,6 @@ function Editor() {
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
-                <Controls position="top-right" showInteractive={false} fitViewOptions={FIT}
-                  onFitView={() => { atFit.current = true; }} onZoomIn={() => { atFit.current = false; }} onZoomOut={() => { atFit.current = false; }}>
-                  <ControlButton onClick={() => arrangeMap('LR')} title="Arrange left to right" aria-label="Arrange left to right"><ArrowRight /></ControlButton>
-                  <ControlButton onClick={() => arrangeMap('TB')} title="Arrange top to bottom" aria-label="Arrange top to bottom"><ArrowDown /></ControlButton>
-                </Controls>
                 {display.minimap && (
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)"
                     nodeColor={(n) => (n.type === 'step' || n.type === 'lane' ? COLORS[(n.data as { color: Color }).color] : 'var(--muted)')} />
@@ -958,31 +1006,92 @@ function Editor() {
                   </>
                 )}
 
-                <Panel position="center-left" className="palette" aria-label="Add a piece">
-                  {PALETTE.map((k) => (
-                    <Tool key={k} icon={KINDS[k].icon} name={KINDS[k].name} label={`Add ${KINDS[k].name}`} hint={hotkeyOf(k)}
-                      color={COLORS[KIND_COLOR[k]]} onClick={() => addStep(k)} />
-                  ))}
-                  <Tool icon={Ellipsis} name="All touchpoints" label="More touchpoints" active={moreOpen} onClick={() => setMoreOpen(!moreOpen)} />
-                  {moreOpen && (
-                    <div className="more" role="menu">
-                      {KIND_KEYS.map((k) => (
-                        <button key={k} role="menuitem" style={{ '--a': COLORS[KIND_COLOR[k]] } as React.CSSProperties} onClick={() => { addStep(k); setMoreOpen(false); }}>
-                          <KindChip kind={k} size={14} /> {KINDS[k].name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <hr />
-                  <Tool icon={Diamond} name="Decision" label="Add decision" hint="D" color={COLORS.yellow} onClick={() => addNode({ type: 'decision', data: { label: 'Yes or no?' } })} />
-                  <Tool icon={Rows3} name="Lane" label="Add lane" hint="L" onClick={() => addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } })} />
-                  <Tool icon={StickyNote} name="Sticky note" label="Add sticky note" hint="N" color={COLORS.yellow} onClick={() => addNode({ type: 'note', width: 200, data: { text: '' } })} />
-                  <hr />
-                  <Tool icon={Undo2} name="Undo" hint={`${MOD} Z`} disabled={!hist.current.past.length} onClick={() => travel('undo')} />
-                  <Tool icon={Redo2} name="Redo" hint={`${MOD} ⇧ Z`} disabled={!hist.current.future.length} onClick={() => travel('redo')} />
-                  <Tool icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" active={keysOpen} onClick={() => setKeysOpen(!keysOpen)} />
+                <Panel position="bottom-center" className="floatdock">
+                  <FloatBar label="Map tools">
+                    <BarButton icon={MousePointer2} name="Select" label="Select: drag draws a box" hint="V" active={tool === 'select'} onClick={() => setTool('select')} />
+                    <BarButton icon={Hand} name="Hand" label="Hand: drag moves the map" hint="H" active={tool === 'hand'} onClick={() => setTool('hand')} />
+                    <BarSep />
+                    <Popover className="up step-menu" align="center" trigger="tool fb-step" title="Add a step" label={<><Plus size={16} strokeWidth={2.1} /> Step</>}>
+                      {(close) => (
+                        <div className="step-grid">
+                          {STEP_GROUPS.map(([group, kinds]) => (
+                            <section key={group}>
+                              <span className="pop-label">{group}</span>
+                              {kinds.map((k) => (
+                                <button key={k} role="menuitem" className="step-tile" style={{ '--a': COLORS[KIND_COLOR[k]] } as React.CSSProperties} onClick={() => { close(); addStep(k); }}>
+                                  <KindChip kind={k} size={14} /><span>{KINDS[k].name}</span>{hotkeyOf(k) && <kbd>{hotkeyOf(k)}</kbd>}
+                                </button>
+                              ))}
+                            </section>
+                          ))}
+                        </div>
+                      )}
+                    </Popover>
+                    <BarButton icon={Diamond} name="Decision" label="Add a decision" hint="D" onClick={addDecision} />
+                    <BarButton icon={StickyNote} name="Sticky note" label="Add a sticky note" hint="N" onClick={addNote} />
+                    <BarButton icon={Rows3} name="Lane" label="Add a lane" hint="L" onClick={addLane} />
+                    <BarSep />
+                    <BarButton icon={Undo2} name="Undo" hint={`${MOD} Z`} disabled={!hist.current.past.length} onClick={() => travel('undo')} />
+                    <BarButton icon={Redo2} name="Redo" hint={`${MOD} ⇧ Z`} disabled={!hist.current.future.length} onClick={() => travel('redo')} />
+                    <BarSep />
+                    <ZoomTools onFit={() => fitAll(400)} onManual={() => { atFit.current = false; }} />
+                    <Popover className="up" align="right" trigger="tool" title="Arrange" label={<Waypoints size={17} strokeWidth={1.9} />}>
+                      {(close) => (
+                        <div className="pop-section">
+                          <div className="pop-label">Arrange the whole map</div>
+                          <button className="pop-item compact" onClick={() => { close(); arrangeMap('LR'); }}><ArrowRight size={15} /> Left to right</button>
+                          <button className="pop-item compact" onClick={() => { close(); arrangeMap('TB'); }}><ArrowDown size={15} /> Top to bottom</button>
+                        </div>
+                      )}
+                    </Popover>
+                    <BarSep />
+                    <BarButton icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" active={keysOpen} onClick={() => setKeysOpen(!keysOpen)} />
+                  </FloatBar>
                 </Panel>
+
+                {pick && !editing && (
+                  <NodeToolbar nodeId={pick.id} isVisible position={Position.Top} offset={12} className="item-bar" aria-label={`${pick.type === 'note' ? 'Sticky note' : pick.type === 'lane' ? 'Lane' : 'Decision'} tools`}>
+                    <button className="ghost small" onClick={() => setEditing(pick.id)} title="Or double-click it, or press Enter">
+                      <Pencil size={13} /> {pick.type === 'decision' ? 'Edit question' : pick.type === 'lane' ? 'Edit title' : 'Edit text'}
+                    </button>
+                    {pick.type === 'decision' && (
+                      <>
+                        <Popover className="ib-arrows" trigger="ghost small" label={<><GitBranch size={13} /> Arrows <span className="num">{edges.filter((e) => e.source === pick.id || e.target === pick.id).length}</span></>}>
+                          {() => <div className="detail ib-flow"><Connections id={pick.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></div>}
+                        </Popover>
+                        <label className="ib-rate" title="For the simulation: the share of people who answer Yes. Empty uses the example number.">
+                          Yes
+                          <input type="number" min={0} max={100} step={1} placeholder={String(EXAMPLE_YES * 100)} aria-label="Share that answers Yes (%)"
+                            value={pick.data.rate === undefined ? '' : +(pick.data.rate * 100).toFixed(2)}
+                            onChange={(e) => patchData(pick.id, { rate: e.target.value === '' ? undefined : Math.max(0, Math.min(100, Number(e.target.value))) / 100 })} />
+                          %
+                        </label>
+                        {orderMap.has(pick.id) && (
+                          <span className="d-nav">
+                            <button className="ghost icon small" aria-label="Previous piece" disabled={order.indexOf(pick.id) === 0} onClick={() => step(-1)}><ChevronLeft size={14} /></button>
+                            <span className="num" title="Its place in the order people meet the pieces">{orderMap.get(pick.id)} of {order.length}</span>
+                            <button className="ghost icon small" aria-label="Next piece" disabled={order.indexOf(pick.id) === order.length - 1} onClick={() => step(1)}><ChevronRight size={14} /></button>
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {pick.type === 'lane' && <Swatches value={pick.data.color} onChange={(color) => patchData(pick.id, { color })} />}
+                    {pick.type === 'note' && (
+                      <div className="swatches note-swatches" role="radiogroup" aria-label="Note colour">
+                        {(Object.keys(NOTE_COLORS) as NoteColor[]).map((c) => (
+                          <button key={c} role="radio" aria-checked={NOTE_COLORS[c].fill === noteLook(pick.data).fill} aria-label={c} title={c}
+                            className={NOTE_COLORS[c].fill === noteLook(pick.data).fill ? 'on' : ''} style={{ background: NOTE_COLORS[c].fill }}
+                            onClick={() => patchData(pick.id, { color: c })} />
+                        ))}
+                      </div>
+                    )}
+                    <span className="fb-sep" aria-hidden="true" />
+                    <button className="ghost icon small" aria-label="Duplicate" title={`Duplicate (${MOD} D)`} onClick={duplicate}><CopyPlus size={14} /></button>
+                    <button className="ghost icon small danger" aria-label="Delete" title="Delete" onClick={() => rf.deleteElements({ nodes: [{ id: pick.id }] })}><Trash2 size={14} /></button>
+                  </NodeToolbar>
+                )}
               </ReactFlow>
+              </InPlace.Provider>
             </div>
           ) : (
             <Feed nodes={nodes} edges={edges} order={order}
@@ -1021,10 +1130,10 @@ function Editor() {
           {site && siteStep && (
             <SiteBoard step={siteStep} view={site} setView={setSite} onData={(patch) => patchData(siteStep.id, patch)} onBack={closeSite}
               onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
-              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} />
+              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
-          {view !== 'feed' && !site && (node || edge) && (
+          {view !== 'feed' && !site && (panelNode || edge) && (
             <aside className="detail" aria-label="Details">
               <div className="d-head">
                 {node?.type === 'step' ? (
@@ -1032,9 +1141,7 @@ function Editor() {
                     <KindChip kind={node.data.kind} emoji={node.data.emoji} size={17} />
                     <span className="kind">{KINDS[node.data.kind].name}{platformOf(node.data) ? ` · ${platformOf(node.data)!.name}` : ''}</span>
                   </span>
-                ) : node?.type === 'decision' ? (
-                  <span className="d-kind"><span className="chip"><span className="diamond-chip" /></span><span className="kind">Decision</span></span>
-                ) : <span className="kind">{node?.type === 'lane' ? 'Lane' : node?.type === 'note' ? 'Sticky note' : 'Arrow'}</span>}
+                ) : <span className="kind">Arrow</span>}
                 <span className="spacer" />
                 {node && orderMap.has(node.id) && (
                   <span className="d-nav">
@@ -1078,23 +1185,6 @@ function Editor() {
                     )}
                   </>
                 )}
-                {node?.type === 'decision' && (
-                  <>
-                    <textarea className="d-title" rows={1} value={node.data.label} onChange={(e) => patchData(node.id, { label: e.target.value })} aria-label="Question" />
-                    <Tabs value={decisionTab} items={[['flow', 'Flow'], ['sim', 'Simulation']] as const} onChange={setTab} />
-                    {decisionTab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
-                    {decisionTab === 'sim' && <SimTab node={node} nodes={nodes} edges={edges} plan={plan} onData={(patch) => patchData(node.id, patch)} simOn={simOn} onSim={() => setView('sim')} />}
-                  </>
-                )}
-                {node?.type === 'lane' && (
-                  <>
-                    <textarea className="d-title" rows={2} value={node.data.label} onChange={(e) => patchData(node.id, { label: e.target.value })} aria-label="Lane title" />
-                    <section className="d-style"><label>Color</label><Swatches value={node.data.color} onChange={(color) => patchData(node.id, { color })} /></section>
-                  </>
-                )}
-                {node?.type === 'note' && (
-                  <textarea className="d-body" rows={8} value={node.data.text} onChange={(e) => patchData(node.id, { text: e.target.value })} aria-label="Note" />
-                )}
                 {edge && (
                   <section>
                     <label>Label<input value={typeof edge.label === 'string' ? edge.label : ''} onChange={(e) => patchEdge(edge.id, { label: e.target.value })} /></label>
@@ -1117,7 +1207,7 @@ function Editor() {
             </aside>
           )}
 
-          {view !== 'feed' && !site && !node && !edge && overviewOpen && (
+          {view !== 'feed' && !site && !panelNode && !edge && overviewOpen && (
             <Overview name={name} description={description} goal={goal} topic={topic} health={health} nodes={nodes} simOn={simOn}
               onPick={focus} onSim={() => setView('sim')} onClose={() => setOverviewOpen(false)} />
           )}
@@ -1130,18 +1220,20 @@ function Editor() {
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
           ) : (
             hosted ? (
-              <div className="studio hosted">
+              <div className={`studio hosted${docked ? ' docked' : ''}${folded ? ' folded' : ''}`} {...dockProps}>
                 <Sparkles size={17} className="studio-icon" />
+                {folded && <span className="ask-label">Ask Claude</span>}
                 <span>Claude draws and writes maps when Sitemap Studio runs on your computer.</span>
                 <a className="ghost small" href={`${REPO_URL}#quick-start`} target="_blank" rel="noreferrer">How to run it</a>
               </div>
             ) :
-            <form className={`studio${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); submitAsk(); }}>
+            <form className={`studio${busy ? ' busy' : ''}${docked ? ' docked' : ''}${folded ? ' folded' : ''}`} onSubmit={(e) => { e.preventDefault(); submitAsk(); }} {...dockProps}>
               <Sparkles size={17} className="studio-icon" />
+              {folded && <><span className="ask-label">Ask Claude</span><kbd>/</kbd></>}
               {writeTarget && (
                 <span className="studio-tag">Writing <b>{writeTarget.data.label}</b><button type="button" aria-label="Stop writing for this step" onClick={() => (view === 'feed' ? setActive(null) : select(null))}><X size={12} /></button></span>
               )}
-              <input ref={askInput} value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!busy || !claudeOn}
+              <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!busy || !claudeOn}
                 placeholder={busy?.kind === 'map' ? `Claude is drawing your map… ${busy.chars ? `${Math.round(busy.chars / 4)} tokens` : ''}`
                   : busy?.kind === 'write' ? 'Claude is writing…'
                   : writeTarget ? `What should this ${KINDS[writeTarget.data.kind].name.toLowerCase()} say? Claude writes it`
@@ -1331,41 +1423,6 @@ function Swatches({ value, onChange }: { value: Color; onChange: (c: Color) => v
   );
 }
 
-
-/** A button in the left rail: icon, name and key shown on hover. */
-function Tool({ icon: Icon, name, label, hint, color, active, disabled, onClick }: {
-  icon: LucideIcon; name: string; label?: string; hint?: string; color?: string; active?: boolean; disabled?: boolean; onClick: () => void;
-}) {
-  return (
-    <button className={`tool${active ? ' on' : ''}`} style={color ? ({ '--a': color } as React.CSSProperties) : undefined}
-      aria-label={label ?? name} disabled={disabled} onClick={onClick}>
-      <Icon size={17} strokeWidth={1.9} />
-      <span className="tip">{name}{hint && <kbd>{hint}</kbd>}</span>
-    </button>
-  );
-}
-
-/** A top-bar menu that closes on a click outside or Escape. */
-function Popover({ label, children, align = 'left', className = '' }: {
-  label: React.ReactNode; children: (close: () => void) => React.ReactNode; align?: 'left' | 'right'; className?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
-  }, [open]);
-  return (
-    <div className={`pop ${className}`} ref={ref}>
-      <button className={`ghost pop-trigger${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
-      {open && <div className={`pop-panel ${align}`} role="menu">{children(() => setOpen(false))}</div>}
-    </div>
-  );
-}
 
 function Tabs<T extends string>({ value, items, onChange }: { value: T; items: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
   return (

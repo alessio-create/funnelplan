@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { sanitize } from './model.ts';
+import { NOTE_COLORS, noteLook, sanitize, type NoteData } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 
 test('every template is a valid map that survives save and share', async () => {
@@ -66,4 +66,25 @@ test('the brief, a page address and the instructions survive saving; unsafe addr
   assert.ok(p.type === 'step' && p.data.url === 'https://sitemapstudio.xyz/');
   assert.deepEqual(p.type === 'step' ? p.data.todo : null, ['Write the hero', 'Add the demo']);
   assert.ok(q.type === 'step' && q.data.url === undefined);
+});
+
+test('sticky notes keep one of the eight colours and who wrote them; old notes read as amber, by you', () => {
+  const doc = sanitize({
+    version: 1, name: 'm', edges: [],
+    nodes: [
+      { id: 'a', type: 'note', position: { x: 0, y: 0 }, width: 180, height: 180, data: { text: 'Hi', color: 'sky', by: 'claude' } },
+      { id: 'b', type: 'note', position: { x: 0, y: 0 }, width: 200, data: { text: 'Old' } },
+      { id: 'c', type: 'note', position: { x: 0, y: 0 }, width: 200, data: { text: 'Bad', color: 'toString', by: 'mallory' } },
+      { id: 'd', type: 'note', position: { x: 0, y: 0 }, width: 200, data: { text: 'Css', color: 'url(x)' } },
+    ],
+  });
+  const data = doc.nodes.map((n) => n.data as NoteData);
+  assert.deepEqual(data[0], { text: 'Hi', color: 'sky', by: 'claude' });
+  assert.deepEqual(data[1], { text: 'Old' }, 'nothing added to an old note: it saves the same way again');
+  assert.deepEqual(data[2], { text: 'Bad' });
+  assert.deepEqual(data[3], { text: 'Css' });
+  assert.deepEqual(noteLook(data[1]), { fill: '#fde68a', text: '#78350f', by: 'You' });
+  assert.deepEqual(noteLook(data[0]), { fill: '#bae6fd', text: '#0c4a6e', by: 'Claude' });
+  assert.equal(Object.keys(NOTE_COLORS).length, 8);
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc);
 });

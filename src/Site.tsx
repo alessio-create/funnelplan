@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FilePlus2, ListPlus, Redo2, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
+import { Background, BackgroundVariant, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Files, Keyboard, ListPlus, Plus, Redo2, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
+import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import {
   COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_KINDS, UTILITY_NAMES, siteRoot, treeOrder,
   type Section, type SectionType, type Site, type SitePage, type StepData, type StepNode, type UtilityKind,
@@ -79,8 +80,8 @@ function utilityPage(kind: UtilityKind, rootId: string): SitePage {
 }
 
 // ---------- Page cards on the board: fixed width, one 52px row per section ----------
-// The head (top), the tray and the bar (bottom) float over the board: fits leave room for them.
-const FIT = { padding: { top: '80px', right: '60px', bottom: '150px', left: '40px' }, maxZoom: 1 } as const;
+// The head (top), the tray and the bar (bottom) float over the board: fits leave room for them, measured.
+const fitOptions = () => ({ padding: { top: '80px', right: '60px', bottom: `${bottomRoom(document.querySelector('.site-canvas'), 150)}px`, left: '40px' }, maxZoom: 1 }) as const;
 const READABLE = 0.55; // the journey map's floor for automatic fits
 const CARD_W = 264;
 const ROW = 52;
@@ -124,13 +125,14 @@ type Props = {
   askRef: RefObject<HTMLInputElement | null>;
   undo: { can: boolean; run: () => void };
   redo: { can: boolean; run: () => void };
+  onKeys: () => void;
 };
 
 export function SiteBoard(props: Props) {
   return <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 }
 
-function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRef, undo, redo }: Props) {
+function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRef, undo, redo, onKeys }: Props) {
   const d = step.data;
   // A page card without a site yet opens as one empty page: the first edit saves it.
   const site: Site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
@@ -140,6 +142,9 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(true);
   const [ask, setAsk] = useState('');
+  // The Claude bar folds to an "Ask Claude" pill, bottom right, as on the map.
+  const [askFocus, setAskFocus] = useState(false);
+  const folded = !askFocus && !ask.trim() && !busy;
   // The library a blank site starts from: project type and industry, remembered on the site once started.
   const [lib, setLib] = useState<{ project: ProjectId; industry: IndustryId }>({
     project: PROJECT_IDS.find((x) => x === site.project) ?? 'website', industry: INDUSTRY_IDS.find((x) => x === site.industry) ?? 'general' });
@@ -166,7 +171,8 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
       const box = document.querySelector('.site-canvas')?.getBoundingClientRect();
       const all = rf.getNodes();
       const b = all.length ? getNodesBounds(all) : null;
-      const readable = !box || !b || Math.min((box.width - 100) / b.width, (box.height - 230) / b.height) >= READABLE;
+      const FIT = fitOptions();
+      const readable = !box || !b || Math.min((box.width - 100) / b.width, (box.height - 80 - parseInt(FIT.padding.bottom)) / b.height) >= READABLE;
       const focus = all.find((n) => n.id === view.page) ?? all.find((n) => n.id === root.id);
       rf.fitView({ ...FIT, duration: 300, ...(!readable && focus && { nodes: [{ id: focus.id }] }) });
     }, 40);
@@ -209,21 +215,36 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
 
   return (
     <div className="site-board">
-      <div className="site-canvas">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={FIT}
+      <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={fitOptions()}
           onNodeClick={(_, n) => setView({ ...view, page: n.id })} onPaneClick={() => setView({ ...view, page: null })}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
           forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
-          <Controls position="top-right" showInteractive={false} fitViewOptions={FIT} />
+          <Panel position="bottom-center" className="floatdock">
+            <FloatBar label="Site tools">
+              <button className="tool fb-step" onClick={() => setView({ ...view, picker: 'page' })} aria-label={`Add a page under ${titleOf(parentPage)}`}>
+                <Plus size={16} strokeWidth={2.1} /> Page<span className="tip">Under {titleOf(parentPage) || 'this page'}</span>
+              </button>
+              <button className="tool fb-step" onClick={() => setView({ ...view, page: target.id, picker: true })} aria-label={`Add a section to ${titleOf(target)}`}>
+                <ListPlus size={16} /> Section<span className="tip">To {titleOf(target) || 'this page'}</span>
+              </button>
+              <BarButton icon={Files} name="Standard pages" label="Standard pages: 404, privacy, cookies, terms" active={trayOpen && !showStart} onClick={() => setTrayOpen(!trayOpen)} />
+              <BarSep />
+              <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
+              <BarButton icon={Redo2} name="Redo" disabled={!redo.can} onClick={redo.run} />
+              <BarSep />
+              <ZoomTools onFit={() => rf.fitView({ ...fitOptions(), duration: 300 })} />
+              <BarSep />
+              <BarButton icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" onClick={onKeys} />
+            </FloatBar>
+          </Panel>
         </ReactFlow>
 
         <div className="site-head">
           <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to the journey</button>
           <span className="site-name">{d.label || 'Untitled page'}</span>
           <span className="num">{site.pages.length} page{site.pages.length === 1 ? '' : 's'}</span>
-          <button className="ghost icon small" aria-label="Undo" title="Undo" disabled={!undo.can} onClick={undo.run}><Undo2 size={14} /></button>
-          <button className="ghost icon small" aria-label="Redo" title="Redo" disabled={!redo.can} onClick={redo.run}><Redo2 size={14} /></button>
         </div>
 
         {trayOpen && !showStart && (
@@ -238,12 +259,11 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
           </div>
         )}
 
-        <form className={`studio site-bar${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <button type="button" className="ghost small" onClick={() => setView({ ...view, picker: 'page' })} title={`Add a page under ${titleOf(parentPage)}`}><FilePlus2 size={14} /> Page</button>
-          <button type="button" className="ghost small" onClick={() => setView({ ...view, page: target.id, picker: true })} title={`Add a section to ${titleOf(target)}`}><ListPlus size={14} /> Section</button>
-          <button type="button" className={`ghost small${trayOpen ? ' on' : ''}`} aria-pressed={trayOpen} onClick={() => setTrayOpen(!trayOpen)}>Standard pages</button>
-          <span className="bar-sep" />
+        <form className={`studio site-bar docked${busy ? ' busy' : ''}${folded ? ' folded' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}
+          onFocus={() => setAskFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) setAskFocus(false); }}
+          onMouseDown={(e) => { if (folded) { e.preventDefault(); askRef.current?.focus(); } }}>
           <Sparkles size={16} className="studio-icon" />
+          {folded && <><span className="ask-label">Ask Claude</span><kbd>/</kbd></>}
           <input ref={askRef} value={ask} onChange={(e) => setAsk(e.target.value)} disabled={busy} aria-label="Ask Claude to plan the site"
             placeholder={busy ? 'Claude is planning the site…' : 'Describe the site and Claude plans its pages and sections'} />
           {busy
