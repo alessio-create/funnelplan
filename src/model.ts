@@ -175,6 +175,10 @@ export type AppNode = StepNode | DecisionNode | LaneNode | NoteNode;
 export type EdgeData = { dashed: boolean };
 export type AppEdge = Edge<EdgeData>;
 
+/** The industries the published benchmarks are split by (src/benchmarks.ts). 'all' = no split. */
+export const NICHES = ['all', 'legal', 'saas', 'services', 'education', 'ecommerce', 'local', 'health', 'finance', 'realestate'] as const;
+export type Niche = (typeof NICHES)[number];
+
 /**
  * goal: what the journey is for, in one line (the outcome to reach). topic: what it is about and for whom.
  * Together they are the brief Claude writes every step and every instruction from.
