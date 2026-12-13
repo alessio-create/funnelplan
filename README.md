@@ -94,7 +94,7 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. Keep the app open (`npm run dev`) to watch the map change.
+Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `add_note`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. Keep the app open (`npm run dev`) to watch the map change.
 
 ## Where your map lives
 
