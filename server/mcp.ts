@@ -26,11 +26,11 @@ function describe(doc: MapDoc) {
     const d = (n as Extract<AppNode, { type: 'step' }>).data;
     const p = platformOf(d);
     const words = d.body ? d.body.trim().split(/\s+/).length : 0;
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
-  return `Map: ${doc.name}${doc.description ? `\n${doc.description}` : ''}\n\nPieces in the order people meet them:\n${lines.join('\n') || '(empty)'}\n\nArrows:\n${arrows.join('\n') || '(none)'}`;
+  return `Map: ${doc.name}${doc.description ? `\n${doc.description}` : ''}${doc.goal ? `\nGoal: ${doc.goal}` : ''}${doc.topic ? `\nTopic: ${doc.topic}` : ''}\n\nPieces in the order people meet them:\n${lines.join('\n') || '(empty)'}\n\nArrows:\n${arrows.join('\n') || '(none)'}`;
 }
 
 /** Read, change and save the shared map in one go. */
@@ -64,6 +64,15 @@ server.registerTool('new_map', {
   writeStore({ version: 1, name, description, nodes: [], edges: [] }, 'claude');
   return text(`New map "${name}" started.`);
 });
+
+server.registerTool('set_brief', {
+  description: 'Set the goal (the outcome the journey is for) and the topic (what it is about, for whom) of the map. Claude writes every step and instruction from them.',
+  inputSchema: z.object({ goal: z.string().optional(), topic: z.string().optional() }),
+}, async ({ goal, topic }) => edit((doc) => {
+  if (goal !== undefined) doc.goal = goal || undefined;
+  if (topic !== undefined) doc.topic = topic || undefined;
+  return { doc, note: 'Brief updated.' };
+}));
 
 server.registerTool('add_step', {
   description: 'Add a card (a touchpoint) to the map. Give `after` to place it right after an existing piece and connect them.',
@@ -109,14 +118,16 @@ server.registerTool('update_step', {
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
     color: z.enum(Object.keys(COLORS) as [Color, ...Color[]]).optional(),
     sections: z.array(z.string()).optional().describe('For a page or form: its sections top to bottom; [] removes them'),
+    url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
+    todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? sections : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? sections : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 

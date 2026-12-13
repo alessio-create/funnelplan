@@ -20,17 +20,21 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
 
   const out: string[] = [`Build the pages of "${one(doc.name)}" as one website.`];
   if (doc.description) out.push(one(doc.description));
+  if (doc.goal) out.push(`Goal: ${one(doc.goal)}`);
+  if (doc.topic) out.push(`Topic and audience: ${one(doc.topic)}`);
   out.push('', '## Pages, in the order visitors reach them');
   pages.forEach((p, i) => {
     if (p.type !== 'step') return;
     out.push('', `### ${i + 1}. ${one(p.data.label)}${p.data.kind === 'form' ? ' (a page with a form)' : ''}`);
     if (p.data.note) out.push(`Purpose: ${one(p.data.note)}`);
+    if (p.data.url) out.push(`It is live at ${p.data.url}: keep what works there.`);
     const arrive = from(p.id);
     if (arrive.length) out.push(`Visitors arrive from: ${arrive.join(', ')}`);
     if (p.data.sections?.length) out.push('Sections, top to bottom:', ...p.data.sections.map((s) => `- ${one(s)}`));
     out.push(p.data.body ? `Copy, use it as written:\n${p.data.body.trim()}` : 'Copy: write it to fit the purpose and the sections.');
     const next = leadsTo(p.id);
     if (next.length) out.push(`Next in the journey: ${next.join(', ')}`);
+    if (p.data.todo?.length) out.push('Notes for this page:', ...p.data.todo.map((t) => `- ${one(t)}`));
   });
 
   const rest = pieces.filter((n) => !pages.includes(n));

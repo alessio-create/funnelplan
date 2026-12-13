@@ -40,3 +40,19 @@ test('page sections survive saving, and junk in them is dropped', () => {
   assert.equal(n.type, 'step');
   assert.deepEqual(n.type === 'step' ? n.data.sections : null, ['Hero', 'FAQ']);
 });
+
+test('the brief, a page address and the instructions survive saving; unsafe addresses do not', () => {
+  const doc = sanitize({
+    version: 1, name: 'm', goal: 'Get 50 installs', topic: 'Journey maps for builders', edges: [],
+    nodes: [
+      { id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Home', kind: 'page', color: 'yellow', url: 'https://sitemapstudio.xyz/', todo: ['Write the hero', 7, 'Add the demo'] } },
+      { id: 'q', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Bad', kind: 'page', color: 'yellow', url: 'javascript:alert(1)' } },
+    ],
+  });
+  assert.equal(doc.goal, 'Get 50 installs');
+  assert.equal(doc.topic, 'Journey maps for builders');
+  const [p, q] = doc.nodes;
+  assert.ok(p.type === 'step' && p.data.url === 'https://sitemapstudio.xyz/');
+  assert.deepEqual(p.type === 'step' ? p.data.todo : null, ['Write the hero', 'Add the demo']);
+  assert.ok(q.type === 'step' && q.data.url === undefined);
+});

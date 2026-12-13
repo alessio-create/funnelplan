@@ -92,3 +92,12 @@ test('after a decision the Feed reads the Yes way first, then the No way', () =>
   const edges = [makeEdge({ source: 'a', target: 'd' }), makeEdge({ source: 'd', target: 'nope', label: 'No' }), makeEdge({ source: 'd', target: 'yay', label: 'Yes' })];
   assert.deepEqual(feedOrder(nodes, edges), ['a', 'd', 'yay', 'nope']);
 });
+
+test('a card is laid out as tall as it will be: sections and comments make room', async () => {
+  const { estimateHeight } = await import('./flow.ts');
+  const page = (extra: object): AppNode => ({ id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Landing page', kind: 'page', color: 'yellow', note: 'The page people land on', ...extra } });
+  const plain = estimateHeight(page({}));
+  assert.ok(estimateHeight(page({ sections: ['Hero', 'FAQ'] })) > plain);
+  assert.ok(estimateHeight(page({ comments: [{ id: 'c', text: 'hi', at: 0 }] })) > plain);
+  assert.equal(estimateHeight({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Start', kind: 'start', color: 'green' } }), 50);
+});

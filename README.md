@@ -11,6 +11,9 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 ## What it does
 
 - **Map.** A dark canvas with 16 touchpoint types (ad, page, email, call, payment…), yes/no decisions, lanes, sticky notes and dashed loops back. Select a piece and its path lights up. Cards keep their size at every zoom; text never spills out of them.
+- **A brief for every map.** Set its goal (the outcome) and topic (what it is about, for whom) in the Map menu. Claude writes every step and every instruction from them.
+- **How to do it.** Each step holds three short instructions for whoever carries it out, written by you or by Claude from the brief. They also travel in Copy as prompt.
+- **The live page, inside the map.** Give a page or form its address and see the real page in the side panel, or inline as you scroll the Feed.
 - **Pages and sections.** A page or a form card lists its sections top to bottom (Hero, Benefits, FAQ…). Claude fills them in when it draws a map.
 - **Copy as prompt.** Export the pages, in the order visitors reach them, with their sections and copy, as a prompt to paste into Lovable, v0, Bolt or Cursor. Plan first, build once.
 - **Feed.** The same map as a numbered list in the order a person meets each piece. A decision splits into its two ways, "If yes" and "If no". Write the real content of every step there: the email, the ad, the page.

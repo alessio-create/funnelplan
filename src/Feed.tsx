@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { ArrowRight, Check, Map as MapIcon, Sparkles, Square, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, ExternalLink, Eye, EyeOff, Map as MapIcon, Sparkles, Square, X } from 'lucide-react';
 import { COLORS, answerOf, hasSections, takesContent, type AppEdge, type AppNode, type LaneNode, type StepData } from './model.ts';
 import { KINDS, KindChip, pad } from './nodes.tsx';
 import { laneOf } from './flow.ts';
@@ -33,6 +33,8 @@ export default function Feed({ nodes, edges, order, header, writing, onData, onW
   const label = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : ''; };
   const jump = (id: string) => document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const place = (id: string) => pad(order.indexOf(id) + 1);
+  const [shown, setShown] = useState<Set<string>>(() => new Set()); // pages opened inline
+  const toggle = (id: string) => setShown((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   let lastLane: string | undefined;
 
   return (
@@ -75,6 +77,21 @@ export default function Feed({ nodes, edges, order, header, writing, onData, onW
                           onChange={(v) => onData(id, { note: v || undefined })} />}
                         {hasSections(n.data.kind) && n.data.sections?.some((x) => x.trim()) ? (
                           <ol className="feed-sections" aria-label="Sections">{n.data.sections.filter((x) => x.trim()).map((s, i) => <li key={i}>{s}</li>)}</ol>
+                        ) : null}
+                        {hasSections(n.data.kind) && n.data.url ? (
+                          <div className="feed-live">
+                            <button className="ghost small" aria-expanded={shown.has(id)} onClick={() => toggle(id)}>
+                              {shown.has(id) ? <EyeOff size={13} /> : <Eye size={13} />} {shown.has(id) ? 'Hide the page' : 'Show the page'}
+                            </button>
+                            <a className="ghost small" href={n.data.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>
+                            {shown.has(id) && <PagePreview url={n.data.url} />}
+                          </div>
+                        ) : null}
+                        {n.data.todo?.some((x) => x.trim()) ? (
+                          <div className="feed-todo">
+                            <h4>How to do it</h4>
+                            <ol>{n.data.todo.filter((x) => x.trim()).map((t, i) => <li key={i}>{t}</li>)}</ol>
+                          </div>
                         ) : null}
                         {takesContent(n.data.kind) && <>
                         <div className={`feed-body${writing === id ? ' streaming' : ''}`}>
@@ -128,6 +145,16 @@ export default function Feed({ nodes, edges, order, header, writing, onData, onW
           })}
         </ol>
       </div>
+    </div>
+  );
+}
+
+/** The live page, inside the app. Some sites refuse to be shown in another page: then "Open" is the way. */
+export function PagePreview({ url }: { url: string }) {
+  return (
+    <div className="page-preview">
+      <iframe src={url} title={`Preview of ${url}`} loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-forms" referrerPolicy="no-referrer" />
+      <p className="d-empty">Blank? That site refuses to be shown inside another page: use Open.</p>
     </div>
   );
 }

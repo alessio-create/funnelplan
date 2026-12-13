@@ -25,14 +25,14 @@ export const verdict = (h: Health) =>
     : 'Ready to share';
 
 type Props = {
-  name: string; description: string; health: Health; nodes: AppNode[]; simOn: boolean;
+  name: string; description: string; goal: string; topic: string; health: Health; nodes: AppNode[]; simOn: boolean;
   onPick: (id: string) => void; onSim: () => void; onClose: () => void;
 };
 
 let whyShown = 0;
 
 /** The strategy at a glance: what is on the map, how sound it is, and what to fix first. */
-export default function Overview({ name, description, health, nodes, simOn, onPick, onSim, onClose }: Props) {
+export default function Overview({ name, description, goal, topic, health, nodes, simOn, onPick, onSim, onClose }: Props) {
   const { score, content, issues, stats } = health;
   const share = content.total ? Math.round((content.written / content.total) * 100) : 100;
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -53,6 +53,12 @@ export default function Overview({ name, description, health, nodes, simOn, onPi
         <div>
           <h2 className="ov-name">{name}</h2>
           <p className="d-empty">{description || 'No description yet: add one from the map menu, top left.'}</p>
+          {(goal || topic) && (
+            <dl className="brief">
+              {goal && <div><dt>Goal</dt><dd>{goal}</dd></div>}
+              {topic && <div><dt>Topic</dt><dd>{topic}</dd></div>}
+            </dl>
+          )}
         </div>
 
         <div className="score" style={{ '--a': tone } as React.CSSProperties}>
