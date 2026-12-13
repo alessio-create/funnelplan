@@ -1,0 +1,21 @@
+{
+  "name": "sitemap-studio",
+  "version": "0.2.0",
+  "description": "Map customer journeys, plan the pages of a site, write email sequences and check a funnel, with Claude building the map live in Sitemap Studio.",
+  "author": {
+    "name": "Alessio D'Aleo"
+  },
+  "homepage": "https://sitemapstudio.xyz",
+  "repository": "https://github.com/alessio-create/sitemap-studio",
+  "license": "MIT",
+  "keywords": [
+    "customer-journey",
+    "funnel",
+    "sitemap",
+    "email-sequence",
+    "marketing",
+    "mcp"
+  ],
+  "icon": ".claude-plugin/icon.png",
+  "mcpServers": "./.claude-plugin/mcp.json"
+}

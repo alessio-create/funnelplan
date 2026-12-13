@@ -57,6 +57,25 @@ Sitemap Studio starts the Claude Code that is already on your computer (`claude 
 - The switch in the Claude bar shows whether Claude Code was found. If it says "Not connected", install Claude Code and run `claude` once.
 - Windows: the app looks for `claude.exe` from the npm and native installers. Installed another way (pnpm, Volta, Scoop)? Set `CLAUDE_BIN` to the full path of `claude.exe`.
 
+## The Claude Code plugin
+
+Install Sitemap Studio as a plugin and Claude Code gets the map tools plus four skills that guide the work:
+
+```
+/plugin install sitemap-studio --marketplace alessio-create/sitemap-studio
+```
+
+(or, from a terminal: `claude plugin marketplace add alessio-create/sitemap-studio`, then `claude plugin install sitemap-studio@sitemap-studio`)
+
+| Skill | Ask for it like this |
+|---|---|
+| `journey-map` | "Map the funnel of my webinar in Sitemap Studio" |
+| `site-plan` | "Plan the pages of a law firm website for the landing page card" |
+| `email-sequence` | "How many emails after the sign-up? Write the first three" |
+| `map-review` | "Check my funnel: what is missing?" |
+
+The skills work on the map the app has open: keep Sitemap Studio running (`npm run dev`) to watch it change. Claude Code installs the plugin's npm packages itself; if that step fails on your machine, clone the repo and use the MCP setup below. In Claude Desktop chat the skills load but the local map tools do not: use Claude Code, or Cowork on the same computer.
+
 ## Claude Code and Claude Desktop (MCP)
 
 The repo ships a `.mcp.json`: open Claude Code in this folder, approve the `sitemap-studio` server once, and ask "draw the customer journey of my webinar funnel in Sitemap Studio". From anywhere else:
