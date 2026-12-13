@@ -29,8 +29,9 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 - Three views of one map: **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
 - Pieces: touchpoints (start, ad, social, content, email, message, page, form, call, booking, payment, community, list, system, task, goal), yes/no decisions, lanes, sticky notes; arrows can loop back (dashed).
-- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers. Pages and forms also carry their sections, top to bottom. Every page of a site is a card on the journey map, joined to the ads and emails around it; the site board is a view of those same cards. Any step can list what fires when someone gets there (a pixel event, a conversion, a contact saved): a note for whoever builds it, never a simulation number.
+- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers. Pages and forms also carry their sections, top to bottom.
 - Copy as prompt: the pages of the map, in reading order with sections and copy, as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor). This carries over the core of the earlier hosted sitemap builder.
+- One map: every page of a site is a card on the journey map, joined to the ads and emails around it; the site board is a view of those same cards, and standard pages (404, privacy, cookies, terms) stay on the site's home. Any step can list what fires when someone gets there (a pixel event, a conversion, a contact saved): a note for whoever builds it, never a simulation number.
 - Map health: a 0-100 score and a list of what to fix (no goal, unconnected pieces, dead ends, decisions without Yes/No, unreachable loops, missing descriptions or content).
 - Simulation rates and days are example assumptions, not benchmarks; the app must say so wherever they appear until sourced benchmarks exist.
 - Interface language: English only.
