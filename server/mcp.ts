@@ -12,6 +12,7 @@ import { arrange, feedOrder, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { readStore, writeStore } from './store.ts';
+import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'sitemap-studio', version: '0.1.0' });
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -220,7 +221,7 @@ server.registerTool('get_site', {
     return [`${ind}- [${page.id}] ${depth ? page.title : n.data.label}${page.kind ? ` (${page.kind})` : ''}${page.goal ? `. Goal: ${page.goal}` : ''}`, ...sectionLines(page.sections, `${ind}    `)];
   });
   const std = site.pages.filter((p) => p.utility).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility!]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
-  return text(`Website of "${n.data.label}", ${site.pages.length} page${site.pages.length > 1 ? 's' : ''}. The first page is the card itself.\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages:\n${std.join('\n')}` : ''}`);
+  return text(`Website of "${n.data.label}", ${site.pages.length} page${site.pages.length > 1 ? 's' : ''}. The first page is the card itself.${libraryBrief(site) ? ` ${libraryBrief(site)}` : ''}\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages:\n${std.join('\n')}` : ''}`);
 });
 
 server.registerTool('plan_site', {
@@ -241,6 +242,30 @@ server.registerTool('plan_site', {
   if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
   n.data.site = planToSite(pages, n.data.site);
   return { doc, note: `Website of "${n.data.label}" planned: ${n.data.site?.pages.length ?? 0} pages.` };
+}));
+
+server.registerTool('list_library', {
+  description: 'List the library of ready pages: project types (each a starter tree of pages), industries (how they rename and adjust pages and sections) and every page kind with its default sections. Start a site from it with start_site.',
+  inputSchema: z.object({}),
+}, async () => {
+  const projects = PROJECT_IDS.map((id) => `- ${id}: ${PROJECTS[id].label}. ${PROJECTS[id].description}. Pages: ${blueprint(id).map((p) => p.title).join(', ')}`);
+  const industries = INDUSTRY_IDS.map((id) => `- ${id}: ${INDUSTRIES[id].label}${INDUSTRIES[id].note ? `. ${INDUSTRIES[id].note}` : ''}`);
+  const kinds = (Object.keys(PAGE_KINDS) as PageKindId[]).map((k) => `- ${k}: ${PAGE_KINDS[k].label}. ${PAGE_KINDS[k].description} Sections: ${PAGE_KINDS[k].sections.map((s) => `${SECTION_NAMES[s.type]} "${s.title}"`).join(', ')}`);
+  return text(`Project types:\n${projects.join('\n')}\n\nIndustries:\n${industries.join('\n')}\n\nPage kinds:\n${kinds.join('\n')}`);
+});
+
+server.registerTool('start_site', {
+  description: 'Start the website behind a page or form card from the library: a project type and an industry give its pages and their sections. Replaces its pages (standard pages are kept; the person can undo in the app). The first page is the card itself.',
+  inputSchema: z.object({
+    stepId: z.string().describe('Id of the page or form card, from get_map'),
+    project: z.enum(PROJECT_IDS as unknown as [ProjectId, ...ProjectId[]]).describe('Project type, from list_library'),
+    industry: z.enum(INDUSTRY_IDS as unknown as [IndustryId, ...IndustryId[]]).optional().describe('Industry, from list_library; general when left out'),
+  }),
+}, async ({ stepId, project, industry = 'general' }) => edit((doc) => {
+  const n = doc.nodes.find((x) => x.id === stepId);
+  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
+  n.data.site = buildSite(project, industry, n.data.label, n.data.site);
+  return { doc, note: `Website of "${n.data.label}" started from the library (${PROJECTS[project].label}, ${INDUSTRIES[industry].label}): ${n.data.site?.pages.length ?? 0} pages. Read it with get_site.` };
 }));
 
 await server.connect(new StdioServerTransport());

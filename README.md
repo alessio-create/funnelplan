@@ -15,12 +15,13 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **How to do it.** Each step holds three short instructions for whoever carries it out, written by you or by Claude from the brief. They also travel in Copy as prompt.
 - **The live page, inside the map.** Give a page or form its address and see the real page in the side panel, or inline as you scroll the Feed.
 - **Pages, sections and the site behind them.** A page or a form card lists its sections top to bottom (Hero, Benefits, FAQ…). Open the site (double-click the card) to plan the website behind it: its pages as a tree, each section drawn as a small mockup with its copy, visual notes and button, and the standard pages (404, privacy, cookies, terms) in a tray. Claude plans the pages and sections from a sentence.
+- **Libraries of ready pages.** Start a site in one click from a project type (website, landing page, lead magnet, webinar, sales or VSL, quiz, booking funnel) and an industry (law firm, SaaS, coach, local business, e-commerce, agency): every page arrives with its sections, "+ Page" suggests what usually comes next, and each section says how to write it.
 - **Copy as prompt.** Export the pages, in the order visitors reach them, with their sections and copy, as a prompt to paste into Lovable, v0, Bolt or Cursor. Plan first, build once.
 - **Feed.** The same map as a numbered list in the order a person meets each piece. A decision splits into its two ways, "If yes" and "If no". Write the real content of every step there: the email, the ad, the page.
 - **Health.** A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No. Content is counted on its own line ("0/14 written").
 - **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. The rates are example assumptions, not benchmarks, and the app says so; set your own on each step.
 - **Claude, on your computer.** Describe a strategy and Claude draws the map. Ask for a change and it edits it. Select a step and Claude writes it, streamed in place.
-- **Claude Code builds maps too (MCP).** 15 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
+- **Claude Code builds maps too (MCP).** 17 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
 - **Keyboard first.** 1 to 0 add touchpoints, D / L / N add a decision, lane or note, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
 - **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
 
@@ -74,7 +75,7 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`. Keep the app open (`npm run dev`) to watch the map change.
+Tools: `get_map`, `new_map`, `set_brief`, `add_step`, `add_decision`, `update_step`, `write_content`, `add_comment`, `connect`, `disconnect`, `remove`, `arrange`, `check_map`, `get_site`, `plan_site`, `list_library`, `start_site`. Keep the app open (`npm run dev`) to watch the map change.
 
 ## Where your map lives
 

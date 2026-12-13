@@ -1,6 +1,7 @@
 import { KIND_COLOR, KIND_KEYS, SECTION_TYPES, hasSections, makeEdge, planToSite, rootSections, treeOrder, withRootSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Site, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
 import { estimateHeight, feedOrder, layout } from './flow.ts';
+import { libraryBrief } from './library.ts';
 
 export class StudioError extends Error {}
 
@@ -292,6 +293,7 @@ Rules:
 - Each section: its type, a short title, and its copy: the real words for that block, short and ready to use.
 - Never invent prices, numbers, results, client names or testimonials. For a testimonials, stats or pricing section, write copy that says which real ones to add there.
 - Do not plan the 404, privacy, cookie or terms pages: the app adds those.
+- When the site was started from the library, keep to its project type and industry, and follow any note on the industry's rules.
 - Write in the language of the map.`;
 
 /** Claude plans the website behind a page card: pages as a tree, sections with their copy. Standard pages are kept. */
@@ -307,6 +309,7 @@ export async function drawSite(doc: MapDoc, stepId: string, prompt: string, sign
     `The page this website starts from: "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
     doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
     doc.topic ? `Topic: ${doc.topic}` : '',
+    libraryBrief(step.data.site) ? `Started from the library. ${libraryBrief(step.data.site)}` : '',
     current.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : '',
     `What the person wants: ${prompt}`,
   ].filter(Boolean);

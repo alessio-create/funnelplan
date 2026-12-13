@@ -8,9 +8,13 @@ import {
 import { KindChip } from './nodes.tsx';
 import { layout } from './flow.ts';
 import { PagePreview } from './Feed.tsx';
+import {
+  FUNNEL_KINDS, INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, SECTION_ADVICE, WEBSITE_KINDS,
+  blueprint, buildSite, kindLabel, leftOut, libraryPage, nextKinds, type IndustryId, type PageKindId, type ProjectId,
+} from './library.ts';
 
-/** What the site board shows: whose site, the page open in the panel, and whether the section picker is up. */
-export type SiteView = { step: string; page: string | null; picker: boolean };
+/** What the site board shows: whose site, the page open in the panel, and which picker is up (true: sections, 'page': pages). */
+export type SiteView = { step: string; page: string | null; picker: boolean | 'page' };
 
 // ---------- Section mockups: each type drawn with bars, boxes and pills, in greys only ----------
 const I = ({ k = 'b', w, h, s }: { k?: string; w?: number | string; h?: number; s?: CSSProperties }) => <i className={k} style={{ width: w, height: h, ...s }} />;
@@ -94,7 +98,7 @@ const PageCard = memo(function PageCard({ data, selected }: NodeProps<PageNode>)
         <KindChip kind={root ? chip.kind : 'page'} emoji={root ? chip.emoji : undefined} size={16} />
         <div className="card-name">
           <div className="site-card-title">{title || 'Untitled page'}</div>
-          <div className="card-kind">{root ? 'Entry page' : page.kind || 'Page'} · {page.sections.length} section{page.sections.length === 1 ? '' : 's'}</div>
+          <div className="card-kind">{root ? 'Entry page' : kindLabel(page.kind) || 'Page'} · {page.sections.length} section{page.sections.length === 1 ? '' : 's'}</div>
         </div>
       </div>
       {page.sections.length ? page.sections.map((s) => (
@@ -132,10 +136,14 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
   const site: Site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
   const root = siteRoot(site)!;
   const titleOf = (p: SitePage) => (p.id === root.id ? d.label : p.title);
-  const setPages = (fn: (pages: SitePage[]) => SitePage[]) => onData({ site: { pages: fn(site.pages) } });
+  const setPages = (fn: (pages: SitePage[]) => SitePage[]) => onData({ site: { ...site, pages: fn(site.pages) } });
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(true);
   const [ask, setAsk] = useState('');
+  // The library a blank site starts from: project type and industry, remembered on the site once started.
+  const [lib, setLib] = useState<{ project: ProjectId; industry: IndustryId }>({
+    project: PROJECT_IDS.find((x) => x === site.project) ?? 'website', industry: INDUSTRY_IDS.find((x) => x === site.industry) ?? 'general' });
+  const [skipStart, setSkipStart] = useState(false);
   const rf = useReactFlow();
 
   const tree = treeOrder(site);
@@ -169,13 +177,18 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
   const target = page ?? root;
   const updatePage = (id: string, patch: Partial<SitePage>) => setPages((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const setSections = (id: string, fn: (s: Section[]) => Section[]) => setPages((ps) => ps.map((p) => (p.id === id ? { ...p, sections: fn(p.sections) } : p)));
-  const addPage = () => {
+  const parentPage = page && !page.utility ? page : root;
+  /** A page of a library kind arrives with its sections, in the site's industry words; no kind is a blank page. */
+  const addPage = (kind?: PageKindId) => {
     if (site.pages.length >= 60) return;
-    const parent = page && !page.utility ? page.id : root.id;
     const id = newId();
-    setPages((ps) => [...ps, { id, title: 'New page', parentId: parent, sections: [] }]);
+    const lp = kind && libraryPage(kind, site.industry);
+    setPages((ps) => [...ps, { id, title: lp ? lp.title : 'New page', ...(kind && { kind }), parentId: parentPage.id, sections: lp ? lp.sections.map((x) => ({ id: newId(), ...x })) : [] }]);
     setView({ ...view, page: id, picker: false });
   };
+  const showStart = tree.length === 1 && !root.sections.length && !skipStart && !busy;
+  const plan = blueprint(lib.project, lib.industry);
+  const startLibrary = () => onData({ site: buildSite(lib.project, lib.industry, d.label, d.site) });
   const addSection = (type: SectionType) => {
     if (target.sections.length >= 40) return;
     const id = newId();
@@ -213,7 +226,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
           <button className="ghost icon small" aria-label="Redo" title="Redo" disabled={!redo.can} onClick={redo.run}><Redo2 size={14} /></button>
         </div>
 
-        {trayOpen && (
+        {trayOpen && !showStart && (
           <div className="site-tray" aria-label="Standard pages">
             <span className="pop-label">Standard pages</span>
             {UTILITY_KINDS.map((k) => {
@@ -226,7 +239,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
         )}
 
         <form className={`studio site-bar${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <button type="button" className="ghost small" onClick={addPage} title={`Add a page under ${titleOf(page && !page.utility ? page : root)}`}><FilePlus2 size={14} /> Page</button>
+          <button type="button" className="ghost small" onClick={() => setView({ ...view, picker: 'page' })} title={`Add a page under ${titleOf(parentPage)}`}><FilePlus2 size={14} /> Page</button>
           <button type="button" className="ghost small" onClick={() => setView({ ...view, page: target.id, picker: true })} title={`Add a section to ${titleOf(target)}`}><ListPlus size={14} /> Section</button>
           <button type="button" className={`ghost small${trayOpen ? ' on' : ''}`} aria-pressed={trayOpen} onClick={() => setTrayOpen(!trayOpen)}>Standard pages</button>
           <span className="bar-sep" />
@@ -252,7 +265,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
           <div className="d-body-scroll">
             <textarea className="d-title" rows={1} value={titleOf(page)} aria-label="Page title"
               onChange={(e) => (page.id === root.id
-                ? onData({ label: e.target.value, site: { pages: site.pages.map((p) => (p.id === root.id ? { ...p, title: e.target.value } : p)) } })
+                ? onData({ label: e.target.value, site: { ...site, pages: site.pages.map((p) => (p.id === root.id ? { ...p, title: e.target.value } : p)) } })
                 : updatePage(page.id, { title: e.target.value }))} />
             <section className="site-fields">
               {!page.utility && <label>Kind<input value={page.kind ?? ''} placeholder="landing, about, pricing, contact…" onChange={(e) => updatePage(page.id, { kind: e.target.value || undefined })} /></label>}
@@ -290,7 +303,63 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
         </aside>
       )}
 
-      {view.picker && (
+      {showStart && (
+        <div className="lib-start" role="region" aria-label="Start from a library">
+          <h2>Start from a library</h2>
+          <p>Pick what you are building and for whom. Every page arrives with its sections, ready to write.</p>
+          <div className="lib-projects" role="radiogroup" aria-label="Project type">
+            {PROJECT_IDS.map((id) => (
+              <button key={id} role="radio" aria-checked={lib.project === id} className={`lib-project${lib.project === id ? ' on' : ''}`} onClick={() => setLib({ ...lib, project: id })}>
+                <span className="lib-name"><TreeIcon parents={blueprint(id, lib.industry).map((x) => x.parent)} /><b>{PROJECTS[id].label}</b></span><small>{PROJECTS[id].description}</small>
+              </button>
+            ))}
+          </div>
+          <div className="lib-industries" role="radiogroup" aria-label="Industry">
+            {INDUSTRY_IDS.map((id) => (
+              <button key={id} role="radio" aria-checked={lib.industry === id} className={`tray-chip${lib.industry === id ? ' on' : ''}`} onClick={() => setLib({ ...lib, industry: id })}>{INDUSTRIES[id].label}</button>
+            ))}
+          </div>
+          {INDUSTRIES[lib.industry].note && <p className="lib-note">{INDUSTRIES[lib.industry].note}</p>}
+          <div className="lib-go">
+            <span className="num lib-preview">{PAGE_KINDS[plan[0].kind].label}{plan.length > 1 && ` + ${plan.length - 1} page${plan.length > 2 ? 's' : ''}`}, {plan.reduce((n, x) => n + x.sections.length, 0)} sections</span>
+            <span className="spacer" />
+            <button className="ghost" onClick={() => { setSkipStart(true); askRef.current?.focus(); }}><Sparkles size={14} /> Describe it to Claude</button>
+            <button className="ghost" onClick={() => setSkipStart(true)}>Start empty</button>
+            <button className="primary" onClick={startLibrary}>Start</button>
+          </div>
+        </div>
+      )}
+
+      {view.picker === 'page' && (
+        <div className="modal-back" onClick={() => setView({ ...view, picker: false })}>
+          <div className="modal wide site-picker" role="dialog" aria-modal="true" aria-labelledby="page-picker-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="page-picker-title">Add a page under {titleOf(parentPage) || 'this page'}<span className="spacer" />
+              <button className="ghost icon small" aria-label="Close" onClick={() => setView({ ...view, picker: false })}><X size={15} /></button></h2>
+            <div className="kind-scroll">
+              {([['Suggested', nextKinds(parentPage.kind, site.project)], ['Website', WEBSITE_KINDS], ['Funnel', FUNNEL_KINDS]] as const)
+                .map(([group, list]) => [group, list.filter((k) => !leftOut(site.industry).includes(k))] as const).filter(([, list]) => list.length).map(([group, list], g) => (
+                <section key={group}>
+                  <span className="pop-label">{group}</span>
+                  <div className="kind-grid">
+                    {list.map((k, i) => {
+                      const lp = libraryPage(k, site.industry);
+                      return (
+                        <button key={k} className="kind-tile" autoFocus={!g && !i} onClick={() => addPage(k)}>
+                          <b>{lp.title}</b><small>{PAGE_KINDS[k].description}</small>
+                          <span className="kind-mocks">{lp.sections.map((x, j) => <span key={j} className="mk-mini"><SectionMock type={x.type} /></span>)}</span>
+                        </button>
+                      );
+                    })}
+                    {group === 'Website' && <button className="kind-tile" onClick={() => addPage()}><b>Blank page</b><small>An empty page: add its sections yourself.</small></button>}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {view.picker === true && (
         <div className="modal-back" onClick={() => setView({ ...view, picker: false })}>
           <div className="modal wide site-picker" role="dialog" aria-modal="true" aria-labelledby="picker-title" onClick={(e) => e.stopPropagation()}>
             <h2 id="picker-title">Add a section to {titleOf(target) || 'this page'}<span className="spacer" />
@@ -340,7 +409,9 @@ function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange,
           </label>
           <label>Title<input value={s.title} onChange={(e) => onChange({ title: e.target.value })} /></label>
           <label>Copy<textarea rows={4} value={s.copy ?? ''} placeholder="The words of this block" onChange={(e) => onChange({ copy: e.target.value || undefined })} /></label>
+          <Advice title="How to write it" tips={SECTION_ADVICE[s.type].copy} />
           <label>Visual notes<textarea rows={2} value={s.visual ?? ''} placeholder="Image, layout, style" onChange={(e) => onChange({ visual: e.target.value || undefined })} /></label>
+          <Advice title="How to show it" tips={SECTION_ADVICE[s.type].visual} />
           <div className="grid2">
             <label>Button<input value={s.cta?.text ?? ''} placeholder="Button text" onChange={(e) => setCta({ text: e.target.value })} /></label>
             <label>Goes to
@@ -356,4 +427,18 @@ function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange,
       )}
     </div>
   );
+}
+
+/** Tips for a section, folded away until asked for. */
+const Advice = ({ title, tips }: { title: string; tips: string[] }) => (
+  <details className="advice"><summary>{title}</summary><ul>{tips.map((x) => <li key={x}>{x}</li>)}</ul></details>
+);
+
+/** A project's page tree drawn tiny: one row of boxes per level. */
+function TreeIcon({ parents }: { parents: (number | null)[] }) {
+  const depth: number[] = [];
+  parents.forEach((p, i) => { depth[i] = p === null ? 0 : depth[p] + 1; });
+  const rows: number[] = [];
+  for (const d of depth) rows[Math.min(d, 2)] = (rows[Math.min(d, 2)] ?? 0) + 1;
+  return <span className="lib-tree" aria-hidden="true">{rows.map((n, r) => <span key={r}>{Array.from({ length: n }, (_, i) => <i key={i} />)}</span>)}</span>;
 }

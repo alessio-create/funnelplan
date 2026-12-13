@@ -850,3 +850,44 @@ textarea::-webkit-resizer { background: transparent; }
 .d-sections .claude-btn .num, .feed-site .num { margin-left: 4px; color: var(--muted); }
 .feed-site { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .feed-site .feed-sections { margin: 0; flex-basis: 100%; }
+
+/* ================= Libraries: start a site from a project type and an industry ================= */
+.lib-start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(680px, calc(100% - 48px)); max-height: calc(100% - 150px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+.lib-start h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.015em; }
+.lib-start p { margin: -6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.lib-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 8px; }
+.lib-project { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 9px 11px; border-radius: 10px; text-align: left;
+  border: 1px solid var(--line); background: var(--raise); color: var(--text); }
+.lib-project:hover { border-color: var(--line-strong); background: var(--hover); }
+.lib-project.on { border-color: #d6d6d6; }
+.lib-name { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
+.lib-project b { min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-project small { max-width: 100%; font-size: 11.5px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-tree { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 30px; height: 16px; flex: none; overflow: hidden; }
+.lib-tree span { display: flex; gap: 1.5px; }
+.lib-tree i { flex: none; width: 5px; height: 4px; border-radius: 1.5px; background: #5a5a5a; }
+.lib-tree span:first-child i { background: #8a8a8a; }
+.lib-industries { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-note { margin: 0 !important; font-size: 12px !important; color: var(--muted); }
+.lib-go { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--line); }
+.lib-preview { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* The page picker: suggested kinds first, then every kind by group, each with its sections in miniature. */
+.kind-scroll { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.kind-scroll section { display: flex; flex-direction: column; gap: 4px; }
+.kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.kind-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 10px 11px; border-radius: 10px; text-align: left;
+  border: 1px solid var(--line); background: var(--raise); color: var(--text); }
+.kind-tile:hover, .kind-tile:focus-visible { border-color: var(--line-strong); background: var(--hover); }
+.kind-tile b { max-width: 100%; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kind-tile small { max-width: 100%; font-size: 11.5px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.8em; }
+.kind-mocks { display: flex; flex-wrap: wrap; gap: 3px; max-width: 100%; max-height: 19px; overflow: hidden; margin-top: 2px; }
+.mk-mini { width: 30px; height: 19px; flex: none; overflow: hidden; }
+.mk-mini .mk { transform: scale(0.5); transform-origin: top left; }
+
+/* How to write a section: folded tips under its fields, quiet until opened. */
+.advice { margin-top: -4px; font-size: 12px; color: var(--muted); }
+.advice summary { cursor: pointer; width: fit-content; font-size: 11.5px; color: var(--faint); }
+.advice summary:hover, .advice[open] summary { color: var(--muted); }
+.advice ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; line-height: 1.45; }
