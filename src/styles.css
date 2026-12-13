@@ -757,3 +757,96 @@ textarea::-webkit-resizer { background: transparent; }
 .feed-todo { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
 .feed-todo h4 { margin: 0 0 6px; font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
 .feed-todo ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.5; }
+
+/* ================= Site board: the website behind a page card ================= */
+/* Section mockups: 60x38, greys only; bars (b, t = brighter title bar), pills (p), boxes (x, hi = lit box), circles (o). */
+.mk { width: 60px; height: 38px; flex: none; display: flex; flex-direction: column; padding: 4px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+.mk i { display: block; flex: none; height: 3px; border-radius: 1px; }
+.mk .b { background: #343434; }
+.mk .b.t { height: 4px; background: #5a5a5a; }
+.mk .p { height: 5px; border-radius: 99px; background: #8a8a8a; }
+.mk .x { background: #1f1f1f; border: 1px solid #2e2e2e; border-radius: 2px; height: auto; }
+.mk .x.hi { background: #262626; border-color: #4a4a4a; }
+.mk .o { border-radius: 50%; background: #3a3a3a; }
+.mk .line { height: 1px; background: #3a3a3a; }
+.mk .r { display: flex; gap: 3px; min-width: 0; }
+.mk .c { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mk .f { flex: 1; min-height: 0; }
+.mk .mid { align-items: center; justify-content: center; }
+.mk .c.mid { align-items: stretch; }
+.mk .ctr { align-items: center; justify-content: center; }
+.mk .end { justify-content: flex-end; }
+.mk .pad { padding: 2px; }
+.mk .x.c, .mk .x.r { height: auto; }
+.mk-cell { flex: 1; min-width: 0; display: flex; }
+.mk-cell > * { flex: 1; }
+.mk .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.mk .g3 .x { height: auto; }
+.mk .ctr-grid { display: grid; place-items: center; position: relative; }
+.mk .play { width: 0; height: 0; border-radius: 0; border-left: 7px solid #8a8a8a; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; background: none; }
+.mk .bar { position: absolute; left: 3px; right: 3px; bottom: 3px; width: auto; height: 2px; }
+.mk-big { width: 120px; height: 76px; flex: none; }
+.mk-big .mk { transform: scale(2); transform-origin: top left; }
+
+/* A section as a row: mockup, then its type and title. Never taller than 52px, text never spills. */
+.sec-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sec-text small { font: 500 10.5px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-text b { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The board covers the journey canvas; the journey stays mounted underneath. */
+.site-board { position: absolute; inset: 0; z-index: 6; display: flex; background: var(--bg); }
+.site-canvas { flex: 1; position: relative; min-width: 0; }
+.site-head { position: absolute; top: 14px; left: 14px; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 120px); padding: 4px 10px 4px 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
+.site-head .ghost:not(.small) { flex: none; }
+.site-name { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.site-head .num { margin: 0 4px 0 0; flex: none; color: var(--muted); }
+.site-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; overflow: hidden; }
+.site-card .card-head { height: 40px; flex: none; overflow: hidden; }
+.site-card-title { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.site-card .card-kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.react-flow__node-sitePage .react-flow__handle { opacity: 0 !important; pointer-events: none; }
+.sec-row { height: 52px; flex: none; display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); }
+.sec-row.empty { justify-content: center; border-style: dashed; background: none; font-size: 12px; color: var(--muted); }
+.react-flow__node-sitePage { cursor: pointer; }
+
+/* Standard pages: chips above the bar; a missing page is a dashed "+". */
+.site-tray { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.site-tray .pop-label { padding: 0 6px; white-space: nowrap; }
+.tray-chip { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font: 500 11.5px 'JetBrains Mono Variable', monospace; color: var(--text); white-space: nowrap; }
+.tray-chip:hover { background: var(--hover); }
+.tray-chip.on { border-color: #d6d6d6; }
+.tray-chip.missing { border-style: dashed; background: none; color: var(--muted); }
+.tray-chip.missing:hover { color: var(--text); }
+
+/* The site's floating bar: the Claude bar's place and look, with the board's own actions first. */
+.site-bar { padding-left: 7px; width: min(900px, calc(100% - 40px)); }
+.site-bar .ghost.small { flex: none; color: var(--text); }
+.site-bar .ghost.small.on { background: var(--hover); }
+.bar-sep { width: 1px; height: 22px; flex: none; background: var(--line-strong); margin: 0 4px; }
+
+/* The page panel. */
+.site-detail { height: 100%; }
+.site-fields { gap: 10px !important; }
+.site-fields label { gap: 6px; }
+.sec-edit { border: 1px solid var(--line); border-radius: 10px; background: var(--raise); }
+.sec-edit.open { border-color: var(--line-strong); }
+.sec-edit-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 6px; }
+.sec-edit-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; text-align: left; }
+.sec-fields { display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 12px; }
+.sec-fields textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 9px 11px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; }
+.sec-fields textarea:focus { border-color: var(--line-strong); }
+.detail .sec-fields input:not([type='checkbox']), .detail .sec-fields select { background: var(--surface-2); }
+
+/* Section picker: every type as a mockup tile. */
+.modal.site-picker { width: min(660px, calc(100% - 32px)); max-height: calc(100vh - 48px); }
+.picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; overflow-y: auto; padding: 2px 4px 2px 2px; }
+.picker-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 12.5px; }
+.picker-tile:hover, .picker-tile:focus-visible { border-color: var(--line-strong); background: var(--hover); }
+.picker-tile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* The journey panel and Feed: the page's sections, then the way into its site. */
+.d-sec-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.d-sec-list li { display: flex; align-items: center; gap: 9px; }
+.d-sections .claude-btn .num, .feed-site .num { margin-left: 4px; color: var(--muted); }
+.feed-site { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.feed-site .feed-sections { margin: 0; flex-basis: 100%; }

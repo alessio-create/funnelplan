@@ -1,5 +1,45 @@
-import { answerOf, hasSections, type AppNode, type MapDoc } from './model.ts';
+import { SECTION_NAMES, UTILITY_NAMES, answerOf, hasSections, treeOrder, type AppNode, type MapDoc, type Section, type Site } from './model.ts';
 import { platformOf } from './platforms.ts';
+
+const one = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * The website behind a page card: the root page's sections, then every other page in tree order (indented under its
+ * parent) with its sections, then the standard pages. Each section: type, title, copy, visual notes, button and target.
+ * Two parts: the root page's own lines, and the rest of the site, so the page's copy can sit between them.
+ */
+function siteLines(site?: Site): [string[], string[]] {
+  if (!site) return [[], []];
+  const titleOf = (id: string) => site.pages.find((p) => p.id === id)?.title;
+  const sections = (list: Section[], ind: string) => list.flatMap((s) => {
+    const name = SECTION_NAMES[s.type];
+    const head = one(s.title).toLowerCase() === name.toLowerCase() ? name : `${name}: ${one(s.title)}`;
+    const out = [`${ind}- ${head}`];
+    if (s.copy) out.push(`${ind}  Copy: ${s.copy.trim().replace(/\n+/g, `\n${ind}    `)}`);
+    if (s.visual) out.push(`${ind}  Visual: ${one(s.visual)}`);
+    if (s.cta) out.push(`${ind}  Button: "${one(s.cta.text)}"${s.cta.to ? ` → ${titleOf(s.cta.to) ? `the ${one(titleOf(s.cta.to)!)} page` : s.cta.to}` : ''}`);
+    return out;
+  });
+  const [root, ...rest] = treeOrder(site);
+  const own: string[] = [];
+  const out: string[] = [];
+  if (root?.page.goal) own.push(`What this page must get done: ${one(root.page.goal)}`);
+  if (root?.page.sections.length) own.push('Sections, top to bottom:', ...sections(root.page.sections, ''));
+  if (rest.length) {
+    out.push('Other pages of this website, each indented under the page it hangs from:');
+    for (const { page, depth } of rest) {
+      const ind = '  '.repeat(depth - 1);
+      out.push(`${ind}- ${one(page.title) || 'Untitled page'}${page.kind ? ` (${one(page.kind)})` : ''}${page.goal ? `. Goal: ${one(page.goal)}` : ''}${page.url ? `. Live at ${page.url}` : ''}`);
+      out.push(...sections(page.sections, `${ind}  `));
+    }
+  }
+  const std = site.pages.filter((p) => p.utility);
+  if (std.length) {
+    out.push('Standard pages of this website:');
+    for (const p of std) out.push(`- ${UTILITY_NAMES[p.utility!]}: ${one(p.title)}`, ...sections(p.sections, '  '));
+  }
+  return [own, out];
+}
 
 /**
  * The map as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor…): the pages to build in the order
@@ -12,7 +52,6 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
   const pages = pieces.filter((n) => n.type === 'step' && hasSections(n.data.kind));
   if (!pages.length) return null;
 
-  const one = (s: string) => s.replace(/\s+/g, ' ').trim();
   const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? one(n.data.label) : id; };
   const leadsTo = (id: string) => doc.edges.filter((e) => e.source === id && byId.has(e.target) && !e.data?.dashed)
     .map((e) => `${name(e.target)}${answerOf(e.label) ? ` (if ${answerOf(e.label)})` : typeof e.label === 'string' && e.label ? ` (${one(e.label)})` : ''}`);
@@ -30,8 +69,10 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
     if (p.data.url) out.push(`It is live at ${p.data.url}: keep what works there.`);
     const arrive = from(p.id);
     if (arrive.length) out.push(`Visitors arrive from: ${arrive.join(', ')}`);
-    if (p.data.sections?.length) out.push('Sections, top to bottom:', ...p.data.sections.map((s) => `- ${one(s)}`));
+    const [own, site] = siteLines(p.data.site);
+    out.push(...own);
     out.push(p.data.body ? `Copy, use it as written:\n${p.data.body.trim()}` : 'Copy: write it to fit the purpose and the sections.');
+    out.push(...site);
     const next = leadsTo(p.id);
     if (next.length) out.push(`Next in the journey: ${next.join(', ')}`);
     if (p.data.todo?.length) out.push('Notes for this page:', ...p.data.todo.map((t) => `- ${one(t)}`));

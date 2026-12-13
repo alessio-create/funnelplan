@@ -33,15 +33,93 @@ export type Color = keyof typeof COLORS;
 // note = one-line description on the card; body = the real content (the email, the ad...) written in the feed.
 // rate (0-1) and days are the piece's own numbers for the journey simulation.
 // platform: an id from platforms.ts, or 'none'; unset = detected from the words.
-// sections: the blocks of a page or form, top to bottom (Hero, Benefits, FAQ...), what a site builder needs.
+// site: the website a page or form opens into: its pages as a tree, each with its sections top to bottom.
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 export type StepData = {
   label: string; kind: Kind; color: Color; note?: string; body?: string; emoji?: string; done?: boolean;
-  rate?: number; days?: number; platform?: string; comments?: Comment[]; sections?: string[]; url?: string; todo?: string[];
+  rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
 };
 /** Pieces that are built as pages on the site, so they have sections and go into the build prompt. */
 export const hasSections = (k: Kind) => k === 'page' || k === 'form';
+
+// ---------- The website behind a page card ----------
+export const SECTION_TYPES = ['hero', 'features', 'testimonials', 'cta', 'pricing', 'faq', 'form', 'video', 'steps', 'stats', 'comparison', 'before-after', 'logo-ticker', 'gallery', 'team', 'blog-list', 'contact', 'countdown', 'banner', 'footer', 'custom'] as const;
+export type SectionType = (typeof SECTION_TYPES)[number];
+/** cta.to: a SitePage id of the same site, or an https URL. */
+export type Section = { id: string; type: SectionType; title: string; copy?: string; visual?: string; cta?: { text: string; to?: string } };
+export const UTILITY_KINDS = ['not-found', 'privacy', 'cookies', 'terms'] as const;
+export type UtilityKind = (typeof UTILITY_KINDS)[number];
+/** The root page (parentId null, not utility) is the page the journey card stands for. */
+export type SitePage = { id: string; title: string; kind?: string; parentId: string | null; sections: Section[]; url?: string; goal?: string; utility?: UtilityKind };
+export type Site = { pages: SitePage[] };
+
+export const SECTION_NAMES: Record<SectionType, string> = {
+  hero: 'Hero', features: 'Features', testimonials: 'Testimonials', cta: 'Call to action', pricing: 'Pricing', faq: 'FAQ', form: 'Form',
+  video: 'Video', steps: 'Steps', stats: 'Stats', comparison: 'Comparison', 'before-after': 'Before and after', 'logo-ticker': 'Logo strip',
+  gallery: 'Gallery', team: 'Team', 'blog-list': 'Blog list', contact: 'Contact', countdown: 'Countdown', banner: 'Banner', footer: 'Footer', custom: 'Custom',
+};
+export const UTILITY_NAMES: Record<UtilityKind, string> = { 'not-found': '404', privacy: 'Privacy', cookies: 'Cookies', terms: 'Terms' };
+
+// First match wins: the specific kinds before the broad ones (a "Book a call" button is a call to action, "Proof" is testimonials).
+const GUESS: [RegExp, SectionType][] = [
+  [/footer/, 'footer'], [/\bfaq\b|frequently asked/, 'faq'], [/pric/, 'pricing'], [/testimonial|review|proof|case stud/, 'testimonials'],
+  [/video|\bvsl\b/, 'video'], [/comparison|compare|\bvs\b/, 'comparison'], [/\bsteps?\b|how it works|how .* works|process/, 'steps'],
+  [/\bstats?\b|results|numbers/, 'stats'], [/contact/, 'contact'], [/\bform\b|opt-?in|sign[- ]?up|subscribe/, 'form'],
+  [/\bteam\b|\babout\b/, 'team'], [/feature|benefit|what you get|services/, 'features'], [/hero|headline/, 'hero'],
+  [/\bcta\b|call to action|\bbook\b|\bjoin\b/, 'cta'],
+];
+/** A section's type from its name: "Hero with the offer" is a hero, "Testimonials" testimonials, anything else custom. */
+export const guessType = (title: string): SectionType => GUESS.find(([re]) => re.test(title.toLowerCase()))?.[1] ?? 'custom';
+
+/** The page the journey card stands for. */
+export const siteRoot = (site?: Site) => site?.pages.find((p) => p.parentId === null && !p.utility);
+export const rootSections = (d: StepData): Section[] => siteRoot(d.site)?.sections ?? [];
+
+/** Non-utility pages in tree order (a page, then its children), with their depth; the root is first. */
+export function treeOrder(site?: Site): { page: SitePage; depth: number }[] {
+  if (!site) return [];
+  const out: { page: SitePage; depth: number }[] = [];
+  const walk = (p: SitePage, depth: number) => {
+    out.push({ page: p, depth });
+    for (const c of site.pages) if (c.parentId === p.id && !c.utility) walk(c, depth + 1);
+  };
+  const root = siteRoot(site);
+  if (root) walk(root, 0);
+  return out;
+}
+
+/**
+ * The root page's sections replaced by `list` (types guessed from titles when missing); the other pages stay.
+ * A site left with nothing but an empty root page is no site at all.
+ */
+export function withRootSections(site: Site | undefined, label: string, list: { type?: string; title: string; copy?: string }[]): Site | undefined {
+  const sections = list.slice(0, 40).map((s, i) => compact({
+    id: `s${i + 1}`, type: (SECTION_TYPES as readonly string[]).includes(s.type ?? '') ? (s.type as SectionType) : guessType(String(s.title ?? '')),
+    title: String(s.title ?? '').slice(0, 120), copy: typeof s.copy === 'string' ? s.copy.slice(0, 4000) || undefined : undefined,
+  })).filter((s) => s.title.trim());
+  const root = siteRoot(site);
+  const pages = root ? site!.pages.map((p) => (p === root ? { ...p, sections } : p)) : [{ id: 'home', title: label, parentId: null, sections }, ...(site?.pages ?? [])];
+  return pages.length === 1 && !sections.length ? undefined : sanitizeSite({ pages });
+}
+
+/**
+ * A planned site (from Claude or the MCP server): pages whose `parent` is another page's id or title; the first page
+ * without a parent is the root. Standard pages and the root's address carry over from the current site.
+ */
+export function planToSite(plan: { id?: string; title: string; kind?: string; parent?: string; goal?: string; sections: { type?: string; title: string; copy?: string }[] }[], prev?: Site): Site | undefined {
+  const ids = plan.map((p, i) => (p.id && /^[\w-]{1,40}$/.test(p.id) ? p.id : `p${i + 1}`));
+  const byRef = new Map<string, string>();
+  plan.forEach((p, i) => { byRef.set(p.title.trim().toLowerCase(), ids[i]); byRef.set(ids[i], ids[i]); if (p.id) byRef.set(p.id, ids[i]); });
+  const root = siteRoot(prev);
+  const pages = plan.map((p, i) => {
+    const parent = p.parent ? byRef.get(p.parent) ?? byRef.get(p.parent.trim().toLowerCase()) : undefined;
+    const sections = withRootSections(undefined, p.title, p.sections)?.pages[0].sections ?? [];
+    return compact({ id: ids[i], title: p.title, kind: p.kind || undefined, parentId: parent && parent !== ids[i] ? parent : null, sections, goal: p.goal || undefined,
+      url: i === 0 ? root?.url : undefined });
+  });
+  return sanitizeSite({ pages: [...pages, ...(prev?.pages.filter((p) => p.utility) ?? [])] });
+}
 export type DecisionData = { label: string; rate?: number };
 export type LaneData = { label: string; color: Color };
 export type NoteData = { text: string };
@@ -111,11 +189,68 @@ const comments = (v: unknown) => {
     .map((c) => compact({ id: str(c.id, 40) || Math.random().toString(36).slice(2, 10), text: str(c.text, 2000), at: num(c.at), by: c.by === 'claude' ? ('claude' as const) : undefined }));
   return list.length ? list : undefined;
 };
-const sections = (v: unknown) => {
-  if (!Array.isArray(v)) return undefined;
-  const list = v.slice(0, 40).filter((x) => typeof x === 'string').map((x) => str(x, 120)).filter(Boolean);
-  return list.length ? list : undefined;
-};
+const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
+const pageId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '');
+
+/**
+ * Every site from outside passes through here. Unknown section types become "custom" (the words are kept), button
+ * targets must be a page of the same site or an https address, and the pages always form one tree under one root:
+ * a lost or looping parent hangs the page under the root. At most 60 pages and 40 sections a page.
+ */
+export function sanitizeSite(raw: unknown): Site | undefined {
+  const r = obj(raw);
+  if (!Array.isArray(r.pages)) return undefined;
+  const seen = new Set<string>();
+  const kinds = new Set<string>();
+  const pages = r.pages.slice(0, 60).map(obj).flatMap((p, i) => {
+    let id = pageId(p.id) || `p${i + 1}`;
+    while (seen.has(id)) id = `${id}x`.slice(-40);
+    const utility = (UTILITY_KINDS as readonly string[]).includes(p.utility as string) ? (p.utility as UtilityKind) : undefined;
+    if (utility && kinds.has(utility)) return [];
+    if (utility) kinds.add(utility);
+    seen.add(id);
+    return [{ p, id, utility }];
+  });
+  const plain = pages.filter((x) => !x.utility).map((x) => x.id);
+  if (!plain.length) return undefined;
+  const parentOf = new Map(pages.map(({ p, id, utility }) => [id, !utility && plain.includes(p.parentId as string) && p.parentId !== id ? (p.parentId as string) : null]));
+  const rootId = plain.find((id) => parentOf.get(id) === null) ?? plain[0];
+  parentOf.set(rootId, null);
+  for (const id of plain) {
+    if (id === rootId) continue;
+    // Walk up: a page that never reaches the root (no parent, or a loop) hangs under the root.
+    const path = new Set([id]);
+    let up = parentOf.get(id);
+    while (up && up !== rootId && !path.has(up)) { path.add(up); up = parentOf.get(up); }
+    if (up !== rootId) parentOf.set(id, rootId);
+  }
+  const ids = new Set(pages.map((x) => x.id));
+  const target = (v: unknown) => (typeof v === 'string' && ids.has(v) ? v : httpsUrl(v));
+  return {
+    pages: pages.map(({ p, id, utility }) => {
+      const sids = new Set<string>();
+      const sections = (Array.isArray(p.sections) ? p.sections : []).slice(0, 40).map(obj).map((s, j) => {
+        let sid = pageId(s.id) || `s${j + 1}`;
+        while (sids.has(sid)) sid = `${sid}x`.slice(-40);
+        sids.add(sid);
+        const c = obj(s.cta);
+        const cta = str(c.text, 80).trim() ? compact({ text: str(c.text, 80), to: target(c.to) }) : undefined;
+        return compact({
+          id: sid, type: (SECTION_TYPES as readonly string[]).includes(s.type as string) ? (s.type as SectionType) : 'custom',
+          title: str(s.title, 120), copy: str(s.copy, 4000) || undefined, visual: str(s.visual, 1000) || undefined, cta,
+        });
+      });
+      return compact({
+        id, title: str(p.title, 120), kind: str(p.kind, 40) || undefined, parentId: parentOf.get(id) ?? null, sections,
+        url: webUrl(p.url), goal: str(p.goal, 300) || undefined, utility,
+      });
+    }),
+  };
+}
+
+/** A map saved before sites existed: its `sections: string[]` become the root page of a one-page site. */
+const legacySite = (v: unknown, label: string) =>
+  Array.isArray(v) ? withRootSections(undefined, str(label, 120), v.filter((x) => typeof x === 'string' && x.trim()).map((title) => ({ title }))) : undefined;
 const lines = (v: unknown, max: number, len: number) => {
   if (!Array.isArray(v)) return undefined;
   const list = v.slice(0, max).filter((x) => typeof x === 'string').map((x) => str(x, len)).filter(Boolean);
@@ -142,7 +277,7 @@ function cleanNode(raw: unknown): AppNode | null {
           note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, emoji: str(d.emoji, 8) || undefined,
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
-          sections: sections(d.sections), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
+          site: sanitizeSite(d.site) ?? legacySite(d.sections, str(d.label)), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
         }),
       };
     case 'decision':

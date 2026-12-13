@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { answerOf, type AppEdge, type AppNode, type LaneNode } from './model.ts';
+import { answerOf, rootSections, type AppEdge, type AppNode, type LaneNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -124,7 +124,7 @@ export function estimateHeight(n: AppNode): number {
   const lines = (text: string, perLine: number, max: number) => Math.min(max, Math.max(1, Math.ceil(text.length / perLine)));
   let h = 66 + (lines(d.label, 22, 3) - 1) * 18;
   if (d.note) h += 10 + lines(d.note, 40, 3) * 19;
-  if (d.sections?.some((x) => x.trim()) && (d.kind === 'page' || d.kind === 'form')) h += 41;
+  if (rootSections(d).length && (d.kind === 'page' || d.kind === 'form')) h += 41;
   if (d.kind !== 'goal' || d.comments?.length || d.rate !== undefined) h += 34;
   if (d.comments?.length) h += 56;
   return h;

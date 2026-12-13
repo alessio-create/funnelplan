@@ -1,4 +1,4 @@
-import { KIND_COLOR, KIND_KEYS, hasSections, makeEdge, type AppEdge, type AppNode, type Kind, type MapDoc, type StepNode } from './model.ts';
+import { KIND_COLOR, KIND_KEYS, SECTION_TYPES, hasSections, makeEdge, planToSite, rootSections, treeOrder, withRootSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Site, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
 import { estimateHeight, feedOrder, layout } from './flow.ts';
 
@@ -60,6 +60,11 @@ export async function claudeStatus(): Promise<{ connected: boolean; version?: st
 }
 
 
+const SECTION_ITEM = {
+  type: 'object', additionalProperties: false, required: ['type', 'title'],
+  properties: { type: { type: 'string', enum: [...SECTION_TYPES] }, title: { type: 'string' } },
+} as const;
+
 const MAP_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -79,7 +84,7 @@ const MAP_SCHEMA = {
           kind: { type: 'string', enum: [...KIND_KEYS, 'decision'] },
           description: { type: 'string' },
           platform: { type: 'string', enum: ['', ...PLATFORMS.map((p) => p.id)] },
-          sections: { type: 'array', items: { type: 'string' } },
+          sections: { type: 'array', items: SECTION_ITEM },
         },
       },
     },
@@ -109,10 +114,12 @@ Rules:
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
-- For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7 short names, such as Hero, Benefits, How it works, Testimonials, FAQ, Call to action). Leave it empty for every other piece.
+- For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.
 - Write in the language the person used.`;
 
-type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: string[] };
+type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: { type: string; title: string }[] };
+/** Claude's sections, whatever came back: only objects with a title count. */
+const aiSections = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && typeof x.title === 'string' && x.title.trim()) : []) as { type?: string; title: string }[];
 export type AiMap = { name: string; description: string; nodes: AiNode[]; edges: { source: string; target: string; label: string; dashed: boolean }[] };
 
 /** Untrusted model output -> nodes and edges, keeping positions of pieces that already exist. */
@@ -126,7 +133,7 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
     // Sized like the cards will be, so a map drawn by Claude opens with no card on top of another.
     clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : {
       id: n.id, w: 264,
-      h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, sections: Array.isArray(n.sections) ? n.sections : undefined } }),
+      h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, site: withRootSections(undefined, '', aiSections(n.sections)) } }),
     })),
     edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed })),
   );
@@ -144,8 +151,7 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
       data: {
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
-        sections: hasSections(kind) && Array.isArray(n.sections) && n.sections.length
-          ? n.sections.filter((x) => typeof x === 'string' && x.trim()).slice(0, 40).map((x) => x.slice(0, 120)) : prevData?.sections,
+        site: hasSections(kind) && aiSections(n.sections).length ? withRootSections(prevData?.site, label, aiSections(n.sections)) : prevData?.site,
       },
     };
   });
@@ -170,7 +176,7 @@ function mapForPrompt(doc: MapDoc) {
       const n = byId.get(id)!;
       return n.type === 'decision'
         ? { id, label: n.data.label, kind: 'decision', description: '', platform: '', sections: [] }
-        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: (n as StepNode).data.sections ?? [] };
+        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: rootSections((n as StepNode).data).map((x) => ({ type: x.type, title: x.title })) };
     }),
     edges: doc.edges.map((e) => ({ source: e.source, target: e.target, label: typeof e.label === 'string' ? e.label : '', dashed: !!e.data?.dashed })),
   });
@@ -254,4 +260,61 @@ export async function writeStep(doc: MapDoc, stepId: string, instruction: string
   const out = await ask({ system: WRITE_SYSTEM, prompt: parts.join('\n\n') }, signal, (t) => { full += t; onText(full); });
   if (out.text && out.text !== full) onText(out.text);
   return out.text || full;
+}
+
+const SITE_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['pages'],
+  properties: {
+    pages: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['id', 'title', 'kind', 'parent', 'goal', 'sections'],
+        properties: {
+          id: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string' }, parent: { type: 'string' }, goal: { type: 'string' },
+          sections: {
+            type: 'array',
+            items: {
+              type: 'object', additionalProperties: false, required: ['type', 'title', 'copy'],
+              properties: { type: { type: 'string', enum: [...SECTION_TYPES] }, title: { type: 'string' }, copy: { type: 'string' } },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+const SITE_SYSTEM = `You plan the website behind one page of a customer-journey map in Sitemap Studio: its pages as a tree and the sections of each page, top to bottom.
+Rules:
+- The first page is the page the journey card stands for: its "parent" is empty. Every other page names its parent page's id in "parent".
+- A single landing page stays one page: only add pages the person asks for or the site clearly needs (about, services, pricing, contact...). At most 12 pages.
+- Each page: a short title, a "kind" in one or two words (landing, about, services, pricing, blog, contact...), its goal in one sentence, and 3 to 8 sections.
+- Each section: its type, a short title, and its copy: the real words for that block, short and ready to use.
+- Never invent prices, numbers, results, client names or testimonials. For a testimonials, stats or pricing section, write copy that says which real ones to add there.
+- Do not plan the 404, privacy, cookie or terms pages: the app adds those.
+- Write in the language of the map.`;
+
+/** Claude plans the website behind a page card: pages as a tree, sections with their copy. Standard pages are kept. */
+export async function drawSite(doc: MapDoc, stepId: string, prompt: string, signal: AbortSignal): Promise<Site> {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  if (!step || step.type !== 'step') throw new StudioError('Pick a page on the map first.');
+  const current = treeOrder(step.data.site).map(({ page }) => ({
+    id: page.id, title: page.title, kind: page.kind ?? '', parent: page.parentId ?? '', goal: page.goal ?? '',
+    sections: page.sections.map((s) => ({ type: s.type, title: s.title, copy: s.copy ?? '' })),
+  }));
+  const parts = [
+    `The map:\n${mapForPrompt(doc)}`,
+    `The page this website starts from: "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+    current.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : '',
+    `What the person wants: ${prompt}`,
+  ].filter(Boolean);
+  const out = await ask({ system: SITE_SYSTEM, prompt: parts.join('\n\n'), schema: SITE_SCHEMA }, signal, () => {});
+  let plan = (out.structured as { pages?: unknown } | undefined)?.pages;
+  if (!Array.isArray(plan)) { try { plan = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).pages; } catch { plan = null; } }
+  const pages = Array.isArray(plan) ? plan.filter((p) => p && typeof p === 'object' && typeof p.title === 'string' && p.title.trim()).slice(0, 60) : [];
+  const site = pages.length ? planToSite(pages.map((p) => ({ ...p, sections: aiSections(p.sections) })), step.data.site) : undefined;
+  if (!site) throw new StudioError('Claude returned no pages. Try describing the site differently.');
+  return site;
 }
