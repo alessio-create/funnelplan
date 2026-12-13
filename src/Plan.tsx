@@ -5,7 +5,7 @@ import {
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
-import { forecast, isChannel, simulate } from './sim.ts';
+import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
 import { count, money } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
@@ -118,6 +118,9 @@ export default function PlanView(p: Props) {
   const num = (v: string, min: number, max: number) => (v === '' ? undefined : Math.max(min, Math.min(max, Math.round(Number(v) || 0))));
   const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
   const total = f.total;
+  // What the forecast still rests on that nobody published and nobody typed.
+  const gaps = channels.filter((n) => { const o = reachOf(n, niche); return o.rateGap && !o.byClick && o.views > 0; }).length;
+  const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
 
   return (
     <div className="plan">
@@ -167,7 +170,7 @@ export default function PlanView(p: Props) {
                     <span className="kind">{KINDS[n.data.kind].name}{brand ? ` · ${brand}` : ''}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
-                    <Out label="Reach the goal" value={row && row.views > 0 ? count(row.reached) : '–'} how={`Of its clicks, the people who get to the goal within ${days} days`} />
+                    <Out label="Reach the goal" value={row && row.clicks > 0 ? count(row.reached) : '–'} how={`Of its clicks, the people who get to the goal within ${days} days`} />
                     <Out label="Cost per result" value={row && row.perResult !== null ? money(row.perResult, cur) : '–'} how="Budget / people who reach the goal" />
                   </ReachFields>
                   {!toGoal.has(n.id) && <p className="plan-note">No path from here to the goal yet: draw its arrows on the Map.</p>}
@@ -197,7 +200,11 @@ export default function PlanView(p: Props) {
               </p>
               {f.target === null && <p className="plan-note">Set how many people should reach the goal, at the top, to see the forecast against it.</p>}
               {!result.seen.size && <p className="plan-note">No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.</p>}
-              <p className="plan-note">A forecast from published averages and your own numbers, not a promise. The source is next to each number.</p>
+              {gaps > 0 && <p className="plan-note"><span className="short">{gaps === 1 ? 'One channel has' : `${gaps} channels have`} views but no click rate</span>, so {gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for it: type yours.</p>}
+              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{' '}
+                {examples > 0
+                  ? <><span className="short">{examples === 1 ? 'One step' : `${examples} steps`} after the click still {examples === 1 ? 'uses' : 'use'} an example number</span> (in amber below): replace {examples === 1 ? 'it' : 'them'} with yours.</>
+                  : 'Every number in it is yours or names its source.'}</p>
             </div>
           )}
         </section>

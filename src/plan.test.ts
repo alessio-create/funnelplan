@@ -76,13 +76,13 @@ test('the plan in words, for Claude: every number with where it comes from', () 
   assert.match(text, /^Project: Law firm intake\nGoal: Booked first calls\nTarget: 80 people reach the goal in 30 days\nTopic: Employment law\nAudience: Owners of small companies\nNiche: Legal\. Window: 30 days\./);
   // Meta in the legal niche: CPM has no legal figure (all industries), the click rate has one (1.77%).
   assert.match(text, /- Meta ads \(ad on Meta\): budget €400; cost per 1,000 views 19\.72 \(published: Superads 2026, all industries\); views 20,284; click rate 1\.77% \(published: LocaliQ 2026\); clicks 359; reach the goal /);
-  assert.match(text, /- Instagram posts \(social on Instagram\): posts 12; followers 12,000; views per post 3,225 \(published: Socialinsider 2026, all industries\); views 38,700; click rate 3% \(example assumption\); clicks 1,161/);
+  assert.match(text, /- Instagram posts \(social on Instagram\): posts 12; followers 12,000; views per post 3,225 \(published: Socialinsider 2026, all industries\); views 38,700; click rate unknown \(no published figure, none typed: it adds no clicks to the forecast\); clicks 0; reach the goal 0\n/);
   assert.match(text, /- TikTok ads \(ad on TikTok\): budget not set; cost per 1,000 views 4\.8 \(published: Lebesgue 2026, e-commerce data, no sample size\); views 0;/);
-  assert.match(text, /Totals: views 58,984; clicks 1,520; reach the goal [\d.]+; cost €400; cost per result €[\d.]+\nAgainst the target of 80: short by [\d.]+/);
+  assert.match(text, /Totals: views 58,984; clicks 359; reach the goal [\d.]+; cost €400; cost per result €[\d.]+\nAgainst the target of 80: short by [\d.]+/);
   assert.match(text, /- Landing page \(page\): 6\.3% \(published: Unbounce 2024\); 0\.2 days \(example assumption\)\n- Intake form \(form\): 40% \(yours\); 0\.2 days \(example assumption\)/);
   assert.deepEqual(forecast.rows.map((r) => r.id), ['meta', 'ig']);
-  // 359 + 1,161 clicks, 6.3% through the page, 40% through the form: 38.3, less the few still on their way when the window closes.
-  assert.ok(forecast.total.reached > 36 && forecast.total.reached < 38.4, String(forecast.total.reached));
+  // 359 clicks (Instagram has no click rate yet, so it adds none), 6.3% through the page, 40% through the form: 9.05, less the few still on their way when the window closes.
+  assert.ok(forecast.total.reached > 8.5 && forecast.total.reached < 9.06, String(forecast.total.reached));
 });
 
 test('the strategy request gives Claude the plan, the map and the current text, and forbids invented numbers', () => {

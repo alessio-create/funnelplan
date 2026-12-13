@@ -36,7 +36,9 @@ test('views come from the budget and the posts', () => {
   // Organic: posts x views per post, by follower bracket. 12 x 3,225 = 38,700.
   const posts = reachOf(step('ig', 'social', { platform: 'instagram', reach: { posts: 12, followers: 12000 } }));
   assert.deepEqual([posts.views, posts.perPost?.value, posts.perPost?.from], [38700, 3225, 'benchmark']);
-  near(posts.clicks, 38700 * 0.03, 1e-9);
+  // No click rate is published for organic posts: a gap, not a guess. No clicks until one is typed.
+  assert.deepEqual([posts.clicks, posts.rateGap], [0, true]);
+  near(reachOf(step('ig', 'social', { platform: 'instagram', rate: 0.01, reach: { posts: 12, followers: 12000 } })).clicks, 387, 1e-9);
   assert.equal(reachOf(step('ig', 'social', { platform: 'instagram', reach: { posts: 12, followers: 12000, views: 500 } })).views, 6000, 'your own views per post win');
   assert.equal(reachOf(step('ig', 'social', { platform: 'instagram', reach: { posts: 12, followers: 300 } })).views, 0, 'under 1,000 followers nothing is published: no views until you type yours');
   // With no posts, `views` alone: people reached once. Paid and organic add up.
@@ -82,7 +84,7 @@ test('a big campaign is capped at 20,000 journeys, with one scale on every count
 
 test('the forecast: a row per channel, totals, and the target', () => {
   const nodes: AppNode[] = [
-    meta({ budget: 400 }), step('ig', 'social', { platform: 'instagram', reach: { posts: 12, followers: 12000 } }),
+    meta({ budget: 400 }), step('ig', 'social', { platform: 'instagram', rate: 0.03, reach: { posts: 12, followers: 12000 } }),
     step('yt', 'ad', { platform: 'youtube', reach: { budget: 100 } }), step('p', 'page', { rate: 0.1 }), step('g', 'goal'),
   ];
   const edges = [...chain('meta', 'p', 'g'), ...chain('ig', 'p'), ...chain('yt', 'p')];

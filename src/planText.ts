@@ -58,7 +58,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
       mode === 'posts' && `views per post ${out.perPost ? count(out.perPost.value) : 'unknown'} (${!out.perPost && r.followers === undefined && bench('views', { platform: platformOf(n.data)?.id, followers: 10_000 }) ? 'published by follower bracket: followers not set' : origin(out.perPost, niche)})`,
       mode === 'list' && `people reached ${r.views === undefined ? 'not set' : count(r.views)}`,
       mode !== 'list' && `views ${count(src.views)}`,
-      `click rate ${pct(out.rate.value)} (${origin(out.rate, niche)})`,
+      out.rateGap ? 'click rate unknown (no published figure, none typed: it adds no clicks to the forecast)' : `click rate ${pct(out.rate.value)} (${origin(out.rate, niche)})`,
       `clicks ${count(src.clicks)}${src.emails > 1 ? ` across the ${src.emails} emails of its sequence` : ''}`,
       row && `reach the goal ${count(row.reached)}`,
       row?.perResult != null && `cost per result ${money(row.perResult, cur)}`,

@@ -95,9 +95,12 @@ export function reachOf(n: StepNode, niche: Niche = 'all') {
   const budget = r.budget ?? 0;
   const price = cost && cost.value > 0 ? cost.value : 0; // a cost of zero (half typed) buys nothing rather than everything
   const paidClicks = budget && price && byClick ? budget / price : 0;
-  const paid = !budget || !price ? 0 : byClick ? (rate.value > 0 ? paidClicks / rate.value : 0) : (budget / price) * 1000;
+  // A click rate nobody typed and nobody published is a gap, not a guess: the channel shows its views and brings no
+  // clicks until the number is typed. Further down the journey an example rate is allowed, and marked.
+  const click = rate.from === 'example' ? 0 : rate.value;
+  const paid = !budget || !price ? 0 : byClick ? (click > 0 ? paidClicks / click : 0) : (budget / price) * 1000;
   const organic = r.posts ? r.posts * (perPost?.value ?? 0) : r.views ?? 0;
-  return { byClick, cost, perPost, rate, paid, organic, views: paid + organic, clicks: (byClick ? paidClicks : paid * rate.value) + organic * rate.value, spend: budget };
+  return { byClick, cost, perPost, rate, rateGap: rate.from === 'example', paid, organic, views: paid + organic, clicks: (byClick ? paidClicks : paid * click) + organic * click, spend: budget };
 }
 
 /** Small seeded random generator, so the same map always tells the same story. */
@@ -154,7 +157,7 @@ function source(g: Graph, n: StepNode, niche: Niche) {
   const r = reachOf(n, niche);
   if (!inSequence(g, n.id)) return { views: r.views, clicks: r.clicks, share: [1], emails: 1 };
   let left = 1;
-  const share = sequenceFrom(g, n.id).map((id) => { const rate = rateOf(g.byId.get(id)!, niche).value; const part = left * rate; left *= 1 - rate; return part; });
+  const share = sequenceFrom(g, n.id).map((id) => { const x = rateOf(g.byId.get(id)!, niche); const rate = x.from === 'example' ? 0 : x.value; const part = left * rate; left *= 1 - rate; return part; });
   return { views: r.views, clicks: r.views * (1 - left), share: share.map((x) => x / (1 - left || 1)), emails: share.length };
 }
 /** A channel's views and clicks over the window as the simulation counts them (a sequence's clicks included). */

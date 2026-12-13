@@ -40,7 +40,7 @@
 .plan .plan-total { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .plan .plan-total .rf-out { padding-top: 0; border-top: 0; }
 .plan .plan-target { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
-.plan .plan-target .short { color: #e9b949; }
+.plan .plan-target .short, .plan .plan-note .short { color: #e9b949; }
 .plan .plan-target .ok { color: #3fbf7f; }
 
 /* The rest of the journey: a quiet list, the name left, its two numbers right. */

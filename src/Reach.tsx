@@ -152,14 +152,14 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
         </In>
       </>}
       {mode === 'list' && <In label="People reached" value={r.views} step={10} max={1e10} whole onChange={(v) => set({ views: v })} />}
-      <In label="Click rate (%)" value={d.rate === undefined ? undefined : +(d.rate * 100).toFixed(2)} placeholder={shown(out.rate.value * 100)} step={0.1} max={100}
+      <In label="Click rate (%)" value={d.rate === undefined ? undefined : +(d.rate * 100).toFixed(2)} placeholder={out.rateGap ? undefined : shown(out.rate.value * 100)} step={0.1} max={100}
         onChange={(v) => onData({ rate: v === undefined ? undefined : v / 100 })}>
-        <Mark of={out.rate} asked={niche} onUse={(v) => onData({ rate: v })} />
+        <Mark of={out.rateGap ? undefined : out.rate} asked={niche} onUse={(v) => onData({ rate: v })} gap="no published click rate: type yours" />
       </In>
     </div>
     <dl className="rf-out">
       {mode !== 'list' && <Out label="Views" value={count(src.views)} how={mode === 'posts' ? 'Posts x views per post' : out.byClick ? 'Clicks / click rate' : `Budget / ${cost} x 1,000`} />}
-      <Out label="Clicks" value={count(src.clicks)} how={out.byClick ? `Budget / ${cost}` : src.emails > 1 ? 'The people who click any email of the sequence' : 'Views x click rate'}>
+      <Out label="Clicks" value={out.rateGap && !out.byClick ? '–' : count(src.clicks)} how={out.byClick ? `Budget / ${cost}` : src.emails > 1 ? 'The people who click any email of the sequence' : 'Views x click rate'}>
         {src.emails > 1 && <span className="mark">across {src.emails} emails</span>}
       </Out>
       {children}
