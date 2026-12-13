@@ -1,4 +1,4 @@
-import { answerOf, isWritten, takesContent, type AppEdge, type AppNode, type Kind } from './model.ts';
+import { answerOf, isWritten, takesContent, treeLinks, type AppEdge, type AppNode, type Kind } from './model.ts';
 
 /*
  * Map health: the checks a strategist would run on a journey before trusting it.
@@ -62,7 +62,9 @@ export function checkMap(nodes: AppNode[], edges: AppEdge[]): Health {
   if (!goals.length) issues.push({ level: 'high', title: 'No goal', why: 'Add the outcome the map is for (a sale, a booked call, a signed client), so conversion has something to count.', ids: [] });
   if (!starts.length) issues.push({ level: 'low', title: 'No start piece', why: 'Mark where people enter. Without it, every piece with nothing before it counts as an entry.', ids: [] });
 
-  const loose = pieces.filter((n) => !outs.has(n.id) && !ins.has(n.id));
+  // A page that hangs from a site is held by its site, arrows or not.
+  const held = new Set(treeLinks(nodes).map((l) => l.target));
+  const loose = pieces.filter((n) => !outs.has(n.id) && !ins.has(n.id) && !held.has(n.id));
   add('medium', `${loose.length} ${loose.length === 1 ? 'piece is' : 'pieces are'} not connected`, 'Nobody reaches them and they lead nowhere: connect them or remove them.', loose);
 
   const deadEnds = pieces.filter((n) => ins.has(n.id) && !outs.has(n.id) && !ENDINGS.includes(kindOf(n) as Kind));

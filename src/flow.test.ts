@@ -97,8 +97,7 @@ test('a card is laid out as tall as it will be: sections and comments make room'
   const { estimateHeight } = await import('./flow.ts');
   const page = (extra: object): AppNode => ({ id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Landing page', kind: 'page', color: 'yellow', note: 'The page people land on', ...extra } });
   const plain = estimateHeight(page({}));
-  const site = { pages: [{ id: 'home', title: 'Landing page', parentId: null, sections: [{ id: 's1', type: 'hero' as const, title: 'Hero' }] }] };
-  assert.ok(estimateHeight(page({ site })) > plain);
+  assert.ok(estimateHeight(page({ sections: [{ id: 's1', type: 'hero' as const, title: 'Hero' }] })) > plain);
   assert.ok(estimateHeight(page({ comments: [{ id: 'c', text: 'hi', at: 0 }] })) > plain);
   assert.equal(estimateHeight({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Start', kind: 'start', color: 'green' } }), 50);
 });

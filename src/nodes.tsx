@@ -1,12 +1,13 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
-import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, ViewportPortal, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, CalendarClock, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
-  CircleDashed, MessageCircle, MessageSquareText, Newspaper, PenLine, Plus, PhoneCall, Rocket, Trophy, UsersRound, Wallet, type LucideIcon,
+  CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
-import { COLORS, hasSections, isWritten, noteLook, rootSections, takesContent, wordsOf, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { sizeOf } from './flow.ts';
+import { COLORS, UTILITY_NAMES, hasSections, isWritten, noteLook, takesContent, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -28,8 +29,8 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
   goal: { name: 'Goal', icon: Trophy },
 };
 
-/** Actions a card can start (set by the app). */
-export const CardActions = createContext<{ addNextEmail?: (id: string) => void }>({});
+/** Actions a card can start (set by the app). openSite: the site board of a page's site, on that page or on one of its standard pages. */
+export const CardActions = createContext<{ addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void }>({});
 
 /**
  * Decisions, lanes and notes are written where they stand, never in the side panel: `editing` is the one whose text
@@ -124,7 +125,15 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         {n !== undefined && <span className="num tag">{pad(n)}</span>}
       </div>
       {data.note && <div className="card-desc">{data.note}</div>}
-      {hasSections(data.kind) && rootSections(data).length ? <div className="card-sections">{rootSections(data).map((s) => s.title).join(' · ')}</div> : null}
+      {hasSections(data.kind) && data.sections?.length ? <div className="card-sections">{data.sections.map((s) => s.title).join(' · ')}</div> : null}
+      {hasSections(data.kind) && data.site?.standard?.length ? (
+        <div className="card-std" aria-label="Standard pages">
+          {data.site.standard.map((p) => (
+            <button key={p.id} className="nodrag std-chip" title={`Open ${p.title || UTILITY_NAMES[p.utility]} on the site board`}
+              onClick={(e) => { e.stopPropagation(); actions.openSite?.(id, p.id); }}>{UTILITY_NAMES[p.utility]}</button>
+          ))}
+        </div>
+      ) : null}
       {last && (
         <div className="card-comment">
           <span className="avatar">{last.by === 'claude' ? 'C' : 'Y'}</span>
@@ -136,6 +145,11 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         <button className="nodrag add-next" title="Add the next email of this sequence" aria-label="Add the next email"
           onClick={(e) => { e.stopPropagation(); actions.addNextEmail!(id); }}><Plus size={14} /></button>
       )}
+      {data.fires?.length ? (
+        <div className="card-fires" title={data.fires.join('\n')}>
+          <Zap size={11} /><span>{data.fires[0]}</span>{data.fires.length > 1 && <b>+{data.fires.length - 1}</b>}
+        </div>
+      ) : null}
       <div className="card-meta">
         {isWritten(data)
           ? <span className="status written"><PenLine size={11} /> {wordsOf(data)} words</span>
@@ -204,3 +218,42 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 });
 
 export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
+
+/**
+ * A site with more than one page gets a quiet outline behind its cards, with the site's name (its home's title), how
+ * many pages it has and a way into its board. It is drawn from where the cards are: nothing of it is stored, picked or moved.
+ */
+export function SiteOutlines({ nodes, onOpen }: { nodes: AppNode[]; onOpen: (id: string) => void }) {
+  return (
+    <ViewportPortal>
+      {siteBoxes(nodes).map((b) => (
+        <div key={b.id} className="site-outline" style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h }}>
+          <div className="site-outline-tab nodrag nopan">
+            <span className="site-outline-name">{b.name}</span>
+            <span className="num">{b.pages} pages</span>
+            <button onClick={() => onOpen(b.id)} aria-label={`Open the site ${b.name}`}><PanelsTopLeft size={12} /> Open site</button>
+          </div>
+        </div>
+      ))}
+    </ViewportPortal>
+  );
+}
+
+/** Each site of more than one page as a box around its cards, 14px out: the home's id and title, and how many pages. */
+export function siteBoxes(nodes: AppNode[]) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sites = new Map<string, AppNode[]>();
+  for (const l of treeLinks(nodes)) {
+    const home = (byId.get(l.target) as StepNode).data.page!.site!;
+    sites.set(home, [...(sites.get(home) ?? [byId.get(home)!]), byId.get(l.target)!]);
+  }
+  const PAD = 14;
+  return [...sites].map(([id, cards]) => {
+    const x = Math.min(...cards.map((n) => n.position.x)) - PAD;
+    const y = Math.min(...cards.map((n) => n.position.y)) - PAD;
+    return {
+      id, x, y, pages: cards.length, name: (byId.get(id) as StepNode).data.label.replace(/\s+/g, ' ') || 'Untitled site',
+      w: Math.max(...cards.map((n) => n.position.x + sizeOf(n).w)) + PAD - x, h: Math.max(...cards.map((n) => n.position.y + sizeOf(n).h)) + PAD - y,
+    };
+  });
+}

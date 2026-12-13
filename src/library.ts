@@ -1,7 +1,8 @@
 // Libraries of ready pages and sections: page kinds, project blueprints, industries and how to write each section.
 // Pure data and small pure functions, shared by the site board, Claude and the MCP server.
 // Ported from the earlier hosted Sitemap Studio (same author, MIT), mapped onto today's section types.
-import { planToSite, sanitizeSite, type SectionType, type Site } from './model.ts';
+import { type AppEdge, type AppNode, type SectionType, type Site } from './model.ts';
+import { planSite } from './flow.ts';
 
 export type Sec = { type: SectionType; title: string };
 export type PageKind = { label: string; description: string; sections: Sec[] };
@@ -198,13 +199,14 @@ export function blueprint(projectId?: string, industryId?: string) {
   return steps.flatMap((x, i) => (keep[i] ? [{ ...libraryPage(x.kind, industryId, x), parent: x.parent === null ? null : keep[x.parent] ? at[x.parent] : 0 }] : []));
 }
 
-/** A whole site from the library: the first page is the journey card's page. Standard pages and the root's address carry over. */
-export function buildSite(projectId: string, industryId: string, rootTitle: string, prev?: Site): Site | undefined {
-  const pages = blueprint(projectId, industryId).map((p, i) => ({
-    id: `p${i + 1}`, title: i ? p.title : rootTitle, kind: p.kind, parent: p.parent === null ? undefined : `p${p.parent + 1}`, sections: p.sections,
-  }));
-  const site = planToSite(pages, prev);
-  return site && sanitizeSite({ ...site, project: projectId, industry: industryId });
+/**
+ * A whole site from the library, laid on the map: the first page is the card `at` (it keeps its title), every other page
+ * a card of its own. A funnel's pages come in the order people meet them, so they are joined with arrows from the first
+ * second; a website's pages hang in its tree only. Standard pages and the home's address carry over.
+ */
+export function buildSite(nodes: AppNode[], edges: AppEdge[], at: string, projectId: string, industryId: string) {
+  const pages = blueprint(projectId, industryId).map((p) => ({ title: p.title, kind: p.kind, parent: p.parent ?? undefined, sections: p.sections }));
+  return planSite(nodes, edges, at, pages, { chain: project(projectId).funnel, site: { project: projectId, industry: industryId } });
 }
 
 /** The kinds an industry leaves out of its pickers, as from its blueprints (a law firm shows no case studies). */

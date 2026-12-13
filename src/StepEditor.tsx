@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
 import {
-  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, siteRoot, stepText, takesContent, treeOrder, wordsOf,
-  type AppEdge, type AppNode, type Comment, type Section, type SectionType, type SitePage, type StepData, type StepNode,
+  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, sitePages, stepText, takesContent, wordsOf,
+  type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { emailChain } from './flow.ts';
 import { previewText } from './studio.ts';
@@ -157,6 +157,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
       )}
 
       <Todo id={id} list={d.todo} mode={mode} onChange={(todo) => set({ todo })} />
+      {(takesContent(d.kind) || !!d.fires?.length) && <Fires data={d} open={mode === 'panel' && (!!d.fires?.length || fireIdeas(d).length > 0)} onChange={(fires) => set({ fires })} />}
       <CommentsBlock id={id} list={d.comments ?? []} mode={mode} onChange={(list) => set({ comments: list.length ? list : undefined })} />
     </div>
   );
@@ -227,22 +228,22 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
   const { id, data: d } = node;
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [showPage, setShowPage] = useState(mode === 'panel');
-  const site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
-  const root = siteRoot(site)!;
-  const titleOf = (p: SitePage) => (p.id === root.id ? d.label : p.title);
-  const pages = [...treeOrder(site).map((t) => t.page), ...site.pages.filter((p) => p.utility)];
-  const setSections = (fn: (s: Section[]) => Section[]) => x.onData(id, { site: { ...site, pages: site.pages.map((p) => (p.id === root.id ? { ...p, sections: fn(p.sections) } : p)) } });
+  const sections = d.sections ?? [];
+  // Where a button can go: the pages of this page's site, then the site's standard pages.
+  const site = sitePages(x.nodes, id).map((p) => p.node);
+  const pages = [...site.map((n) => ({ id: n.id, title: n.data.label })), ...(site[0]?.data.site?.standard ?? []).map((p) => ({ id: p.id, title: p.title }))];
+  const setSections = (fn: (s: Section[]) => Section[]) => x.onData(id, { sections: fn(sections) });
   const add = (type: SectionType) => {
     const sid = crypto.randomUUID().slice(0, 8);
     setSections((s) => (s.length >= 40 ? s : [...s, { id: sid, type, title: SECTION_NAMES[type] }]));
     setOpenSec(sid); // its Headline takes the cursor
   };
-  const many = site.pages.length > 1;
+  const many = site.length > 1;
   return (
     <>
       <div className="se-sections">
-        {root.sections.map((s, i) => (
-          <SectionEditor key={s.id} s={s} inline first={i === 0} last={i === root.sections.length - 1} open={openSec === s.id} pages={pages} titleOf={titleOf}
+        {sections.map((s, i) => (
+          <SectionEditor key={s.id} s={s} inline first={i === 0} last={i === sections.length - 1} open={openSec === s.id} pages={pages}
             onOpen={() => setOpenSec(openSec === s.id ? null : s.id)}
             onChange={(patch) => setSections((list) => list.map((y) => (y.id === s.id ? { ...y, ...patch } : y)))}
             onMove={(dir) => setSections((list) => { const l = [...list]; [l[i], l[i + dir]] = [l[i + dir], l[i]]; return l; })}
@@ -252,15 +253,15 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
               : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this section</button>}
           </SectionEditor>
         ))}
-        {!root.sections.length && <p className="d-empty">No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.</p>}
+        {!sections.length && <p className="d-empty">No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.</p>}
       </div>
       <div className="se-page-tools">
-        <select value="" aria-label="Add a section" data-first={!root.sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
+        <select value="" aria-label="Add a section" data-first={!sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
           <option value="">+ Add a section…</option>
           {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
         </select>
         <button className="ghost small" onClick={() => x.openSite(id)}>
-          <PanelsTopLeft size={13} /> Open the site{many && <span className="num">{site.pages.length} pages</span>}
+          <PanelsTopLeft size={13} /> Open the site{many && <span className="num">{site.length} pages</span>}
         </button>
       </div>
       {d.body !== undefined && (
@@ -282,13 +283,14 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
   );
 }
 
-/** How to do it: one line per step; Enter adds a line, Backspace on an empty one removes it. Folds once filled. */
-function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode: 'feed' | 'panel'; onChange: (l: string[] | undefined) => void }) {
-  const x = useContext(EditorContext)!;
-  const filled = list?.filter((l) => l.trim()).length ?? 0;
-  // Open while empty in the panel; in the Feed every piece has one, so it waits folded until asked for.
-  const [open, setOpen] = useState(mode === 'panel' && !filled);
-  const [focusAt, setFocusAt] = useState<number | null>(null);
+/**
+ * A short list typed one line at a time: Enter adds a line (up to `max`), Backspace on an empty one removes it, and
+ * leaving the list drops its empty lines. `focus`: the first line takes the cursor when the list appears.
+ */
+function Lines({ list, onChange, name, placeholder, max, len, focus }: {
+  list?: string[]; onChange: (l: string[] | undefined) => void; name: string; placeholder: string; max: number; len: number; focus: boolean;
+}) {
+  const [focusAt, setFocusAt] = useState<number | null>(focus ? 0 : null);
   const box = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (focusAt === null) return;
@@ -298,27 +300,78 @@ function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode:
   const lines = list?.length ? list : [''];
   const save = (next: string[]) => onChange(next.some((l) => l.trim()) || next.length > 1 ? next : undefined);
   const key = (e: KeyboardEvent<HTMLInputElement>, i: number) => {
-    if (e.key === 'Enter') { e.preventDefault(); save([...lines.slice(0, i + 1), '', ...lines.slice(i + 1)]); setFocusAt(i + 1); }
+    if (e.key === 'Enter') { e.preventDefault(); if (lines.length < max) { save([...lines.slice(0, i + 1), '', ...lines.slice(i + 1)]); setFocusAt(i + 1); } }
     else if (e.key === 'Backspace' && !lines[i] && lines.length > 1) { e.preventDefault(); save(lines.filter((_, j) => j !== i)); setFocusAt(Math.max(0, i - 1)); }
   };
   // Leaving the list tidies it: empty lines go.
   const tidy = (e: React.FocusEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node) && list?.some((l) => !l.trim())) onChange(list.filter((l) => l.trim()).length ? list.filter((l) => l.trim()) : undefined); };
+  return (
+    <ol ref={box} onBlur={tidy}>
+      {lines.map((l, i) => (
+        <li key={i}><input value={l} maxLength={len} aria-label={`${name}, line ${i + 1}`} placeholder={i === 0 ? placeholder : ''}
+          onChange={(e) => save(lines.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => key(e, i)} /></li>
+      ))}
+    </ol>
+  );
+}
+
+/** How to do it: one line per step. Folds once filled. */
+function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode: 'feed' | 'panel'; onChange: (l: string[] | undefined) => void }) {
+  const x = useContext(EditorContext)!;
+  const filled = list?.filter((l) => l.trim()).length ?? 0;
+  // Open while empty in the panel; in the Feed every piece has one, so it waits folded until asked for.
+  const [open, setOpen] = useState(mode === 'panel' && !filled);
+  const [asked, setAsked] = useState(false); // opened by hand while empty: the first line takes the cursor
   const busy = x.todoBusy === id;
   return (
     <section className="se-todo">
-      <button className="se-fold" aria-expanded={open} onClick={() => { setOpen(!open); if (!open && !filled) setFocusAt(0); }}>
+      <button className="se-fold" aria-expanded={open} onClick={() => { setOpen(!open); setAsked(!open && !filled); }}>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} How to do it{filled ? <span className="num"> · {filled}</span> : null}
       </button>
       {open && <>
-        <ol ref={box} onBlur={tidy}>
-          {lines.map((l, i) => (
-            <li key={i}><input value={l} aria-label={`How to do it, line ${i + 1}`} placeholder={i === 0 ? 'First thing to do: Enter adds the next' : ''}
-              onChange={(e) => save(lines.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => key(e, i)} /></li>
-          ))}
-        </ol>
+        <Lines list={list} onChange={onChange} name="How to do it" placeholder="First thing to do: Enter adds the next" max={10} len={300} focus={asked} />
         <button className="ghost small" disabled={x.busy} onClick={() => x.todo(id)}>
           <Sparkles size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
         </button>
+      </>}
+    </section>
+  );
+}
+
+// What usually fires on these pieces: real event names to start from, one tap each. Never a number.
+const FIRE_IDEAS = {
+  thanks: ['Meta Pixel: Lead', 'Google Ads: conversion', 'CRM: save the contact', 'Email sequence starts'],
+  form: ['Meta Pixel: Lead', 'CRM: save the contact', 'Email sequence starts', 'Notify the team'],
+  payment: ['Meta Pixel: Purchase', 'Google Ads: conversion', 'CRM: mark as customer', 'Receipt email sent'],
+  booking: ['Meta Pixel: Schedule', 'Google Ads: conversion', 'CRM: save the booking', 'Reminder emails start'],
+};
+/** The suggestions for a piece: a form, a payment, a booking, or a page that thanks or confirms. */
+export const fireIdeas = (d: StepData): string[] =>
+  d.kind === 'form' || d.kind === 'payment' || d.kind === 'booking' ? FIRE_IDEAS[d.kind]
+    : d.kind === 'page' && /thank|confirm|grazie|conferma/i.test(`${d.page?.kind ?? ''} ${d.label}`) ? FIRE_IDEAS.thanks : [];
+
+/**
+ * What fires here: what is tracked or triggered when someone gets to this piece (a pixel event, a conversion, a contact
+ * saved, a sequence started). A note for whoever builds it: it changes no simulation number. At most 8 lines of 80 characters.
+ */
+export function Fires({ data: d, open: startOpen = false, onChange }: { data: StepData; open?: boolean; onChange: (l: string[] | undefined) => void }) {
+  const list = d.fires;
+  const filled = list?.filter((l) => l.trim()).length ?? 0;
+  const [open, setOpen] = useState(startOpen);
+  const [asked, setAsked] = useState(false);
+  const ideas = fireIdeas(d).filter((x) => !list?.includes(x));
+  return (
+    <section className="se-todo se-fires">
+      <button className="se-fold" aria-expanded={open} onClick={() => { setOpen(!open); setAsked(!open && !filled); }}>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} <Zap size={12} /> What fires here{filled ? <span className="num"> · {filled}</span> : null}
+      </button>
+      {open && <>
+        <Lines list={list} onChange={onChange} name="What fires here" placeholder="What is tracked or triggered here, such as Meta Pixel: Lead" max={8} len={80} focus={asked} />
+        {ideas.length > 0 && (list?.length ?? 0) < 8 && (
+          <div className="quick">
+            {ideas.map((x) => <button key={x} className="pill link" onClick={() => onChange([...(list ?? []).filter((l) => l.trim()), x])}><Plus size={11} /> {x}</button>)}
+          </div>
+        )}
       </>}
     </section>
   );

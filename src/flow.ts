@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { answerOf, makeEdge, rootSections, type AppEdge, type AppNode, type LaneNode, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, compact, hasSections, makeEdge, sitePages, toSections, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -86,12 +86,14 @@ export function layout(items: (string | Sized)[], edges: { source: string; targe
 /**
  * Re-arrange a whole map left to right or top to bottom. Steps and decisions move;
  * arrows switch to the matching sides; lanes and notes stay where they are.
+ * A site stays together: a page no arrow reaches is ranked after the page it hangs from.
  */
 export function arrange(nodes: AppNode[], edges: AppEdge[], dir: Direction): { nodes: AppNode[]; edges: AppEdge[] } {
   const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
   const pos = layout(
     pieces.map((n) => ({ id: n.id, w: sizeOf(n).w, h: sizeOf(n).h })),
-    edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed })),
+    // ponytail: the site tree as extra links only, so a card of the journey can still land between a site's pages; dagre's compound clusters if that becomes a complaint.
+    [...edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed })), ...treeLinks(nodes, edges)],
     dir,
   );
   const [out, inn, loopOut, loopIn] = dir === 'LR' ? ['r', 'l', 'b', 'b'] : ['b', 't', 'r', 'r'];
@@ -114,7 +116,8 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
 /**
  * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
  * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
- * sections 41, the status chips 34, the latest comment 56; the start card 50. Too small an estimate made cards overlap.
+ * sections 41, a home's standard pages 30, what fires 32, the status chips 34, the latest comment 56; the start card 50.
+ * Too small an estimate made cards overlap.
  */
 export function estimateHeight(n: AppNode): number {
   if (n.type === 'decision') return 132;
@@ -124,13 +127,15 @@ export function estimateHeight(n: AppNode): number {
   const lines = (text: string, perLine: number, max: number) => Math.min(max, Math.max(1, Math.ceil(text.length / perLine)));
   let h = 66 + (lines(d.label, 22, 3) - 1) * 18;
   if (d.note) h += 10 + lines(d.note, 40, 3) * 19;
-  if (rootSections(d).length && (d.kind === 'page' || d.kind === 'form')) h += 41;
+  if (d.sections?.length && hasSections(d.kind)) h += 41;
+  if (d.site?.standard?.length && hasSections(d.kind)) h += 30;
+  if (d.fires?.length) h += 32;
   if (d.kind !== 'goal' || d.comments?.length || d.rate !== undefined) h += 34;
   if (d.comments?.length) h += 56;
   return h;
 }
 
-const sizeOf = (n: AppNode) => ({
+export const sizeOf = (n: AppNode) => ({
   w: n.measured?.width ?? n.width ?? (n.type === 'decision' ? 132 : CARD.w),
   h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
@@ -256,15 +261,109 @@ export function nextEmail(src: StepNode, edges: AppEdge[], nid: string): { node:
   };
 }
 
+/** A new page card, placed where nothing is: to the right of `near` when `beside`, else below it, `across` cards along. */
+function pageCard(nodes: AppNode[], id: string, data: StepData, near: AppNode, beside = false, across = 0): StepNode {
+  const node: StepNode = { id, type: 'step', position: { x: 0, y: 0 }, data };
+  const z = sizeOf(near);
+  const grid = (v: number) => Math.round(v / 10) * 10;
+  const at = beside ? { x: near.position.x + z.w + 66, y: near.position.y } : { x: near.position.x + across * (CARD.w + 30), y: near.position.y + z.h + 60 };
+  return { ...node, position: freeSpot(nodes, { x: grid(at.x), y: grid(at.y) }, 30, estimateHeight(node)) };
+}
+
+/**
+ * One more page in the site `parentId` belongs to, hanging from it: a card on the map like any other.
+ * null when the parent is no page, or the site already has 60 pages.
+ */
+export function addPage(nodes: AppNode[], parentId: string, id: string, page: { title: string; kind?: string; sections?: Parameters<typeof toSections>[0] }): AppNode[] | null {
+  const site = sitePages(nodes, parentId).map((p) => p.node);
+  const parent = site.find((n) => n.id === parentId);
+  if (!parent || site.length >= 60) return null;
+  const sections = toSections(page.sections ?? []);
+  const data: StepData = compact({
+    label: page.title, kind: 'page' as const, color: KIND_COLOR.page, sections: sections.length ? sections : undefined,
+    page: compact({ kind: page.kind, site: site[0].id, parent: parentId === site[0].id ? undefined : parentId }),
+  });
+  return [...nodes, pageCard(nodes, id, data, parent, false, site.filter((n) => (n.data.page?.parent ?? site[0].id) === parentId && n !== site[0]).length)];
+}
+
+/** A page as planned by the library, Claude or the MCP server. `parent`: another page of the plan, by id, by title or by its place in the list. */
+export type PagePlan = { id?: string; title: string; kind?: string; parent?: string | number; goal?: string; sections: Parameters<typeof toSections>[0] };
+
+/**
+ * A planned site laid on the map. The first page is the home (the home of the site `at` belongs to); every other page
+ * becomes a page card hanging from its parent. A page planned with the id of a page the site already has keeps its card,
+ * where it is, with everything else on it; the site's other pages go, with their arrows. Standard pages and the home's
+ * address stay. `chain` also joins the pages with arrows in the order given (a funnel). null when `at` is no page or
+ * the plan is empty.
+ */
+export function planSite(nodes: AppNode[], edges: AppEdge[], at: string, plan: PagePlan[], opts: { chain?: boolean; site?: Site } = {}): { nodes: AppNode[]; edges: AppEdge[] } | null {
+  const old = sitePages(nodes, at).map((p) => p.node);
+  const home = old[0];
+  plan = plan.slice(0, 60);
+  if (!home || !plan.length) return null;
+  const mine = new Set(old.slice(1).map((n) => n.id));
+  const taken = new Set(nodes.map((n) => n.id));
+  const used = new Set([home.id]);
+  const ids = plan.map((p, i) => {
+    if (!i) return home.id;
+    let id = p.id && mine.has(p.id) && !used.has(p.id) ? p.id : '';
+    if (!id) {
+      const want = [p.id, p.kind].find((x) => x && /^[\w-]{1,40}$/.test(x)) ?? `p${i + 1}`;
+      id = want;
+      for (let k = 2; taken.has(id); k++) id = `${want}-${k}`;
+      taken.add(id);
+    }
+    used.add(id);
+    return id;
+  });
+  const byRef = new Map<string, string>();
+  plan.forEach((p, i) => { byRef.set(p.title.trim().toLowerCase(), ids[i]); byRef.set(ids[i], ids[i]); if (p.id) byRef.set(p.id, ids[i]); });
+  const parentOf = (p: PagePlan, i: number) => {
+    const up = typeof p.parent === 'number' ? ids[p.parent] : p.parent ? byRef.get(p.parent) ?? byRef.get(p.parent.trim().toLowerCase()) : undefined;
+    return up && up !== ids[i] && up !== home.id ? up : undefined;
+  };
+  const sections = (p: PagePlan) => { const list = toSections(p.sections); return list.length ? list : undefined; };
+  const gone = new Set([...mine].filter((id) => !used.has(id)));
+  const page = compact({ ...home.data.page, kind: plan[0].kind || home.data.page?.kind });
+  // A card the plan changes will be measured again: until then its height is the estimate, so nothing is placed where it will grow.
+  let out: AppNode[] = nodes.filter((n) => !gone.has(n.id)).map((n) => (n.id === home.id ? {
+    ...home, measured: undefined, data: compact({
+      ...home.data, sections: sections(plan[0]), note: home.data.note || plan[0].goal || undefined,
+      page: Object.keys(page).length ? page : undefined, site: opts.site ? { ...home.data.site, ...opts.site } : home.data.site,
+    }),
+  } : n));
+  const across = new Map<string, number>();
+  plan.forEach((p, i) => {
+    if (!i) return;
+    const prev = out.find((n): n is StepNode => n.id === ids[i] && n.type === 'step');
+    const up = parentOf(p, i);
+    const data: StepData = compact({
+      ...(prev?.data ?? { kind: 'page' as const, color: KIND_COLOR.page }), label: p.title.slice(0, 200), note: p.goal || prev?.data.note,
+      sections: sections(p), page: compact({ kind: p.kind || undefined, site: home.id, parent: up }),
+    });
+    if (prev) { out = out.map((n) => (n === prev ? { ...prev, measured: undefined, data } : n)); return; }
+    const near = out.find((n) => n.id === (opts.chain ? ids[i - 1] : up)) ?? out.find((n) => n.id === home.id)!;
+    out = [...out, pageCard(out, ids[i], data, near, opts.chain, across.get(near.id) ?? 0)];
+    across.set(near.id, (across.get(near.id) ?? 0) + 1);
+  });
+  let lines = edges.filter((e) => !gone.has(e.source) && !gone.has(e.target));
+  if (opts.chain) for (let i = 1; i < ids.length; i++) {
+    const [a, b] = [ids[i - 1], ids[i]];
+    if (!lines.some((e) => (e.source === a && e.target === b) || (e.source === b && e.target === a))) lines = [...lines, makeEdge({ id: `site-${a}-${b}`, source: a, target: b, sourceHandle: 'r', targetHandle: 'l' })];
+  }
+  return { nodes: out, edges: lines };
+}
+
 /**
  * Where a new card can go near a point without touching any piece: the point itself if it is free,
- * else the nearest free spot on rings around it, a card-and-a-gap apart. The point is the card's top-left.
+ * else the nearest free spot on rings around it, a card-and-a-gap apart. The point is the card's top-left; `h` is the
+ * new card's height when it is known to be taller than most.
  */
-export function freeSpot(nodes: AppNode[], at: XY, gap = 30): XY {
+export function freeSpot(nodes: AppNode[], at: XY, gap = 30, h = CARD.h): XY {
   const boxes = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => ({ ...n.position, ...sizeOf(n) }));
-  const free = (p: XY) => boxes.every((b) => p.x + CARD.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + CARD.h + gap <= b.y || b.y + b.h + gap <= p.y);
+  const free = (p: XY) => boxes.every((b) => p.x + CARD.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + h + gap <= b.y || b.y + b.h + gap <= p.y);
   if (free(at)) return at;
-  const dx = CARD.w + gap, dy = CARD.h + gap;
+  const dx = CARD.w + gap, dy = h + gap;
   for (let ring = 1; ring <= 12; ring++) {
     const spots: XY[] = [];
     for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
