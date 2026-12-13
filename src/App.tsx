@@ -248,7 +248,9 @@ function Editor() {
       }).catch(() => {});
     }, 1500);
     return () => { alive = false; clearInterval(t); };
-  }, [applyShared, rf]);
+    // Once per page load: `rf` changes each time the canvas mounts (Feed -> Map), and re-reading the file then
+    // replaced what was typed in the last half second (not yet saved there) with the file's older copy.
+  }, [applyShared]);
   useEffect(() => {
     if (shared.current.rev < 0) return;
     const t = setTimeout(() => {
