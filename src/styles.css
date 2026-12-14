@@ -1150,3 +1150,8 @@ details.lib-note p { margin: 6px 0 0; }
   .detail.on-claude { position: absolute; inset: 0; z-index: 12; width: auto; border-left: 0; }
 }
 @media (max-width: 640px) { .toast { bottom: auto; top: 118px; } } /* clear of the bar and the pill */
+
+/* ---------- The mark of the connected AI (chat tab, chat pill, chat header) ---------- */
+.claude-mark { display: block; flex: none; }
+span.studio-icon { display: inline-flex; }
+.chat-head .claude-mark { margin-right: 2px; }

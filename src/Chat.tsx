@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, RotateCcw, Sparkles, Square, Undo2, X } from 'lucide-react';
+import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
 import type { ChatTurn } from './studio.ts';
 import { EditorContext, Preview } from './StepEditor.tsx';
 
@@ -11,7 +12,7 @@ export function PanelTabs({ tab, first, onTab, onClose, closeLabel }: { tab: Pan
     <div className="d-tabs">
       <div className="tabs" role="tablist" aria-label="Panel">
         <button role="tab" aria-selected={tab === 'step'} className={tab === 'step' ? 'on' : ''} onClick={() => onTab('step')}>{first}</button>
-        <button role="tab" aria-selected={tab === 'claude'} className={tab === 'claude' ? 'on' : ''} onClick={() => onTab('claude')}><Sparkles size={13} /> Claude</button>
+        <button role="tab" aria-selected={tab === 'claude'} className={tab === 'claude' ? 'on' : ''} onClick={() => onTab('claude')}><ChatIcon size={13} /> Chat</button>
       </div>
       <span className="spacer" />
       <button className="ghost icon" onClick={onClose} aria-label={closeLabel}><X size={16} /></button>
@@ -20,7 +21,7 @@ export function PanelTabs({ tab, first, onTab, onClose, closeLabel }: { tab: Pan
 }
 
 /**
- * The "Ask Claude" pill at the bottom right of a board: it opens the chat in the right panel. While Claude works with
+ * The "Chat" pill at the bottom right of a board: it opens the chat in the right panel. While Claude works with
  * the panel closed (a step being written, a map being drawn) it says so instead, with Stop.
  */
 export function AskPill({ busy, keyHint, onOpen, onStop }: { busy: string | null; keyHint: boolean; onOpen: () => void; onStop: () => void }) {
@@ -35,7 +36,7 @@ export function AskPill({ busy, keyHint, onOpen, onStop }: { busy: string | null
   }
   return (
     <button type="button" className="studio docked folded" onClick={onOpen} aria-keyshortcuts="/">
-      <Sparkles size={17} className="studio-icon" /><span className="ask-label">Ask Claude</span>{keyHint && <kbd>/</kbd>}
+      <ChatIcon size={17} className="studio-icon" /><span className="ask-label">Chat</span>{keyHint && <kbd>/</kbd>}
     </button>
   );
 }
@@ -100,6 +101,7 @@ export function Chat(p: Props) {
     <div className="chat">
       <div className="chat-head">
         <span className={`chat-dot${tone}`} aria-hidden="true" />
+        {on && state?.connected && !p.hostedLink && <ClaudeMark size={14} />}
         <span className="chat-status">{p.hostedLink ? 'Claude runs on your computer' : status}</span>
         <span className="spacer" />
         <button className="ghost small" disabled={!p.turns.length || busy} onClick={() => setConfirm({ text: 'Clear this chat? The map stays as it is.', yes: 'Clear', run: p.onClear })}>Clear chat</button>
@@ -184,6 +186,7 @@ export function Chat(p: Props) {
             <label className={`claude-toggle${tone}`}
               title={state?.connected ? `Connected to Claude through Claude Code ${state.version ?? ''} on this computer, using your subscription` : 'Claude Code was not found on this computer'}>
               <span className="dot" aria-hidden="true" />
+              {on && state?.connected && <ClaudeMark size={13} />}
               <span>{!on ? 'Claude off' : !state ? 'Checking…' : state.connected ? 'Claude' : 'Not connected'}</span>
               <input type="checkbox" className="switch" checked={on} onChange={(e) => p.claude.toggle(e.target.checked)} aria-label="Use Claude" />
             </label>
