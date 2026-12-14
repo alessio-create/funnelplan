@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, foldedAway, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -131,20 +131,24 @@ export function trafficGroups(pieces: { id: string; kind?: Kind | 'decision' }[]
  * A site stays together: a page no arrow reaches is ranked after the page it hangs from, and the site's pages get a
  * box of their own that no other card is laid into (so its outline holds its pages and nothing else).
  * Channels of the same traffic that feed the same step stay together the same way (`trafficGroups`), for their frame.
+ * The pages a folded site keeps off the map (`hidden`) are not laid out: each stays where it was from its site's home.
  */
 export function arrange(nodes: AppNode[], edges: AppEdge[], dir: Direction): { nodes: AppNode[]; edges: AppEdge[] } {
-  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const pieces = nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && !n.hidden);
   const arrows = edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed }));
   const groups = trafficGroups(pieces.map((n) => ({ id: n.id, kind: n.type === 'step' ? n.data.kind : undefined })), arrows);
-  for (const l of treeLinks(nodes)) {
-    const home = (nodes.find((n) => n.id === l.target) as StepNode).data.page!.site!;
-    groups[home] = groups[l.target] = home;
-  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const homeOf = new Map(treeLinks(nodes).map((l) => [l.target, (byId.get(l.target) as StepNode).data.page!.site!]));
+  for (const [id, home] of homeOf) if (!byId.get(id)!.hidden) groups[home] = groups[id] = home;
   const pos = layout(
     pieces.map((n) => ({ id: n.id, w: sizeOf(n).w, h: sizeOf(n).h })),
-    [...arrows, ...treeLinks(nodes, edges)],
+    [...arrows, ...treeLinks(nodes, edges, true)],
     dir, groups,
   );
+  for (const [id, home] of homeOf) {
+    const n = byId.get(id)!, h = byId.get(home)!;
+    if (n.hidden && pos[home]) pos[id] = { x: n.position.x + pos[home].x - h.position.x, y: n.position.y + pos[home].y - h.position.y };
+  }
   const [out, inn, loopOut, loopIn] = dir === 'LR' ? ['r', 'l', 'b', 'b'] : ['b', 't', 'r', 'r'];
   return {
     nodes: nodes.map((n) => (pos[n.id] ? ({ ...n, position: pos[n.id] } as AppNode) : n)),
@@ -232,7 +236,10 @@ const frame = (cards: AppNode[]): Box => { const b = around(cards.map(rectOf)); 
 const touches = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const within = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 
-/** Each site of more than one page as a frame around its cards: the home's id and title, and how many pages. */
+/**
+ * Each site of more than one page as a frame around its cards: the home's id and title, how many pages it has, and how
+ * many of them show. The frame wraps the pages that show: the ones a folded site keeps off the map (`hidden`) are left out.
+ */
 export function siteBoxes(nodes: AppNode[]) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const sites = new Map<string, AppNode[]>();
@@ -240,9 +247,10 @@ export function siteBoxes(nodes: AppNode[]) {
     const home = (byId.get(l.target) as StepNode).data.page!.site!;
     sites.set(home, [...(sites.get(home) ?? [byId.get(home)!]), byId.get(l.target)!]);
   }
-  return [...sites].map(([id, cards]) => ({
-    id, pages: cards.length, name: (byId.get(id) as StepNode).data.label.replace(/\s+/g, ' ') || 'Untitled site', ...frame(cards),
-  }));
+  return [...sites].map(([id, cards]) => {
+    const shown = cards.filter((n) => !n.hidden);
+    return { id, pages: cards.length, shown: shown.length, name: (byId.get(id) as StepNode).data.label.replace(/\s+/g, ' ') || 'Untitled site', ...frame(shown) };
+  });
 }
 
 /** Two channel cards share a frame only when they are neighbours: no further apart than a card is wide. */
@@ -255,7 +263,7 @@ const NEAR = CARD.w;
  * alone still gets its own. ids: its channels in reading order (top to bottom, then left to right).
  */
 export function channelBoxes(nodes: AppNode[]) {
-  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const pieces = nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && !n.hidden);
   const sites = siteBoxes(nodes);
   const gap = (a: Box, b: Box) => Math.max(a.x - b.x - b.w, b.x - a.x - a.w, a.y - b.y - b.h, b.y - a.y - a.h);
   return (['Organic', 'Paid'] as const).flatMap((traffic) => {
@@ -329,14 +337,14 @@ export function frames(nodes: AppNode[]) {
 /**
  * Push apart cards that sit on top of each other (maps saved with older card sizes,
  * or drawn by Claude), then grow each lane so it still holds its cards.
- * Cards that do not touch never move.
+ * Cards that do not touch never move. A page a folded site keeps off the map (`hidden`) is in nobody's way.
  */
 export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
   // First try spreading the whole map evenly (keeps lanes apart and the shape intact),
   // which is what a map saved with smaller cards needs. Nudge only what still touches.
-  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const pieces = nodes.filter(onMap);
   const touching = (ns: AppNode[]) => {
-    const r = ns.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => { const z = sizeOf(n); return { l: n.position.x, t: n.position.y, r: n.position.x + z.w, b: n.position.y + z.h }; });
+    const r = ns.filter(onMap).map((n) => { const z = sizeOf(n); return { l: n.position.x, t: n.position.y, r: n.position.x + z.w, b: n.position.y + z.h }; });
     for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
       // Closer than 12px counts as touching: cards need air between them.
       if (r[i].l < r[j].r + 12 && r[j].l < r[i].r + 12 && r[i].t < r[j].b + 12 && r[j].t < r[i].b + 12) return true;
@@ -360,7 +368,7 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
     nodes = scaled;
   }
   const lanes = nodes.filter((n): n is LaneNode => n.type === 'lane');
-  const movable = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const movable = nodes.filter(onMap);
   const home = new Map(movable.map((n) => [n.id, laneOf(n, lanes)?.id]));
   const pos = new Map(movable.map((n) => [n.id, { ...n.position }]));
   const rect = (n: AppNode) => { const p = pos.get(n.id)!; const s = sizeOf(n); return { l: p.x, t: p.y, r: p.x + s.w, b: p.y + s.h }; };
@@ -407,6 +415,27 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
     const height = bottom - y;
     if (x !== lx || y !== ly) return { ...n, position: { x, y }, width, height };
     return width === n.width && height === n.height ? n : { ...n, width, height };
+  });
+}
+
+/**
+ * The map with the pages its folded sites keep off it marked `hidden` (model.ts: `foldedAway`). Hidden, a page is out of
+ * the way: no line goes around it, no new card makes room for it, no frame wraps it, and it is not untangled.
+ * A page that comes back (its site unfolded, an arrow drawn to it, picked from a list) takes the nearest free place when a
+ * card was put where it sat: the page moves, never the card. The same array when nothing changes.
+ */
+export function folded(nodes: AppNode[], edges: { source: string; target: string }[]): AppNode[] {
+  const away = foldedAway(nodes, edges);
+  const back = new Set(nodes.filter((n) => n.hidden && isPiece(n) && !away.has(n.id)).map((n) => n.id));
+  if (!back.size && nodes.every((n) => !!n.hidden === away.has(n.id) || !isPiece(n))) return nodes;
+  const out = nodes.map((n) => (!isPiece(n) || !!n.hidden === away.has(n.id) ? n : ({ ...n, hidden: away.has(n.id) } as AppNode)));
+  const boxes = solids(out.filter((n) => !back.has(n.id)), true);
+  return out.map((n) => {
+    if (!back.has(n.id)) return n;
+    const z = sizeOf(n);
+    const moved = blocker(boxes, n.position, z, 0) ? ({ ...n, position: onGrid(freeSpot([], n.position, 30, z.h, z.w, boxes)) } as AppNode) : n;
+    boxes.push(rect(moved));
+    return moved;
   });
 }
 
@@ -654,7 +683,7 @@ export function planSite(nodes: AppNode[], edges: AppEdge[], at: string, plan: P
     const up = parentOf(p, i);
     const data: StepData = compact({
       ...(prev?.data ?? { kind: 'page' as const, color: KIND_COLOR.page }), label: p.title.slice(0, 200), note: p.goal || prev?.data.note,
-      sections: sections(p), page: compact({ kind: p.kind || undefined, site: home.id, parent: up }),
+      sections: sections(p), page: compact({ kind: p.kind || undefined, site: home.id, parent: up, keep: prev?.data.page?.keep }),
     });
     if (prev) { out = out.map((n) => (n === prev ? { ...prev, measured: undefined, data } : n)); return; }
     const near = out.find((n) => n.id === (opts.chain ? ids[i - 1] : up)) ?? out.find((n) => n.id === home.id)!;
@@ -705,6 +734,8 @@ const onGrid = (p: XY): XY => ({ x: grid(p.x), y: grid(p.y) });
 const mid = (r: Rect): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const rect = (n: AppNode): Rect => ({ ...n.position, ...sizeOf(n) });
 const isPiece = (n: AppNode | undefined): n is StepNode | Extract<AppNode, { type: 'decision' }> => n?.type === 'step' || n?.type === 'decision';
+/** A card or a decision that is on the map: not a page a folded site keeps off it. */
+const onMap = (n: AppNode) => isPiece(n) && !n.hidden;
 
 /** What a new card keeps off: every card and decision; unless `piecesOnly`, every sticky note (12px) and the title strip of every lane too. */
 function solids(nodes: AppNode[], piecesOnly = false): Solid[] {

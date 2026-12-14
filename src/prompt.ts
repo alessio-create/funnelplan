@@ -1,4 +1,4 @@
-import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, capturesLead, isPage, postsOf, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
+import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, capturesLead, foldNote, isPage, postsOf, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
 import { platformOf } from './platforms.ts';
 import { shownStandard, standardPages } from './library.ts';
 
@@ -70,6 +70,8 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
   if (doc.topic) out.push(`${doc.plan?.audience ? 'Topic' : 'Topic and audience'}: ${one(doc.topic)}`);
   if (doc.plan?.audience) out.push(`Audience: ${one(doc.plan.audience)}`);
   out.push('', '## Pages, in the order visitors reach them');
+  const fold = foldNote(doc.nodes, doc.edges); // the map may draw a site folded: every page is still to be built
+  if (fold) out.push(fold);
   pages.forEach((p, i) => {
     out.push('', `### ${i + 1}. ${one(p.data.label)}${p.data.kind === 'form' ? ' (a page with a form)' : ''}`);
     if (p.data.note) out.push(`Purpose: ${one(p.data.note)}`);

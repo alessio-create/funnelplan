@@ -10,7 +10,7 @@ import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
 import { CardActions } from './nodes.tsx';
 import { PagePreview } from './Feed.tsx';
-import { SectionEditor } from './Site.tsx';
+import { KeepOnMap, SectionEditor } from './Site.tsx';
 
 /** Claude's answer waiting for Keep: one text, or three variants. `section`: written for one block of the page. */
 export type Draft = { id: string; section?: string; instruction: string; variants: boolean; texts: string[]; done: boolean };
@@ -301,6 +301,7 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
           </button>
         )}
       </div>
+      {mode === 'panel' && <KeepOnMap node={node} nodes={x.nodes} edges={x.edges} onData={x.onData} />}
       {d.body !== undefined && (
         <label className="se-field">
           <span>Notes</span>

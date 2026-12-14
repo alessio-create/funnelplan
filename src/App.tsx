@@ -13,7 +13,7 @@ import {
   PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, KIND_WORDS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, stepState, treeLinks, unhook, wordsOf,
+  COLORS, KIND_COLOR, KIND_KEYS, KIND_WORDS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, siteFolds, sitePages, stepState, treeLinks, unhook, withFold, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
@@ -25,9 +25,9 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
-import { useSmoothZoom } from './smoothZoom.ts';
+import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
 import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
@@ -58,7 +58,7 @@ const SHORTCUTS: [string, string][] = [
   ['Drag', 'A dot of a card onto another card, anywhere on it, draws an arrow; let go on the empty canvas to add a step there. Click an arrow, then drag one of its ends to another card to move it'],
   ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
-  ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
+  ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map; on a site board, the whole site'], ['+ -', 'Zoom in or out, on the map and on a site board alike (so do the wheel, a pinch, and a drag of the board with any button)'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
   ['J K', 'In the Feed: the next or the previous step (also ↓ and ↑); Enter puts the cursor in its first field'],
@@ -120,7 +120,7 @@ function loadSaved(): MapDoc & { id: string } {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) d = sanitize(JSON.parse(raw));
   } catch { /* not a map: the empty one stays */ }
-  const open = { ...d, id: d.id ?? newMapId(), nodes: untangle(d.nodes) };
+  const open = { ...d, id: d.id ?? newMapId(), nodes: untangle(folded(d.nodes, d.edges)) };
   if (!d.id) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(open)); } catch { /* storage full or blocked */ }
   return open;
 }
@@ -227,7 +227,7 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
-    setNodes(untangle(d.nodes));
+    setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     fitSoon.current = true;
   }, [rf, setEdges, setNodes]);
@@ -280,6 +280,17 @@ function Editor() {
   const [, setHistoryTick] = useState(0);
   const live = useRef({ nodes, edges });
   live.current = { nodes, edges };
+  /*
+   * Folding a site (model.ts: siteFolds): the pages it keeps off the map carry `hidden`, worked out from the map after
+   * every change and never saved, so the lines, a new card, the frames and the minimap all leave them out. A page that
+   * comes back onto a card placed meanwhile takes the nearest free place (flow.ts: folded).
+   */
+  useLayoutEffect(() => { setNodes((ns) => folded(ns, edges)); }, [nodes, edges, setNodes]);
+  const folds = useMemo(() => siteFolds(nodes, edges), [nodes, edges]);
+  const foldable = folds.filter((s) => s.side.length); // a site whose pages are all main ones has nothing to fold
+  /** These sites show their main pages only, or all their pages again: saved on each site's home, so it travels with the map. */
+  const foldSites = useCallback((ids: string[], on: boolean) =>
+    setNodes((ns) => ns.map((n) => (n.type === 'step' && ids.includes(n.id) ? { ...n, data: withFold(n.data, on) } : n))), [setNodes]);
   /** Take the snapshot now: before Keep (so typing and Claude's text are two undo steps) and before undo or redo. */
   const record = useCallback(() => {
     const h = hist.current;
@@ -375,7 +386,7 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
-    setNodes(untangle(d.nodes));
+    setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     if (note) flash(note);
   }, [flash, leave, openDoc, refreshMaps, setEdges, setNodes]);
@@ -606,7 +617,15 @@ function Editor() {
   }), [rf, intoView, onceSelected]);
 
   /** A piece picked from somewhere else (a list, the chat, the arrows of the panel, another view): selected, and in view at the zoom the person has. */
-  const focus = useCallback((id: string) => { select(id); keepInView(id, true); }, [select, keepInView]);
+  const focus = useCallback((id: string) => {
+    // A page its folded site keeps off the map: unfold that site first, so whatever led here (the Feed, a pick in the
+    // Overview or the health list, the panel's arrows, Claude) never lands on nothing. One click on the tab folds it back.
+    const target = rf.getNode(id) as AppNode | undefined;
+    const home = target?.hidden && target.type === 'step' ? target.data.page?.site : undefined;
+    if (home) setNodes((ns) => ns.map((n) => (n.id === home && n.type === 'step' ? { ...n, data: withFold(n.data, false) } : n)));
+    select(id);
+    keepInView(id, true);
+  }, [rf, select, keepInView, setNodes]);
 
   const patchData = useCallback((id: string, patch: Partial<StepData> | Partial<DecisionData> | Partial<LaneData> | Partial<NoteData>) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
@@ -828,7 +847,7 @@ function Editor() {
   const exportImage = async (format: 'png' | 'svg') => {
     if (view === 'feed') setView('map');
     await new Promise((r) => requestAnimationFrame(r));
-    const all = rf.getNodes();
+    const all = rf.getNodes().filter((n) => !n.hidden); // what is displayed: no page a folded site keeps off the map, no lane or note switched off
     const el = document.querySelector<HTMLElement>('.react-flow__viewport');
     if (!all.length || !el) return;
     select(null);
@@ -914,9 +933,7 @@ function Editor() {
     if (view === 'plan') return; // the map's own shortcuts would act on the canvas behind the plan
     if (k === 'o') return setOverviewOpen((o) => !o);
     if (view === 'feed') return; // the Feed has its own keys for its outline (J, K, the arrows, Enter)
-    if (e.key === '.') return void (simOn ? simFit : fitAll)(400);
-    if (e.key === '+' || e.key === '=') { moved(); return void rf.zoomIn({ duration: 200 }); }
-    if (e.key === '-' || e.key === '_') { moved(); return void rf.zoomOut({ duration: 200 }); }
+    if (zoomKey(e, rf, () => (simOn ? simFit : fitAll)(400))) { if (e.key !== '.') moved(); return; } // the same keys as the site board (smoothZoom.ts)
     if (k === 'v') return setTool('select');
     if (k === 'h') return setTool('hand');
     if (KIND_HOTKEY.has(e.key)) return addStep(KIND_HOTKEY.get(e.key)!);
@@ -1114,7 +1131,7 @@ function Editor() {
         if (d.nodes.some((n) => n.type === 'step' || n.type === 'decision')) {
           if (a.map.name?.trim()) setName(d.name);
           if (d.description) setDescription(d.description);
-          next = { nodes: untangle(d.nodes), edges: d.edges };
+          next = { nodes: untangle(folded(d.nodes, d.edges)), edges: d.edges };
         }
       }
       if (a.site && site) {
@@ -1214,7 +1231,7 @@ function Editor() {
     const box = canvasRef.current?.getBoundingClientRect();
     const bar = document.querySelector('.simwrap')?.getBoundingClientRect();
     const bottom = box && bar ? Math.round(box.bottom - bar.top) + 24 : 120;
-    const all = getNodesBounds(rf.getNodes());
+    const all = getNodesBounds(rf.getNodes().filter((n) => !n.hidden));
     if (auto && box && Math.min((box.width - 80) / all.width, (box.height - 40 - bottom) / all.height) < 0.2) return;
     atFit.current = 'all'; // Simulate's fit shows the whole map
     rf.fitView({ padding: { top: px(40), right: px(40), left: px(40), bottom: px(bottom) }, duration });
@@ -1260,7 +1277,7 @@ function Editor() {
      * beside their parent are reached from its side, pages in a row from below (or above): the way the map is laid out.
      */
     const mid = new Map(nodes.map((n) => { const z = sizeOf(n); return [n.id, { x: n.position.x + z.w / 2, y: n.position.y + z.h / 2 }]; }));
-    const links = treeLinks(nodes, edges);
+    const links = treeLinks(nodes, edges, true);
     const treeLines = links.map(({ source, target }) => {
       const a = mid.get(source)!, b = mid.get(target)!;
       const kids = links.filter((l) => l.source === source).map((l) => mid.get(l.target)!);
@@ -1511,6 +1528,13 @@ function Editor() {
                       <input type="checkbox" className="switch" checked={display[k]} onChange={(e) => setDisplay({ ...display, [k]: e.target.checked })} />
                     </label>
                   ))}
+                  {/* Saved in the map, unlike the switches above: one line for every site at once (each site's own is on its frame's tab). */}
+                  {foldable.length > 0 && (
+                    <label className="pop-toggle">
+                      <span className="pop-text"><b>All site pages</b><small>Off: each site shows its main pages only</small></span>
+                      <input type="checkbox" className="switch" checked={!foldable.some((s) => s.folded)} onChange={(e) => foldSites(foldable.map((s) => s.id), !e.target.checked)} />
+                    </label>
+                  )}
                 </div>
                 <LineSettings />
                 </>
@@ -1562,21 +1586,20 @@ function Editor() {
                   else if (n.type === 'step' && trafficOf(n.data.kind)) openBudget([n.id]);
                   else if (n.type !== 'step') setEditing(n.id);
                 }}
-                panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
+                panOnDrag={tool === 'hand' ? HAND_PAN : [1, 2]} selectionOnDrag={tool === 'select'}
                 onEdgeClick={(e, picked) => onceSelected(picked.id, () => intoView(e.clientX - 40, e.clientY - 40, e.clientX + 40, e.clientY + 40)) /* the arrow stays in sight beside its panel */}
                 onNodeMouseEnter={onPeekOver} onNodeMouseMove={onPeekOver} onNodeMouseLeave={onPeekLeave}
                 onMoveStart={(e) => { onPeekLeave(); if (e) { moved(); setInsert(null); } }} onMove={(_, v) => { parked.current = pointer.current; lastView.current = v; }}
                 defaultViewport={lastView.current /* the Feed takes the canvas down: back on the map, the view is where it was, not at its origin at 100% */}
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
-                zoomOnScroll={false}
                 connectionMode={ConnectionMode.Loose} deleteKeyCode={cal ? null : DELETE_KEYS /* in a calendar Delete is for a post, never for the card selected behind it */}
-                forceColorMode="dark" minZoom={ZOOM.min} maxZoom={ZOOM.max}
+                forceColorMode="dark" {...BOARD_ZOOM}
                 snapToGrid snapGrid={[10, 10]} proOptions={{ hideAttribution: true }}
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
-                <Outlines nodes={nodes} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
+                <Outlines nodes={nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
                 {display.minimap && !phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />
@@ -1697,10 +1720,10 @@ function Editor() {
           )}
 
           {site && siteStep && (
-            <SiteBoard nodes={nodes} view={site} onData={patchData} onBack={closeSite} from={siteFrom.current.view === 'feed' ? 'the Feed' : 'the Map'}
+            <SiteBoard nodes={nodes} edges={edges} view={site} onData={patchData} onBack={closeSite} from={siteFrom.current.view === 'feed' ? 'the Feed' : 'the Map'}
               setView={(v) => { setSite(v); if (chatShown && v.page && v.page !== site.page) setChatFocus(Date.now()); }}
               onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
-              busy={!!busy} side={side} onSide={(t) => (t === 'claude' ? openChat() : setSide(t))} chat={chatEl} pill={pill}
+              busy={!!busy} minimap={display.minimap} side={side} onSide={(t) => (t === 'claude' ? openChat() : setSide(t))} chat={chatEl} pill={pill}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
@@ -1930,7 +1953,7 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   };
   for (const n of nodes) if (n.type === 'lane' && !n.hidden && n.data.label.trim()) place(n.id, n.data.label.trim().split('\n')[0], n.position, n.width ?? 0);
   const drawn = frames(nodes);
-  for (const s of [...drawn.sites, ...drawn.channels.map((b) => ({ ...b, name: b.traffic }))]) place(`frame-${s.id}`, s.name, s, s.w);
+  for (const s of [...drawn.sites, ...drawn.channels.map((b) => ({ ...b, name: b.traffic }))]) place(`frame-${s.id}`, 'shown' in s && s.shown < s.pages ? `${s.name} · ${s.shown} of ${s.pages}` : s.name, s, s.w);
   return (
     <div className="group-names" aria-hidden="true">
       {names.map((g) => <span key={g.id} className="group-name" style={{ left: g.left, top: g.top }}>{g.label}</span>)}
