@@ -1,4 +1,4 @@
-import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, capturesLead, isPage, sitePages, trafficOf, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
+import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, capturesLead, isPage, postsOf, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
 import { platformOf } from './platforms.ts';
 import { shownStandard, standardPages } from './library.ts';
 
@@ -97,9 +97,9 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
       const where = platformOf(n.data)?.name;
       const f = fieldsLine(n.data);
       out.push(`- ${one(n.data.label)} (${n.data.kind}${where ? ` on ${where}` : ''})${n.data.note ? `: ${one(n.data.note)}` : ''}${f ? `. ${f}` : ''}`);
-      // A channel's editorial calendar: what goes out when, so the pages can echo it.
-      const posts = trafficOf(n.data.kind) ? [...(n.data.posts ?? [])].sort((a, b) => a.date.localeCompare(b.date)) : [];
-      if (posts.length) out.push(`  Its posts, by the day they go out (${trafficOf(n.data.kind)!.toLowerCase()} traffic):`, ...posts.map((p) => `  - ${p.date}${p.format ? ` ${p.format}` : ''}: ${one(p.title) || '(no title yet)'}${p.status ? ` (${p.status})` : ''}`));
+      // An organic channel's editorial calendar: what goes out when, so the pages can echo it.
+      const posts = [...postsOf(n.data)].sort((a, b) => a.date.localeCompare(b.date));
+      if (posts.length) out.push('  Its posts, by the day they go out (organic traffic):', ...posts.map((p) => `  - ${p.date}${p.format ? ` ${p.format}` : ''}: ${one(p.title) || '(no title yet)'}${p.status ? ` (${p.status})` : ''}`));
     }
   }
   if (doc.plan?.strategy?.trim()) out.push('', '## The strategy behind it (context only)', doc.plan.strategy.trim());

@@ -1,7 +1,7 @@
 import type { Color, DecisionNode, Kind, MapDoc, NoteNode, StepNode } from './model.ts';
 import { compact, makeEdge, toSections } from './model.ts';
 
-// A channel (an ad, social, content) is named by its channel: "Meta", "Google Ads", "Instagram". Its posts go on its calendar.
+// A channel (an ad, social, content) is named by its channel: "Meta", "Google Ads", "Instagram". An organic one's posts go on its calendar.
 // Templates were drawn on a grid for smaller cards; scale it so 220px cards never touch.
 const X = (v: number) => Math.round(v * 1.5);
 const Y = (v: number) => Math.round(v * 1.55);
@@ -143,11 +143,12 @@ function touchpointMap(): MapDoc {
     description: 'Every path a stranger can take from an ad, a search or a LinkedIn message to a discovery call.',
     nodes: [
       s('st', 0, 230, 'Start', 'start', 'green'),
-      s('ga', 240, 0, 'Google Ads', 'ad', 'blue'),
-      s('os', 240, 120, 'Google', 'content', 'green'),
+      // The channels alternate paid and organic down one column: each has its own frame, so they stand a tab apart.
+      s('ga', 240, -56, 'Google Ads', 'ad', 'blue'),
+      s('os', 240, 104, 'Google', 'content', 'green'),
       s('ma', 240, 260, 'Meta', 'ad', 'blue'),
       s('li', 240, 460, 'LinkedIn', 'social', 'green'),
-      s('bp', 480, 120, 'Blog post', 'page', 'yellow'),
+      s('bp', 480, 104, 'Blog post', 'page', 'yellow'),
       s('dm', 480, 460, 'Outreach messages', 'message', 'blue'),
       s('ws', 720, 260, 'Website', 'page', 'yellow'),
       s('oi', 960, 260, 'Opt-in page', 'form', 'yellow'),

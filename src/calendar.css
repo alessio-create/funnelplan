@@ -3,7 +3,7 @@
  * Loaded before styles.css, so every rule here carries two classes or more.
  */
 
-/* ---------- The posts line: how many posts and the next one; it opens the calendar ---------- */
+/* ---------- The posts line: how many posts and the next one; it opens the calendar. A paid card's budget line is the same chip ---------- */
 .card .card-posts { margin-top: 10px; display: flex; min-width: 0; }
 .card-posts .posts-line, .plan-row-head .posts-line {
   flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px;
@@ -72,7 +72,7 @@
 .cal-board .cal-add:hover { background: var(--hover); color: var(--text); }
 @media (hover: none) { .cal-board .cal-add { opacity: 1; } }
 
-/* A post: format icon, title, status dot. In "All channels" its channel's colour dot and name come first. */
+/* A post: format icon, title, status dot. In "All organic" its channel's colour dot and name come first. */
 .cal-board .cal-chip { flex: none; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 18px; padding: 0 5px; border-radius: 5px; border: 1px solid #2a2a2a; background: var(--surface); color: var(--text); font-size: 11.5px; line-height: 16px; text-align: left; cursor: grab; }
 .cal-board .cal-chip:hover { border-color: #444; }
 .cal-board .cal-chip.on { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }

@@ -1,15 +1,16 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
-import { Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
+import { EdgeLabelRenderer, Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
-  AppWindow, AtSign, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
+  AppWindow, AtSign, Banknote, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
   CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import './calendar.css';
 import { platformOf } from './platforms.ts';
-import { sizeOf } from './flow.ts';
+import { TAB_UP, channelBoxes, siteBoxes, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, channelName, hasSections, isWritten, noteLook, ownLabel, postsLine, takesContent, trafficOf, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Post, type StepData, type StepNode } from './model.ts';
+import { budgetLine } from './planText.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, channelName, hasCalendar, hasSections, isWritten, noteLook, ownLabel, postsLine, takesContent, trafficOf, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -33,9 +34,13 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
 
 /**
  * Actions a card can start (set by the app). openSite: the site board of a page's site, on that page or on one of its standard pages.
- * openCalendar: the editorial calendar of a channel.
+ * openCalendar: the editorial calendar of an organic channel. openBudget: the Plan, on the rows of these paid channels.
+ * plan: the window and the currency a paid channel's budget is shown with.
  */
-export const CardActions = createContext<{ addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void }>({});
+export const CardActions = createContext<{
+  addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void;
+  openBudget?: (ids: string[]) => void; plan?: Pick<Plan, 'currency' | 'days'>;
+}>({});
 
 /**
  * What a card says of a step. A channel (an ad, social, content) is named by its channel, with the traffic first in its
@@ -50,12 +55,22 @@ export function cardText(d: StepData) {
     : { title: d.label, kind: `${KINDS[d.kind].name}${brand ? ` · ${brand}` : ''}`, desc: d.note ?? '' };
 }
 
-/** A channel's calendar in one small line: how many posts, and the next one. It opens the calendar. */
+/** An organic channel's calendar in one small line: how many posts, and the next one. It opens the calendar. */
 export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
   const { openCalendar } = useContext(CardActions);
   return (
     <button className="nodrag posts-line" title="Open the calendar" onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
       <CalendarDays size={11} /> {postsLine(posts)}
+    </button>
+  );
+}
+
+/** A paid channel's budget in one small line, once the person typed one: "€1,500 over 30 days". It opens its row in the Plan. */
+function BudgetLine({ id, text }: { id: string; text: string }) {
+  const { openBudget } = useContext(CardActions);
+  return (
+    <button className="nodrag posts-line" title="Open its budget in the Plan" onClick={(e) => { e.stopPropagation(); openBudget?.([id]); }}>
+      <Banknote size={11} /> {text}
     </button>
   );
 }
@@ -138,6 +153,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   }
   const last = data.comments?.[data.comments.length - 1];
   const leadsIn = capturesLead({ type: 'step', data });
+  const budget = trafficOf(data.kind) === 'Paid' && budgetLine(data, actions.plan);
   return (
     <div className={`card${selected ? ' selected' : ''}${data.done ? ' done' : ''}`} style={accent(COLORS[data.color])}>
       <Handles />
@@ -188,7 +204,8 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           ) : null}
         </div>
       ) : null}
-      {trafficOf(data.kind) && <div className="card-posts"><PostsLine id={id} posts={data.posts} /></div>}
+      {hasCalendar(data.kind) ? <div className="card-posts"><PostsLine id={id} posts={data.posts} /></div>
+        : budget && <div className="card-posts"><BudgetLine id={id} text={budget} /></div>}
       <div className="card-meta">
         {isWritten(data)
           ? <span className="status written"><PenLine size={11} /> {wordsOf(data)} words</span>
@@ -258,41 +275,43 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 
 export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
 
+/** A frame: a quiet box behind a set of cards, and on its top edge a tab that names it, counts its cards and holds the one way in. */
+type Frame = { id: string; box: Box; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void };
+const TAB_IN = 14; // the tab starts this far in from the frame's left edge, and ends as far from its right one
+
 /**
- * A site with more than one page gets a quiet outline behind its cards, with the site's name (its home's title), how
- * many pages it has and a way into its board. It is drawn from where the cards are: nothing of it is stored, picked or moved.
+ * The frames of the map. A site with more than one page: its name (its home's title), how many pages it has and a way
+ * into its board. The organic channels and the paid ones, each set of neighbours in a frame of its own: the traffic, how
+ * many channels, and a way into the calendar or the budget. Frames are drawn from where the cards are: nothing of them
+ * is stored, picked or moved.
+ * The boxes lie under everything. The tabs lie in the layer of the arrows' labels, over the lines and under the cards:
+ * a line that passes a tab goes behind it, as it does behind a label, and no card is ever covered.
  */
-export function SiteOutlines({ nodes, onOpen }: { nodes: AppNode[]; onOpen: (id: string) => void }) {
+export function Outlines({ nodes, onSite, onCalendar, onBudget }: {
+  nodes: AppNode[]; onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
+}) {
+  const channels = (n: number) => `${n} channel${n === 1 ? '' : 's'}`;
+  const frames: Frame[] = [
+    ...siteBoxes(nodes).map((b): Frame => ({ id: b.id, box: b, kind: 'site', name: b.name, count: `${b.pages} pages`, icon: PanelsTopLeft, action: 'Open site', label: `Open the site ${b.name}`, open: () => onSite(b.id) })),
+    ...channelBoxes(nodes).map((b): Frame => (b.traffic === 'Organic'
+      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
+      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
+  ];
   return (
-    <ViewportPortal>
-      {siteBoxes(nodes).map((b) => (
-        <div key={b.id} className="site-outline" style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h }}>
-          <div className="site-outline-tab nodrag nopan">
-            <span className="site-outline-name">{b.name}</span>
-            <span className="num">{b.pages} pages</span>
-            <button onClick={() => onOpen(b.id)} aria-label={`Open the site ${b.name}`}><PanelsTopLeft size={12} /> Open site</button>
+    <>
+      <ViewportPortal>
+        {frames.map((f) => <div key={f.id} className={`site-outline ${f.kind}`} style={{ transform: `translate(${f.box.x}px, ${f.box.y}px)`, width: f.box.w, height: f.box.h }} />)}
+      </ViewportPortal>
+      <EdgeLabelRenderer>
+        {frames.map(({ id, box, kind, name, count, icon: Icon, action, label, open }) => (
+          <div key={id} className={`site-outline-tab ${kind} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - TAB_UP}px)`, maxWidth: box.w - 2 * TAB_IN }}>
+            <span className="site-outline-name">{name}</span>
+            <span className="num">{count}</span>
+            <button onClick={open} aria-label={label}><Icon size={12} /> {action}</button>
           </div>
-        </div>
-      ))}
-    </ViewportPortal>
+        ))}
+      </EdgeLabelRenderer>
+    </>
   );
 }
 
-/** Each site of more than one page as a box around its cards, 14px out: the home's id and title, and how many pages. */
-export function siteBoxes(nodes: AppNode[]) {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const sites = new Map<string, AppNode[]>();
-  for (const l of treeLinks(nodes)) {
-    const home = (byId.get(l.target) as StepNode).data.page!.site!;
-    sites.set(home, [...(sites.get(home) ?? [byId.get(home)!]), byId.get(l.target)!]);
-  }
-  const PAD = 14;
-  return [...sites].map(([id, cards]) => {
-    const x = Math.min(...cards.map((n) => n.position.x)) - PAD;
-    const y = Math.min(...cards.map((n) => n.position.y)) - PAD;
-    return {
-      id, x, y, pages: cards.length, name: (byId.get(id) as StepNode).data.label.replace(/\s+/g, ' ') || 'Untitled site',
-      w: Math.max(...cards.map((n) => n.position.x + sizeOf(n).w)) + PAD - x, h: Math.max(...cards.map((n) => n.position.y + sizeOf(n).h)) + PAD - y,
-    };
-  });
-}

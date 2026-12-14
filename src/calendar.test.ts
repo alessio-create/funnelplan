@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, monthDays, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
+  addDays, asChannel, channelName, cleanPosts, hasCalendar, makeEdge, mergePosts, monthDays, ownLabel, planWindow, postsInWindow, postsLine, postsOf, sanitize, trafficOf, validDay,
   type AppNode, type Kind, type MapDoc, type Post, type StepData, type StepNode,
 } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { forecast, reachOf, simulate } from './sim.ts';
-import { planLines } from './planText.ts';
+import { budgetLine, planLines } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { TEMPLATES } from './templates.ts';
 import { mapRequest, parsePost, postRequest, postsRequest, strategyRequest, toDoc, toPosts } from './studio.ts';
 import { toPrompt } from './prompt.ts';
-import { feedOrder } from './flow.ts';
+import { estimateHeight, feedOrder } from './flow.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'pink', ...data } });
 const dataOf = (doc: ReturnType<typeof sanitize>, id: string) => doc.nodes.find((n) => n.id === id)!.data as StepData;
@@ -89,9 +89,43 @@ test('days: real ones only, counted in the person\'s own calendar', () => {
 
 test('the posts in the window are the ones dated from its first day to its last', () => {
   const posts: Post[] = ['2026-11-30', '2026-12-01', '2026-12-15', '2026-12-30', '2026-12-31'].map((date, i) => ({ id: `p${i}`, date, title: date }));
-  assert.deepEqual(postsInWindow({ posts }, { start: '2026-12-01', days: 30 }).map((p) => p.date), ['2026-12-01', '2026-12-15', '2026-12-30']);
-  assert.deepEqual(postsInWindow({ posts }, { days: 2 }, '2026-12-30').map((p) => p.date), ['2026-12-30', '2026-12-31']);
-  assert.deepEqual(postsInWindow({}, { start: '2026-12-01' }), []);
+  assert.deepEqual(postsInWindow({ kind: 'social', posts }, { start: '2026-12-01', days: 30 }).map((p) => p.date), ['2026-12-01', '2026-12-15', '2026-12-30']);
+  assert.deepEqual(postsInWindow({ kind: 'content', posts }, { days: 2 }, '2026-12-30').map((p) => p.date), ['2026-12-30', '2026-12-31']);
+  assert.deepEqual(postsInWindow({ kind: 'social' }, { start: '2026-12-01' }), []);
+});
+
+test('posts and the calendar belong to the organic channels: a paid one has neither', () => {
+  assert.deepEqual((['ad', 'social', 'content', 'email', 'page', 'community'] as Kind[]).map(hasCalendar), [false, true, true, false, false, false]);
+  const posts = dated('2026-12-10', '2026-12-16');
+  assert.deepEqual(postsOf({ kind: 'social', posts }), posts);
+  assert.deepEqual(postsOf({ kind: 'ad', posts }), [], 'posts saved on an ad are not read');
+  assert.deepEqual(postsInWindow({ kind: 'ad', posts }, WIN), []);
+  assert.equal(budgetLine({ reach: { budget: 1500 } }, { currency: '$', days: 14 }), '$1,500 over 14 days');
+  assert.equal(budgetLine({ reach: { budget: 0 } }), '€0.00 over 30 days', 'a typed zero is a typed number');
+  assert.equal(budgetLine({ reach: { cpm: 9 } }), '', 'no budget typed: nothing is shown, never a made-up figure');
+  assert.equal(budgetLine({}), '');
+  // The card is laid out as tall as it will be: a chip row for an organic channel's posts, and for a paid one's budget once typed.
+  const [organic, paid, funded] = [node('a', 'social'), node('a', 'ad'), node('a', 'ad', { reach: { budget: 500 } })].map(estimateHeight);
+  assert.deepEqual([organic - paid, funded - paid], [32, 32]);
+});
+
+test('posts a map already has on a paid card are kept in the file, and nothing reads them', async () => {
+  const old = { id: 'm', date: '2026-12-02', title: 'Creative A', format: 'ad', status: 'out' };
+  const raw = { version: 1, name: 'm', plan: WIN, edges: [{ source: 'meta', target: 'g' }], nodes: [step('meta', { label: 'Meta', kind: 'ad', posts: [old] }), step('g', { kind: 'goal' })] };
+  const doc = sanitize(raw);
+  assert.deepEqual(dataOf(doc, 'meta').posts, [old], 'opening the map keeps them');
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc, 'saving it again changes nothing');
+  assert.deepEqual(await decodeMap(await encodeMap(doc)), doc, 'and they survive a share link');
+  // The forecast: no views from them, with a budget or without.
+  assert.equal(simulate(doc.nodes, doc.edges, { people: 0, days: 30, start: WIN.start }).seen.size, 0, 'posts alone make a paid channel no source');
+  const funded = doc.nodes.map((n) => (n.id === 'meta' ? node('meta', 'ad', { ...(n.data as StepData), rate: 0.01, reach: { budget: 500, cpm: 10 } }) : n));
+  assert.equal(simulate(funded, doc.edges, { people: 0, days: 30, start: WIN.start }).seen.get('meta'), 50000, 'its budget counts, the posts add nothing');
+  // Claude is not offered them: not in the plan in words, not to write, not to plan.
+  assert.doesNotMatch(planLines(doc).lines.join('\n'), /Editorial calendar|Creative A/);
+  assert.throws(() => postRequest(doc, 'meta', 'm'), /That post is gone/);
+  assert.throws(() => postsRequest(doc, 'meta'), /Meta is a paid channel: it has a budget in the Plan, not a calendar\. Posts go on an organic channel\.$/);
+  // Made organic again, the card has its posts back.
+  assert.deepEqual(postsOf({ ...dataOf(doc, 'meta'), kind: 'social' }), [old]);
 });
 
 test('posts laid on a calendar: a known id changes that post, the rest are added', () => {
@@ -136,7 +170,7 @@ test('the templates and Claude name a channel by its channel', () => {
     }
   }
   assert.match(mapRequest('a funnel', null).system, /is a channel, never a single post: one node per channel, labelled with the channel's name alone/);
-  assert.match(mapRequest('a funnel', null).system, /The single posts go on the channel's calendar, not on the map/);
+  assert.match(mapRequest('a funnel', null).system, /The single posts go on the calendar of an organic channel \(social, content\), not on the map: never draw one node per post\. A paid channel \(ad\) has no posts and no calendar: it has a budget in the plan\./);
   // Claude named one by its posts all the same: the map opens with the channel's name, and Claude's label kept.
   const doc = toDoc({ name: 'm', description: '', edges: [], nodes: [
     { id: 'a', label: 'Instagram reels', kind: 'social', description: '', platform: 'instagram' },
@@ -175,7 +209,7 @@ test('with no post on the calendar nothing changes', () => {
   assert.equal(reachOf(node('x', 'social', { reach: { views: 800 }, posts: dated('2027-03-01') }), 'all', WIN).views, 800);
 });
 
-test('an ad is planned by its budget: the creatives on its calendar add no views', () => {
+test('an ad is planned by its budget: posts saved on it add no views', () => {
   const ad = (posts?: Post[]) => reachOf(node('meta', 'ad', { platform: 'meta', rate: 0.01, reach: { budget: 500, cpm: 10 }, posts }), 'all', WIN);
   assert.deepEqual([ad(IN_AND_OUT).calendar, ad(IN_AND_OUT).views], [0, 50000]);
   assert.equal(ad(IN_AND_OUT).views, ad().views);
@@ -256,7 +290,8 @@ test('planning posts: Claude gets the window, the target and what is already the
   assert.match(postsRequest({ ...CAL, plan: { days: 7 } }, 'ig', '2026-12-14').prompt, /The window: 2026-12-14 to 2026-12-20 \(7 days\)\. Every date must be inside it\.\n/, 'no start: the window opens today');
   assert.match(postsRequest(CAL, 'ig', '2026-12-14').prompt, /Every date must be inside it\. Today is 2026-12-14: the days before it are gone, plan from today on\./, 'part of the window is behind: Claude plans what is left');
   assert.doesNotMatch(postsRequest(CAL, 'ig', '2027-03-01').prompt, /Today is/, 'a window in the past or the future is planned whole');
-  assert.throws(() => postsRequest(CAL, 'lp'), /Pick a channel first/);
+  assert.throws(() => postsRequest(CAL, 'lp'), /Pick an organic channel first: a social or content step\./);
+  assert.doesNotMatch(req.system, /paid|ad creative/i, 'only an organic channel is planned');
 
   const win = { start: '2026-12-01', last: '2026-12-30' };
   const out = toPosts({ text: '', structured: { posts: [
@@ -281,17 +316,21 @@ test('the plan in words lists each channel\'s posts inside the window, with thei
   assert.doesNotMatch(planLines({ ...CAL, nodes: CAL.nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { label: 'Instagram' }) : n)) }).lines.join('\n'), /Editorial calendar/, 'no post anywhere: no calendar section');
 });
 
-test('Copy as prompt lists, per channel, its posts with their dates', () => {
-  const doc: MapDoc = { ...CAL, nodes: [...CAL.nodes, node('meta', 'ad', { label: 'Meta', posts: [{ id: 'm', date: '2026-12-02', title: 'Creative A', format: 'ad', status: 'out' }] })] };
-  const p = toPrompt(doc, feedOrder(doc.nodes, doc.edges))!;
+const META_POST: Post = { id: 'm', date: '2026-12-02', title: 'Creative A', format: 'ad', status: 'out' };
+/** The same map with a paid channel that still carries a post from when ads had a calendar. */
+const WITH_META: MapDoc = { ...CAL, nodes: [...CAL.nodes, node('meta', 'ad', { label: 'Meta', posts: [META_POST] })] };
+
+test('Copy as prompt lists, per organic channel, its posts with their dates', () => {
+  const p = toPrompt(WITH_META, feedOrder(WITH_META.nodes, WITH_META.edges))!;
   assert.match(p, /- Instagram \(social on Instagram\): Reels that teach one clause at a time\n {2}Its posts, by the day they go out \(organic traffic\):\n {2}- 2026-12-10 carousel: Three clauses every contract needs\n {2}- 2026-12-16 reel: \(no title yet\)\n {2}- 2027-02-01: Far away\n/);
-  assert.match(p, /- Meta \(ad on Meta\)\n {2}Its posts, by the day they go out \(paid traffic\):\n {2}- 2026-12-02 ad: Creative A \(out\)\n/);
+  assert.match(p, /- Meta \(ad on Meta\)\n/);
+  assert.doesNotMatch(p, /Creative A|paid traffic/, 'a paid channel lists no posts');
 });
 
-test('MCP: plan_posts adds posts to a channel and changes one by its id; update_step replaces the calendar; get_map lists it', async () => {
+test('MCP: plan_posts adds posts to an organic channel and changes one by its id; update_step replaces the calendar; get_map lists it; a paid channel is refused', async () => {
   // The server only ever reads and writes the folder it is given here: a fresh one.
   const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-test-'));
-  writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: 1, by: 'app', doc: CAL }));
+  writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: 1, by: 'app', doc: WITH_META }));
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server/mcp.ts', import.meta.url))], { env: { ...process.env, SITEMAP_STUDIO_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map<number, (r: { result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] } }) => void>();
   let buf = '';
@@ -306,7 +345,7 @@ test('MCP: plan_posts adds posts to a channel and changes one by its id; update_
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
   });
   const call = async (name: string, args: object) => { const r = await rpc('tools/call', { name, arguments: args }); return { text: r.content[0].text, error: !!r.isError }; };
-  const stored = () => (sanitize(JSON.parse(readFileSync(join(home, 'map.json'), 'utf8')).doc).nodes.find((n) => n.id === 'ig')!.data as StepData).posts ?? [];
+  const stored = (id = 'ig') => (sanitize(JSON.parse(readFileSync(join(home, 'map.json'), 'utf8')).doc).nodes.find((n) => n.id === id)!.data as StepData).posts ?? [];
   try {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
@@ -332,7 +371,16 @@ test('MCP: plan_posts adds posts to a channel and changes one by its id; update_
     const bad = await call('plan_posts', { step: 'ig', posts: [{ date: '2026-12-20', title: 'Fine' }, { date: '2026-02-30', title: 'No such day' }] });
     assert.deepEqual([bad.error, stored().length], [true, 4], bad.text);
     assert.match(bad.text, /1 of the posts had no real day/);
-    assert.match((await call('plan_posts', { step: 'lp', posts: [{ date: '2026-12-20', title: 'On a page' }] })).text, /only a channel \(an ad, social or content step\) has a calendar/);
+    assert.match((await call('plan_posts', { step: 'lp', posts: [{ date: '2026-12-20', title: 'On a page' }] })).text, /only an organic channel \(a social or content step\) has a calendar/);
+
+    // A paid channel has a budget, not a calendar: both ways in are refused in a plain sentence, and what the file holds is left alone.
+    assert.match(map.text, /ad on Meta: Meta, no content yet, a channel \(paid\): a budget, no calendar/);
+    assert.doesNotMatch(map.text, /Creative A/, 'posts saved on a paid card are not offered');
+    for (const refused of [await call('plan_posts', { step: 'meta', posts: [{ date: '2026-12-20', title: 'An ad creative' }] }), await call('update_step', { id: 'meta', posts: [] })]) {
+      assert.equal(refused.error, true);
+      assert.match(refused.text, /^"Meta" is a paid channel \(an ad step\): it has a budget, not a calendar, so nothing was changed\. Set its budget with update_step \(reach\.budget\); posts go on an organic channel \(a social or content step\)\./);
+    }
+    assert.deepEqual(stored('meta'), [META_POST], 'kept, not shown');
 
     const replaced = await call('update_step', { id: 'ig', posts: [{ date: '2026-12-03', title: 'Only this one', format: 'story' }] });
     assert.equal(replaced.error, false, replaced.text);
