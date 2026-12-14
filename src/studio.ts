@@ -2,6 +2,7 @@ import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, g
 import { PLATFORMS, platformById } from './platforms.ts';
 import { emailChain, estimateHeight, feedOrder, layout } from './flow.ts';
 import { libraryBrief } from './library.ts';
+import { planLines } from './planText.ts';
 
 export class StudioError extends Error {}
 
@@ -443,4 +444,24 @@ export async function drawSite(doc: MapDoc, stepId: string, prompt: string, sign
   const site = pages.length ? planToSite(pages.map((p) => ({ ...p, sections: aiSections(p.sections) })), step.data.site) : undefined;
   if (!site) throw new StudioError('Claude returned no pages. Try describing the site differently.');
   return site;
+}
+
+const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Sitemap Studio, from its own numbers.
+Cover, in this order, each under a plain label on its own line: what each channel is for; why the budget is split this way; the content rhythm (how many pieces, where, how often over the window); what to measure each week; the weakest assumption (the one number that changes the plan most if it is wrong).
+Short paragraphs or "- " lists, 220 words at most. No markdown headings, no preamble, no closing remarks.
+Use only the numbers you are given, and say where a number is an example assumption or missing. Never invent a price, a result, a rate or a benchmark, and never promise an outcome: the forecast is an estimate from published averages.
+Write in the language of the map.`;
+
+/** The request to draft the plan's strategy: the project, the channels with their numbers and forecast rows, the map outline. */
+export function strategyRequest(doc: MapDoc): Ask {
+  const parts = [planLines(doc).lines.join('\n'), `The map:\n${mapForPrompt(doc)}`, doc.plan?.strategy ? `Current strategy, to improve:\n${doc.plan.strategy}` : ''];
+  return { system: STRATEGY_SYSTEM, prompt: parts.filter(Boolean).join('\n\n') };
+}
+
+/** Stream Claude's strategy for the plan into `onText`. Returns the full text. */
+export async function draftStrategy(doc: MapDoc, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
+  let full = '';
+  const out = await ask(strategyRequest(doc), signal, (t) => { full += t; onText(full); });
+  if (out.text && out.text !== full) onText(out.text);
+  return out.text || full;
 }

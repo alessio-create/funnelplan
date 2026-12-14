@@ -44,7 +44,15 @@ export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 export type StepData = {
   label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
+  reach?: Reach;
 };
+/**
+ * How a step brings people in by itself, over the plan's window. budget: money spent on it. cpm: cost per 1,000 views;
+ * cpc: cost per click, for channels bought by the click (search). posts: pieces published. views: views per post, or with
+ * no posts the people reached once (a list, an audience). followers: picks the published views per post.
+ * An empty field uses the published benchmark (src/benchmarks.ts), where there is one.
+ */
+export type Reach = { budget?: number; cpm?: number; cpc?: number; posts?: number; views?: number; followers?: number };
 /** Pieces that are built as pages on the site, so they have sections and go into the build prompt. */
 export const hasSections = (k: Kind) => k === 'page' || k === 'form';
 
@@ -192,11 +200,23 @@ export type AppNode = StepNode | DecisionNode | LaneNode | NoteNode;
 export type EdgeData = { dashed: boolean };
 export type AppEdge = Edge<EdgeData>;
 
+/** The industries the published benchmarks are split by (src/benchmarks.ts). 'all' = no split. */
+export const NICHES = ['all', 'legal', 'saas', 'services', 'education', 'ecommerce', 'local', 'health', 'finance', 'realestate'] as const;
+export type Niche = (typeof NICHES)[number];
+
 /**
  * goal: what the journey is for, in one line (the outcome to reach). topic: what it is about and for whom.
  * Together they are the brief Claude writes every step and every instruction from.
  */
-export type MapDoc = { version: 1; name: string; description?: string; goal?: string; topic?: string; nodes: AppNode[]; edges: AppEdge[] };
+export type MapDoc = { version: 1; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+/**
+ * The plan around the map. audience: who it is for. niche: picks the benchmark column. days: the window budgets and posts
+ * are planned over (30 when unset). currency: how money is shown; nothing is converted. target: how many people should
+ * reach the goal in the window. strategy: the strategy text, typed or drafted by Claude.
+ */
+export type Plan = { audience?: string; niche?: Niche; days?: number; currency?: Currency; target?: number; strategy?: string };
+export const CURRENCIES = ['€', '$', '£'] as const;
+export type Currency = (typeof CURRENCIES)[number];
 
 export type EdgeSpec = {
   id?: string;
@@ -241,6 +261,23 @@ const kind = (v: unknown): Kind =>
   (KIND_KEYS as readonly string[]).includes(v as string) ? (v as Kind) : 'page';
 const unit = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined);
 const daysNum = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 365 ? v : undefined);
+const within = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : undefined);
+const whole = (v: unknown, min: number, max: number) => (Number.isInteger(v) ? within(v, min, max) : undefined);
+const orNone = <T extends object>(o: T) => (Object.keys(compact(o)).length ? compact(o) : undefined);
+/** Reach numbers: never negative, a cost never zero (it divides the budget), posts whole. Nothing valid = no reach. */
+const reach = (v: unknown): Reach | undefined => {
+  const r = obj(v);
+  return orNone({ budget: within(r.budget, 0, 1e9), cpm: within(r.cpm, 0.01, 1e5), cpc: within(r.cpc, 0.01, 1e5), posts: whole(r.posts, 0, 1e5), views: within(r.views, 0, 1e10), followers: within(r.followers, 0, 1e10) });
+};
+/** The plan: a known niche and currency, a window of 1 to 365 whole days, a target that is not negative. Nothing valid = no plan. */
+const plan = (v: unknown): Plan | undefined => {
+  const p = obj(v);
+  return orNone({
+    audience: str(p.audience, 600) || undefined, niche: (NICHES as readonly unknown[]).includes(p.niche) ? (p.niche as Niche) : undefined,
+    days: whole(p.days, 1, 365), currency: (CURRENCIES as readonly unknown[]).includes(p.currency) ? (p.currency as Currency) : undefined,
+    target: within(p.target, 0, 1e9), strategy: str(p.strategy, 8000) || undefined,
+  });
+};
 const platform = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : undefined);
 const comments = (v: unknown) => {
   if (!Array.isArray(v)) return undefined;
@@ -345,6 +382,7 @@ function cleanNode(raw: unknown): AppNode | null {
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site) ?? legacySite(d.sections, str(d.label)), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
+          reach: reach(d.reach),
         }),
       };
     case 'decision':
@@ -385,5 +423,5 @@ export function sanitize(raw: unknown): MapDoc {
     })];
   });
   return compact({ version: 1 as const, name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
-    goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, nodes, edges });
+    goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, plan: plan(r.plan), nodes, edges });
 }

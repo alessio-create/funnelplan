@@ -29,11 +29,16 @@ import { StudioError, claudeStatus, drawMap, drawSite, parseDraft, splitVariants
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { EXAMPLE_DAYS, EXAMPLE_RATE, EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { Peek, healthTone } from './Overview.tsx';
+// The Plan view and the reach fields it shares with the panel's Simulation tab.
+import { Target } from 'lucide-react';
+import type { Plan } from './model.ts';
+import PlanView from './Plan.tsx';
+import { SimTab } from './Reach.tsx';
 
 const STORAGE_KEY = 'sitemap-studio:map';
 // The touchpoints most maps need: each has a number key (the + Step grid shows them all).
@@ -50,13 +55,13 @@ const STEP_GROUPS: [string, Kind[]][] = [
 const SHORTCUTS: [string, string][] = [
   ['1 0', 'Add Start, Ad, Social, Page, Form, Email, Message, Call, Booking, Goal (1 to 0)'],
   ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
-  ['M F S', 'Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'],
+  ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
 ];
-// The three ways to look at a map: one switch in the middle of the top bar.
-const VIEWS = [['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
+// The four ways to look at a map: one switch in the middle of the top bar.
+const VIEWS = [['plan', 'Plan', Target, 'P'], ['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
 type View = (typeof VIEWS)[number][0];
 const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
 const PANEL_TABS = [['flow', 'Flow'], ['sim', 'Simulation'], ['style', 'Style']] as const;
@@ -102,7 +107,7 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'site' } | null;
+type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'site' } | { kind: 'plan' } | null;
 
 function Editor() {
   const [initial] = useState(loadSaved);
@@ -110,6 +115,7 @@ function Editor() {
   const [description, setDescription] = useState(initial.description ?? '');
   const [goal, setGoal] = useState(initial.goal ?? '');
   const [topic, setTopic] = useState(initial.topic ?? '');
+  const [plan, setPlan] = useState<Plan>(initial.plan ?? {});
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<AppEdge>(initial.edges);
   const [view, setView] = useState<View>('map');
@@ -142,7 +148,7 @@ function Editor() {
   const dock = useRef<HTMLElement | null>(null);
   const openAsk = () => dock.current?.querySelector<HTMLElement>('input:not(:disabled), a')?.focus();
   const [simPeople, setSimPeople] = useState(10000);
-  const [simDays, setSimDays] = useState(30);
+  const simDays = plan.days ?? 30; // the plan's window
   const [simSpeed, setSimSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const abort = useRef<AbortController | null>(null);
@@ -156,13 +162,14 @@ function Editor() {
     setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
-  const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, nodes, edges }), [name, description, goal, topic, nodes, edges]);
+  const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, nodes, edges }), [name, description, goal, topic, plan, nodes, edges]);
 
   const loadDoc = useCallback((d: MapDoc) => {
     setName(d.name);
     setDescription(d.description ?? '');
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
+    setPlan(d.plan ?? {});
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     fitSoon.current = true;
@@ -249,6 +256,7 @@ function Editor() {
     setDescription(d.description ?? '');
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
+    setPlan(d.plan ?? {});
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     if (note) flash(note);
@@ -380,6 +388,8 @@ function Editor() {
   const siteStep = site ? nodes.find((n): n is StepNode => n.id === site.step && n.type === 'step' && hasSections(n.data.kind)) : undefined;
   useEffect(() => { if (site && !siteStep) setSite(null); }, [site, siteStep]);
   useEffect(() => { if (view !== 'map') setSite(null); }, [view]);
+  // The Plan lies over the canvas: nothing stays selected behind it (no panel, no "Writing" tag in the bar).
+  useEffect(() => { if (view === 'plan') select(null); }, [view, select]);
   // "Back to the journey" returns to the view the site was opened from: the Feed stays the Feed.
   const siteFrom = useRef<View>('map');
   const openSite = (id: string) => { onPeekLeave(); siteFrom.current = view; setView('map'); setSite({ step: id, page: null, picker: false }); };
@@ -529,6 +539,8 @@ function Editor() {
     if (k === 'm') return setView('map');
     if (k === 'f') return setView('feed');
     if (k === 's') return setView('sim');
+    if (k === 'p') return setView('plan');
+    if (view === 'plan') return; // the map's own shortcuts would act on the canvas behind the plan
     if (k === 'o') return setOverviewOpen((o) => !o);
     if (view === 'feed') return;
     if (e.key === '.') return void fitAll(400);
@@ -560,7 +572,7 @@ function Editor() {
   // Three instructions for one step, from the map's goal and topic.
   const runTodo = async (id: string) => {
     if (needKey() || busy) return;
-    if (!goal && !topic) flash('Tip: set the goal and topic in the Map menu, so the instructions serve them.');
+    if (!goal && !topic) flash('Tip: set the goal and topic in Plan, so the instructions serve them.');
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'todo', id });
@@ -697,10 +709,12 @@ function Editor() {
   // ---------- Path highlight: the selected piece, what leads to it and where it goes ----------
   const focusId = node && (node.type === 'step' || node.type === 'decision') ? node.id : null;
   const simKey = JSON.stringify([
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
-  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays }) : null), [simOn, simKey, simPeople, simDays, health.path]);
+  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays, niche: plan.niche }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
+  // With a budget or posts on the map the people come from the plan, not from the People number.
+  const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
   useEffect(() => { setPlaying(false); resetSim(simResult); }, [simResult]);
   const simEnd = useCallback(() => {
     setPlaying(false);
@@ -774,8 +788,8 @@ function Editor() {
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
   const panelNode = node?.type === 'step' ? node : null;
-  const pick = node && node.type !== 'step' && view !== 'feed' && !site ? node : null;
-  const panelOpen = view !== 'feed' && !site && (!!panelNode || !!edge || overviewOpen);
+  const pick = node && node.type !== 'step' && view !== 'feed' && view !== 'plan' && !site ? node : null;
+  const panelOpen = view !== 'feed' && view !== 'plan' && !site && (!!panelNode || !!edge || overviewOpen);
   /*
    * The side panel takes 380px from the canvas when it opens. If the whole map was on screen, it is fitted
    * again into the space left. If you had zoomed in, your zoom stays and the view slides by half the panel, so what
@@ -875,8 +889,6 @@ function Editor() {
                     <input className="pop-name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Map name" />
                     <textarea className="pop-desc" rows={2} value={description} placeholder="What this map is for, in a sentence or two."
                       onChange={(e) => setDescription(e.target.value)} aria-label="Map description" />
-                    <label className="pop-brief"><span>Goal</span><input value={goal} placeholder="The outcome this journey is for" onChange={(e) => setGoal(e.target.value)} /></label>
-                    <label className="pop-brief"><span>Topic</span><input value={topic} placeholder="What it is about, and for whom" onChange={(e) => setTopic(e.target.value)} /></label>
                     <div className="pop-meta">{health.stats.pieces} pieces · {health.stats.decisions} decisions · {health.content.written} written</div>
                   </div>
                   <div className="pop-section">
@@ -1107,6 +1119,14 @@ function Editor() {
               onData={editData} onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} />
           )}
 
+          {view === 'plan' && (
+            <PlanView name={name} description={description} goal={goal} topic={topic} onName={setName} onDescription={setDescription} onGoal={setGoal} onTopic={setTopic}
+              plan={plan} onPlan={setPlan} nodes={nodes} edges={edges} order={order} onData={patchData} doc={doc} onError={flash}
+              onAdd={(n, e) => { setNodes((ns) => [...ns, n]); if (e) setEdges((es) => [...es, e]); }}
+              onOpen={(id) => { setView('map'); setTimeout(() => focus(id), 60); }}
+              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }} />
+          )}
+
           {site && siteStep && (
             <SiteBoard step={siteStep} view={site} setView={setSite} onData={(patch) => patchData(siteStep.id, patch)} onBack={closeSite}
               onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
@@ -1141,24 +1161,7 @@ function Editor() {
                     <Tabs value={tab} onChange={setTab}
                       items={node.data.kind === 'start' ? PANEL_TABS.filter(([v]) => v !== 'sim') : PANEL_TABS} />
                     {tab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
-                    {tab === 'sim' && (
-                      <section className="d-sim">
-                        <p className="d-empty">How many people move on from here, and how long they stay. Empty fields use the example numbers shown.</p>
-                        <div className="grid2">
-                          <label>Moves on (%)
-                            <input type="number" min={0} max={100} step={0.5} placeholder={String(EXAMPLE_RATE[node.data.kind] * 100)}
-                              value={node.data.rate === undefined ? '' : +(node.data.rate * 100).toFixed(2)}
-                              onChange={(e) => patchData(node.id, { rate: e.target.value === '' ? undefined : Math.max(0, Math.min(100, Number(e.target.value))) / 100 })} />
-                          </label>
-                          <label>Days here
-                            <input type="number" min={0} max={365} step={0.5} placeholder={String(EXAMPLE_DAYS[node.data.kind])}
-                              value={node.data.days ?? ''}
-                              onChange={(e) => patchData(node.id, { days: e.target.value === '' ? undefined : Math.max(0, Math.min(365, Number(e.target.value))) })} />
-                          </label>
-                        </div>
-                        {!simOn && <button className="ghost" onClick={() => setView('sim')}><Activity size={14} /> Run the simulation</button>}
-                      </section>
-                    )}
+                    {tab === 'sim' && <SimTab node={node} nodes={nodes} edges={edges} plan={plan} onData={(patch) => patchData(node.id, patch)} simOn={simOn} onSim={() => setView('sim')} />}
                     {tab === 'style' && (
                       <section className="d-style">
                         <div className="grid2">
@@ -1212,7 +1215,7 @@ function Editor() {
           {site ? null : simOn ? (
             <SimBar people={simPeople} days={simDays} speed={simSpeed} playing={playing && health.path}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
-              onPeople={setSimPeople} onDays={setSimDays} onSpeed={setSimSpeed}
+              onPeople={setSimPeople} onDays={(n) => setPlan((p) => ({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
           ) : (
@@ -1292,7 +1295,7 @@ function Editor() {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
         })()}
-        {toast.text && !(toast.map && (view === 'feed' || !!site)) && <div className="toast" role="status">{toast.text}</div>}
+        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site)) && <div className="toast" role="status">{toast.text}</div>}
       </div>
     </EditorContext.Provider>
     </CardActions.Provider>

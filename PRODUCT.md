@@ -27,14 +27,14 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 ## Capabilities and Constraints
 
-- Three views of one map: **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
+- Four views of one map: **Plan** (the goal and the target, the channels with their budgets and posts, the forecast, the strategy), **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
 - Pieces: touchpoints (start, ad, social, content, email, message, page, form, call, booking, payment, community, list, system, task, goal), yes/no decisions, lanes, sticky notes; arrows can loop back (dashed).
-- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers. Pages and forms also carry their sections, top to bottom.
+- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers: its rate and days, and for a step that brings people in its reach (budget, cost, posts, followers, people reached). Pages and forms also carry their sections, top to bottom.
 - Copy as prompt: the pages of the map, in reading order with sections and copy, as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor). This carries over the core of the earlier hosted sitemap builder.
 - Map health: a 0-100 score and a list of what to fix (no goal, unconnected pieces, dead ends, decisions without Yes/No, unreachable loops, missing descriptions or content).
-- Simulation rates and days are example assumptions, not benchmarks; the app must say so wherever they appear until sourced benchmarks exist.
+- A number with no value of the person's own comes from a published benchmark where a verified one exists (`docs/benchmarks/research.json`), shown with its source; every other default rate and every default number of days is an example assumption. The app says which is which wherever a number appears, and a forecast is an estimate, never a promise.
 - Interface language: English only.
-- Undecided: sourced per-channel benchmarks for the simulation; importing a live page from its URL.
+- Undecided: importing a live page from its URL; benchmarks for YouTube and Google Display ads (the figures found are ranges with no stated method: too weak to start from).
 
 ## Brand Commitments
 
@@ -46,7 +46,8 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 - Five starter maps drawn from the author's own FigJam work: acquisition system map, pre-launch growth engine, 3-phase launch plan, ad-to-booked-call journey, client delivery tracker (`src/templates.ts`).
 - A real map drawn by Claude through the author's subscription (webinar funnel, 22 pieces, health 97) via `npm run try-map`.
-- No users, testimonials, usage numbers or benchmarks exist yet: never invent them.
+- No users, testimonials or usage numbers exist yet: never invent them.
+- Benchmarks are only the published figures marked verified in `docs/benchmarks/research.json`: never add one from memory.
 
 ## Product Principles
 
