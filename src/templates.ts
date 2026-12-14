@@ -286,14 +286,17 @@ const SECTIONS: Record<string, Record<string, string[]>> = {
     ty: ['Confirmation', 'What to prepare', 'What happens on the call', 'Add it to your calendar'],
   },
 };
+// Outreach to a list the person already owns (a target list, their connections): its people are contacts from the start.
+const OWN_LISTS: Record<string, string[]> = { system: ['cc'], touch: ['dm'] };
 const described = (id: string, build: () => MapDoc) => (): MapDoc => {
   const doc = build();
   const notes = NOTES[id] ?? {};
   const sections = SECTIONS[id] ?? {};
+  const lists = OWN_LISTS[id] ?? [];
   return {
     ...doc,
     nodes: doc.nodes.map((n) => (n.type === 'step' && (notes[n.id] || sections[n.id])
-      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { sections: toSections(sections[n.id].map((title) => ({ title }))) }) } } : n)),
+      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { sections: toSections(sections[n.id].map((title) => ({ title }))) }), ...(lists.includes(n.id) && { lead: true }) } } : n)),
   };
 };
 

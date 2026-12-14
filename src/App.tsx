@@ -2,25 +2,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 // Where share links open when the app runs on this computer, and where its code lives.
 const SHARE_BASE = 'https://sitemapstudio.xyz/';
 export const REPO_URL = 'https://github.com/alessio-create/sitemap-studio';
-const PREVIOUS_KEY = 'sitemap-studio:previous';
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,
   getNodesBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection,
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
 import {
-  Activity, ArrowDown, History, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, Columns3, CopyPlus, Diamond, FileImage,
-  FileJson, FilePlus2, FolderOpen, GitBranch, Hand, Keyboard, LayoutList, Link2, ListChecks, Map as MapIcon, MousePointer2, Network,
-  PenTool, Pencil, Plus, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X, type LucideIcon,
+  Activity, ArrowDown, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, CopyPlus, Diamond, FileImage,
+  FileJson, GitBranch, Hand, Keyboard, LayoutList, Link2, Map as MapIcon, MousePointer2, Network,
+  PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook,
+  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
 import { edgeTypes, withRoutes } from './Edge.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
+import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
+import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
 import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
@@ -39,10 +40,12 @@ import Overview, { Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Simulation tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
+import { capturesLead } from './model.ts';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
 
 const STORAGE_KEY = 'sitemap-studio:map';
+const BRIDGE = { 'x-sitemap-studio': '1' }; // the header the local server asks of its own page
 // The touchpoints most maps need: each has a number key (the + Step grid shows them all).
 const PALETTE: Kind[] = ['start', 'ad', 'social', 'page', 'form', 'email', 'message', 'call', 'booking', 'goal'];
 // Number keys add them in order: 1 = Start ... 0 = Goal.
@@ -65,7 +68,6 @@ const SHORTCUTS: [string, string][] = [
 // The four ways to look at a map: one switch in the middle of the top bar.
 const VIEWS = [['plan', 'Plan', Target, 'P'], ['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
 type View = (typeof VIEWS)[number][0];
-const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
 const PANEL_TABS = [['flow', 'Flow'], ['sim', 'Simulation'], ['style', 'Style']] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
 const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
@@ -92,12 +94,20 @@ function loadDisplay(): Display {
   try { return { ...ALL_SHOWN, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') }; } catch { return ALL_SHOWN; }
 }
 
-function loadSaved(): MapDoc {
+/**
+ * The map this browser had open, or an empty one (the start screen takes it from there). A map with no id yet (saved
+ * before maps had ids, or the first empty one) gets its id here and it is written down at once, so a reload before the
+ * first autosave does not give the same map a second id.
+ */
+function loadSaved(): MapDoc & { id: string } {
+  let d: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) { const d = sanitize(JSON.parse(raw)); return { ...d, nodes: untangle(d.nodes) }; }
-  } catch { /* fall through to an empty map: the start screen takes it from there */ }
-  return { version: 1, name: 'Untitled map', nodes: [], edges: [] };
+    if (raw) d = sanitize(JSON.parse(raw));
+  } catch { /* not a map: the empty one stays */ }
+  const open = { ...d, id: d.id ?? newMapId(), nodes: untangle(d.nodes) };
+  if (!d.id) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(open)); } catch { /* storage full or blocked */ }
+  return open;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'map';
@@ -113,6 +123,9 @@ type Busy = { kind: 'map'; chars: number } | { kind: 'write'; id: string } | { k
 
 function Editor() {
   const [initial] = useState(loadSaved);
+  // Every map is kept in the library (mapLibrary.ts); this is the id of the one that is open.
+  const [mapId, setMapId] = useState(initial.id);
+  const openId = useRef(initial.id); // the same id, read where a save or an answer lands after another map was opened
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description ?? '');
   const [goal, setGoal] = useState(initial.goal ?? '');
@@ -164,8 +177,11 @@ function Editor() {
     setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
-  const doc = useCallback((): MapDoc => ({ version: 1, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, nodes, edges }), [name, description, goal, topic, plan, nodes, edges]);
+  const doc = useCallback((): MapDoc => ({ version: 1, id: mapId, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, nodes, edges }), [mapId, name, description, goal, topic, plan, nodes, edges]);
+  const docNow = useRef(doc); // the map as it is on screen, for what runs outside a render (a switch, Claude's own map arriving)
+  docNow.current = doc;
 
+  /** New content for the open map (Claude changed it). Another map taking the screen goes through openDoc, below. */
   const loadDoc = useCallback((d: MapDoc) => {
     setName(d.name);
     setDescription(d.description ?? '');
@@ -177,26 +193,46 @@ function Editor() {
     fitSoon.current = true;
   }, [rf, setEdges, setNodes]);
 
-  // A shared link (#m=...) opens straight away on an empty map; over your own map it asks first.
-  const [incoming, setIncoming] = useState<MapDoc | null>(null);
-  useEffect(() => {
-    const code = new URLSearchParams(location.hash.slice(1)).get('m');
-    if (!code) return;
-    decodeMap(code)
-      .then((d) => { if (initial.nodes.length) setIncoming(d); else { loadDoc(d); flash('Opened a shared map'); } })
-      .catch(() => flash('This share link is broken'))
-      .finally(() => history.replaceState(null, '', location.pathname));
-  }, [flash, loadDoc]);
+  // The library: every map the person has made (files through the local server, this browser's storage on the hosted
+  // copy). `maps` is its listing, for the map menu. It is ready a moment after the page loads (the start-up below).
+  const lib = useRef<MapLibrary | null>(null);
+  const [maps, setMaps] = useState<MapInfo[]>([]);
+  const refreshMaps = useCallback(() => { lib.current?.list().then(setMaps).catch(() => {}); }, []);
+  const unfiled = useRef(false); // the last save to the library failed: said once, not at every keystroke
+  // The open map as this tab last read it from the library or saved it there. Only a change is filed, so a tab left
+  // open in the background never puts its older copy over what another tab saved. '' = not known to be in the library.
+  const filed = useRef('');
+  /** The open map goes to its own entry with every change. A save that lands after another map was opened is skipped. */
+  const file = useCallback((d: MapDoc) => {
+    const json = JSON.stringify(d);
+    if (!lib.current || d.id !== openId.current || json === filed.current) return;
+    filed.current = json;
+    lib.current.put(d).then((info) => {
+      unfiled.current = false;
+      setMaps((ms) => [info, ...ms.filter((m) => m.id !== info.id)].sort(byRecent));
+    }).catch(() => {
+      if (filed.current === json) filed.current = '';
+      if (!unfiled.current) flash('This map could not be saved to your maps. Download it as .json to keep it.', 6000);
+      unfiled.current = true;
+    });
+  }, [flash]);
+  /** The open map as it leaves the screen: filed if this tab changed it, dropped while it is still blank. */
+  const leave = useCallback(async (l: MapLibrary) => {
+    const d = sanitize(docNow.current());
+    if (isBlank(d) || JSON.stringify(d) !== filed.current) await leaveMap(l, d);
+  }, []);
 
-  // Autosave in this browser. `saved` drives the "Saved / Saving…" under each piece's content.
+  // Autosave in this browser and in the library. `saved` drives the "Saved / Saving…" under each piece's content.
   const [saved, setSaved] = useState(true);
   useEffect(() => {
     setSaved(false);
     const t = setTimeout(() => {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitize(doc()))); setSaved(true); } catch { /* storage full or blocked */ }
+      const d = sanitize(doc());
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); setSaved(true); } catch { /* storage full or blocked */ }
+      file(d);
     }, 400);
     return () => clearTimeout(t);
-  }, [doc]);
+  }, [doc, file]);
 
   // Undo history: a snapshot each time the map settles (selection and hover are not changes).
   const hist = useRef({ past: [] as string[], future: [] as string[], last: '', skip: false });
@@ -249,13 +285,38 @@ function Editor() {
     setEdges((es) => [...es, ...inner]);
   }, [edges, nodes, setEdges, setNodes]);
 
+  /** Another map takes the screen, with its own id and its own undo history (as opening another file does). inLibrary: it was just read from the library or filed there. */
+  const openDoc = useCallback((d: MapDoc, inLibrary = true) => {
+    const id = d.id ?? newMapId();
+    openId.current = id;
+    setMapId(id);
+    filed.current = inLibrary ? JSON.stringify(sanitize({ ...d, id })) : '';
+    hist.current = { past: [], future: [], last: '', skip: false };
+    // What pointed into the map that leaves: a draft by Claude, a site board, a text being edited, the step in focus.
+    kept.current = null;
+    setDraft(null);
+    setSite(null);
+    setEditing(null);
+    setActive(null);
+    loadDoc(d);
+  }, [loadDoc]);
+
   // Shared with Claude: the app saves to ~/.sitemap-studio/map.json through the local server and
   // picks up what Claude changes there (MCP server), without moving the view.
   const shared = useRef({ rev: -1, last: '' });
-  const applyShared = useCallback((s: { rev: number; by: string; doc: MapDoc }, note?: string) => {
+  /** keep: the map on screen is filed before another one takes its place (not at start-up: there the file is the newer copy). */
+  const applyShared = useCallback((s: { rev: number; by: string; doc: MapDoc }, note?: string, keep = true) => {
     shared.current.rev = s.rev;
     const d = sanitize(s.doc);
     shared.current.last = JSON.stringify(d);
+    // Another id: Claude started a map of its own (new_map). The one on screen goes to the library, never away.
+    if (d.id && d.id !== openId.current) {
+      if (keep && lib.current) leave(lib.current).then(refreshMaps, () => {});
+      openDoc(d, false); // the next save files it
+      if (!d.nodes.length) fitSoon.current = false; // an empty map by Claude fills up step by step: the view stays put, as it always has
+      if (note) { hinted.current = true; flash(`Claude is working on another map: "${d.name}". The one you had open is in the map menu.`, 6000); }
+      return;
+    }
     setName(d.name);
     setDescription(d.description ?? '');
     setGoal(d.goal ?? '');
@@ -264,26 +325,66 @@ function Editor() {
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     if (note) flash(note);
-  }, [flash, setEdges, setNodes]);
+  }, [flash, leave, openDoc, refreshMaps, setEdges, setNodes]);
+
+  /**
+   * A new map, a template, a file, a share link, a drawing by Claude: each becomes a map of its own and opens. The one
+   * that was open stays in the library. from: the open map when the screen does not show it yet (start-up).
+   */
+  const createMap = useCallback(async (l: MapLibrary, d: MapDoc, from?: MapDoc) => {
+    await (from ? leaveMap(l, from) : leave(l));
+    openDoc(await addMap(l, d));
+    setView('map');
+  }, [leave, openDoc]);
+
+  /*
+   * Start-up, once per page load: `rf` changes each time the canvas mounts (Feed -> Map), and re-reading the file then
+   * replaced what was typed in the last half second (not yet saved there) with the file's older copy.
+   * In order: the library opens, map.json says which map is open, that map is filed, then a share link adds its map.
+   */
+  const started = useRef(false);
   useEffect(() => {
-    const H = { 'x-sitemap-studio': '1' };
-    let alive = true;
-    fetch('/api/map', { headers: H }).then((r) => (r.ok ? r.json() : null)).then((s) => {
-      if (!alive || !s) return;
-      if (s.rev > 0 && s.doc?.nodes?.length && !location.hash.includes('m=')) {
-        applyShared(s);
-        fitSoon.current = true;
-      } else shared.current.rev = s.rev;
-    }).catch(() => {});
+    if (started.current) return;
+    started.current = true;
+    (async () => {
+      const l = await openLibrary(localStorage);
+      let open: MapDoc = initial;
+      const s: { rev: number; by: string; doc: MapDoc } | null = await fetch('/api/map', { headers: BRIDGE }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      // map.json is the open map: it wins over this browser's copy when it holds pieces, or when it is another map.
+      try {
+        if (s && s.rev > 0 && (s.doc?.nodes?.length || (s.doc?.id && s.doc.id !== initial.id))) {
+          applyShared(s, undefined, false);
+          fitSoon.current = true;
+          open = { ...sanitize(s.doc), id: openId.current };
+        } else if (s) shared.current.rev = s.rev;
+      } catch { /* not a map: this browser's copy stays the open one */ }
+      try {
+        // This browser's copy was another map and the library never got it: it is kept too.
+        if (open.id !== initial.id && !isBlank(initial) && !(await l.get(initial.id))) await l.put(initial);
+        await fileOpen(l, localStorage, open);
+        filed.current = JSON.stringify(sanitize(open));
+      } catch { /* the library cannot save: the next save says so */ }
+      lib.current = l;
+      // A shared link (#m=...) carries a whole map: it is added to the library and opened. Nothing is replaced.
+      const code = new URLSearchParams(location.hash.slice(1)).get('m');
+      if (code) {
+        hinted.current = true; // what happened to the link is the one thing to say now: the tip about the fit would cover it
+        const got = await decodeMap(code).catch(() => null);
+        history.replaceState(null, '', location.pathname);
+        if (!got) flash('This share link is broken');
+        else await createMap(l, got, open).then(() => flash(`Opened as a new map: ${got.name}`, 5000), () => flash('The shared map could not be saved to your maps, so it was not opened.', 6000));
+      }
+      refreshMaps();
+    })();
+  }, [applyShared, createMap, flash, initial, refreshMaps]);
+  useEffect(() => {
     const t = setInterval(() => {
       if (shared.current.rev < 0) return;
-      fetch('/api/map', { headers: H }).then((r) => (r.ok ? r.json() : null)).then((s) => {
+      fetch('/api/map', { headers: BRIDGE }).then((r) => (r.ok ? r.json() : null)).then((s) => {
         if (s && s.rev > shared.current.rev && s.by === 'claude') applyShared(s, 'Claude updated the map');
       }).catch(() => {});
     }, 1500);
-    return () => { alive = false; clearInterval(t); };
-    // Once per page load: `rf` changes each time the canvas mounts (Feed -> Map), and re-reading the file then
-    // replaced what was typed in the last half second (not yet saved there) with the file's older copy.
+    return () => clearInterval(t);
   }, [applyShared]);
   useEffect(() => {
     if (shared.current.rev < 0) return;
@@ -464,44 +565,70 @@ function Editor() {
   const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
   const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
 
-  const keepPrevious = () => { if (nodes.length) try { localStorage.setItem(PREVIOUS_KEY, JSON.stringify(sanitize(doc()))); } catch { /* storage full */ } };
-  const confirmReplace = () => {
-    if (nodes.length === 0) return true;
-    if (!confirm('Replace the current map? It stays one click away: Map menu, "Bring back the previous map".')) return false;
-    keepPrevious();
-    return true;
+  // ---------- Your maps: open another, make one, rename, duplicate, download, delete (the map menu) ----------
+  const moving = useRef(false);
+  /**
+   * One move at a time. One that takes the open map off the screen (away) waits while Claude works on it: its answer
+   * would land on another map. If the library cannot save, nothing moves and the open map stays open.
+   */
+  const move = async (run: (l: MapLibrary) => Promise<unknown>, away = true) => {
+    const l = lib.current;
+    if (!l || moving.current) return;
+    if (away && busy) return flash('Claude is still working on this map: stop it or wait, then try again.');
+    moving.current = true;
+    try { await run(l); } catch { flash('Your maps could not be saved, so nothing was changed. The open map stays open.', 6000); }
+    moving.current = false;
+    refreshMaps();
   };
-  const previous = (() => { try { const raw = localStorage.getItem(PREVIOUS_KEY); return raw ? sanitize(JSON.parse(raw)) : null; } catch { return null; } })();
-  const bringBack = () => {
-    if (!previous) return;
-    keepPrevious();
-    setView('map');
-    loadDoc(previous);
+  const newMap = (d: MapDoc) => move((l) => createMap(l, d));
+  const openMap = (id: string) => move(async (l) => {
+    if (id === openId.current) return;
+    const next = await l.get(id);
+    if (!next) return flash('That map is no longer in your maps.');
+    await leave(l);
+    openDoc(next.doc);
+  });
+  const renameMap = (id: string, to: string) => {
+    if (id === openId.current) return setName(to);
+    // A new name is no edit of the map: it keeps its place in the list.
+    move(async (l) => { const e = await l.get(id); if (e) await l.put({ ...e.doc, name: to }, e.updatedAt); }, false);
   };
-  const openIncoming = () => {
-    if (!incoming) return;
-    keepPrevious();
-    setView('map');
-    loadDoc(incoming);
-    setIncoming(null);
-    flash('Opened the shared map. Yours is in the Map menu.');
-  };
+  const duplicateMap = (id: string) => move(async (l) => {
+    const d = id === openId.current ? sanitize(docNow.current()) : (await l.get(id))?.doc;
+    if (!d) return;
+    const copy = await addMap(l, { ...d, id: undefined, name: `${d.name} copy`.slice(0, 120) });
+    flash(`Duplicated as "${copy.name}"`);
+  }, false);
+  const deleteMap = (id: string) => move(async (l) => {
+    if (id === openId.current) {
+      // The open map goes: the most recently edited of the others takes the screen first. The only map stays.
+      const next = (await l.list()).find((m) => m.id !== id);
+      const e = next && (await l.get(next.id));
+      if (!e) return;
+      openDoc(e.doc);
+    }
+    await l.remove(id);
+  }, id === openId.current);
 
   const openTemplate = (id: string) => {
     const t = TEMPLATES.find((x) => x.id === id);
-    if (t && confirmReplace()) { setView('map'); loadDoc(t.build()); }
+    if (t) newMap(t.build());
   };
 
-  const saveFile = () => {
-    const blob = new Blob([JSON.stringify(sanitize(doc()), null, 2)], { type: 'application/json' });
+  const saveFile = (d: MapDoc = sanitize(doc())) => {
+    const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    download(url, `${slug(name)}.json`);
+    download(url, `${slug(d.name)}.json`);
     URL.revokeObjectURL(url);
+  };
+  const downloadMap = async (id: string) => {
+    const d = id === openId.current ? sanitize(doc()) : (await lib.current?.get(id).catch(() => null))?.doc;
+    if (d) saveFile(d); else flash('That map is no longer in your maps.');
   };
 
   const openFile = async (file: File | undefined) => {
-    if (!file || !confirmReplace()) return;
-    try { loadDoc(sanitize(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
+    if (!file) return;
+    try { newMap(sanitize(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
   };
 
   const exportImage = async (format: 'png' | 'svg') => {
@@ -677,14 +804,16 @@ function Editor() {
   // fresh = draw a new map from the words; otherwise Claude changes the current one.
   const runMap = async (prompt: string, fresh: boolean) => {
     const change = !fresh;
-    if (needKey() || busy || (fresh && !confirmReplace())) return;
+    if (needKey() || busy) return;
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'map', chars: 0 });
     try {
       const d = await drawMap(prompt, change ? doc() : null, ctrl.signal, (chars) => setBusy({ kind: 'map', chars }));
       if (view === 'feed') setView('map');
-      loadDoc(d);
+      // A change lands on the open map. A fresh drawing is a map of its own: the one that was open stays in the library.
+      if (change || !lib.current) loadDoc(d);
+      else await createMap(lib.current, d).catch(() => { throw new StudioError('The map was drawn, but your maps could not be saved, so it was not opened.'); });
       setAsk('');
       flash(change ? 'Map updated' : 'Map drawn');
     } catch (err) {
@@ -745,7 +874,7 @@ function Editor() {
   // ---------- Path highlight: the selected piece, what leads to it and where it goes ----------
   const focusId = node && (node.type === 'step' || node.type === 'decision') ? node.id : null;
   const simKey = JSON.stringify([
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
   const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays, niche: plan.niche }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
@@ -908,11 +1037,8 @@ function Editor() {
   };
 
   const templateInfo = useMemo(() => TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.build().description ?? '' })), []);
-  const newBlank = () => {
-    if (!confirmReplace()) return;
-    if (view === 'feed') setView('map');
-    loadDoc({ version: 1, name: 'Untitled map', nodes: [], edges: [] });
-  };
+  const newBlank = () => newMap({ version: 1, name: 'Untitled map', nodes: [], edges: [] });
+  const [renaming, setRenaming] = useState(false); // the name in the top bar is a field (double-click)
 
   return (
     <OrderContext.Provider value={orderMap}>
@@ -923,50 +1049,19 @@ function Editor() {
           <div className="bar-left">
             <span className="brand" title="Sitemap Studio"><Logo /></span>
             <span className="crumb">/</span>
-            <Popover className="map-menu" label={<><span className="map-name">{name || 'Untitled map'}</span><ChevronDown size={14} /></>}>
-              {(close) => (
-                <>
-                  <div className="pop-section">
-                    <div className="pop-label">This map</div>
-                    <input className="pop-name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Map name" />
-                    <textarea className="pop-desc" rows={2} value={description} placeholder="What this map is for, in a sentence or two."
-                      onChange={(e) => setDescription(e.target.value)} aria-label="Map description" />
-                    <div className="pop-meta">{health.stats.pieces} pieces · {health.stats.decisions} decisions · {health.content.written} written</div>
-                  </div>
-                  <div className="pop-section">
-                    {previous && (
-                      <button className="pop-item" onClick={() => { close(); bringBack(); }}>
-                        <span className="pop-icon"><History size={16} /></span>
-                        <span className="pop-text"><b>Bring back the previous map</b><small>{previous.name}: the map you had before this one</small></span>
-                      </button>
-                    )}
-                    <div className="pop-label">New map</div>
-                    <button className="pop-item" onClick={() => { close(); newBlank(); }}>
-                      <span className="pop-icon"><FilePlus2 size={16} /></span>
-                      <span className="pop-text"><b>Blank map</b><small>Start from an empty canvas</small></span>
-                    </button>
-                    <button className="pop-item" onClick={() => { close(); setNewOpen(true); }}>
-                      <span className="pop-icon claude"><WandSparkles size={16} /></span>
-                      <span className="pop-text"><b>Describe it to Claude</b><small>Claude draws the map from your words</small></span>
-                    </button>
-                    <div className="pop-label sub">From a template</div>
-                    {templateInfo.map((t) => {
-                      const Icon = TEMPLATE_ICON[t.id] ?? Network;
-                      return (
-                        <button key={t.id} className="pop-item" onClick={() => { close(); openTemplate(t.id); }}>
-                          <span className="pop-icon"><Icon size={16} /></span>
-                          <span className="pop-text"><b>{t.name}</b><small>{t.description}</small></span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="pop-section pop-row">
-                    <button className="pop-item compact" onClick={() => { close(); fileInput.current?.click(); }}><FolderOpen size={15} /> Open .json</button>
-                    <button className="pop-item compact" onClick={() => { close(); saveFile(); }}><Save size={15} /> Save .json <kbd>{MOD} S</kbd></button>
-                  </div>
-                </>
-              )}
-            </Popover>
+            {renaming ? (
+              <NameField className="bar-name" autoFocus value={name} onSave={setName} onDone={() => setRenaming(false)} label="Map name" />
+            ) : (
+              <Popover className="map-menu" label={<><span className="map-name" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>{name || 'Untitled map'}</span><ChevronDown size={14} /></>}>
+                {(close) => (
+                  <MapMenu close={close} name={name} description={description} onName={setName} onDescription={setDescription}
+                    stats={`${count(health.stats.pieces, 'piece')} · ${count(health.stats.decisions, 'decision')} · ${health.content.written} written`}
+                    maps={maps} openId={mapId} pieces={health.stats.pieces} saveKey={`${MOD} S`} onShown={refreshMaps}
+                    onOpen={openMap} onRename={renameMap} onDuplicate={duplicateMap} onDownload={downloadMap} onDelete={deleteMap}
+                    templates={templateInfo} onBlank={newBlank} onDescribe={() => setNewOpen(true)} onTemplate={openTemplate} onOpenFile={() => fileInput.current?.click()} />
+                )}
+              </Popover>
+            )}
           </div>
 
           <div className="seg views" role="tablist" aria-label="View">
@@ -1304,7 +1399,7 @@ function Editor() {
           )}
         </main>
 
-        {order.length === 0 && !busy && !incoming && (
+        {order.length === 0 && !busy && (
           <div className="start-screen">
             <h2>Map a customer journey</h2>
             <p>Each piece is a touchpoint people meet: an ad, a page, an email, a call. Connect them in order, write what each one says, then see how the journey converts.</p>
@@ -1318,19 +1413,6 @@ function Editor() {
               <button onClick={() => { setView('map'); addStep('start'); }}>
                 <Rocket size={18} /><b>Start from scratch</b><small>Adds the start piece; then press 1 to 0 for touchpoints</small>
               </button>
-            </div>
-          </div>
-        )}
-        {incoming && (
-          <div className="modal-back" onClick={() => setIncoming(null)}>
-            <div className="modal" role="dialog" aria-modal="true" aria-labelledby="incoming-title" onClick={(e) => e.stopPropagation()}>
-              <h2 id="incoming-title"><Link2 size={18} /> A map was shared with you</h2>
-              <p><b>{incoming.name}</b>, {incoming.nodes.filter((n) => n.type === 'step' || n.type === 'decision').length} pieces. Opening it replaces the map on screen; yours stays in the Map menu under "Bring back the previous map".</p>
-              <div className="row">
-                <span className="spacer" />
-                <button className="ghost" onClick={() => setIncoming(null)}>Keep mine</button>
-                <button className="primary" autoFocus onClick={openIncoming}>Open the shared map</button>
-              </div>
             </div>
           </div>
         )}

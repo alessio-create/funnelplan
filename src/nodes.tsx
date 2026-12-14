@@ -2,12 +2,12 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, ty
 import { Handle, NodeResizer, Position, ViewportPortal, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, CalendarClock, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
-  CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UsersRound, Wallet, Zap, type LucideIcon,
+  CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
 import { sizeOf } from './flow.ts';
-import { COLORS, UTILITY_NAMES, hasSections, isWritten, noteLook, takesContent, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, hasSections, isWritten, noteLook, takesContent, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -105,6 +105,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
     );
   }
   const last = data.comments?.[data.comments.length - 1];
+  const leadsIn = capturesLead({ type: 'step', data });
   return (
     <div className={`card${selected ? ' selected' : ''}${data.done ? ' done' : ''}`} style={accent(COLORS[data.color])}>
       <Handles />
@@ -145,9 +146,14 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         <button className="nodrag add-next" title="Add the next email of this sequence" aria-label="Add the next email"
           onClick={(e) => { e.stopPropagation(); actions.addNextEmail!(id); }}><Plus size={14} /></button>
       )}
-      {data.fires?.length ? (
-        <div className="card-fires" title={data.fires.join('\n')}>
-          <Zap size={11} /><span>{data.fires[0]}</span>{data.fires.length > 1 && <b>+{data.fires.length - 1}</b>}
+      {leadsIn || data.fires?.length ? (
+        <div className="card-signals">
+          {leadsIn && <span className="card-lead" title="People leave their contact here and become leads"><UserPlus size={11} /> Leads in</span>}
+          {data.fires?.length ? (
+            <div className="card-fires" title={data.fires.join('\n')}>
+              <Zap size={11} /><span>{data.fires[0]}</span>{data.fires.length > 1 && <b>+{data.fires.length - 1}</b>}
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="card-meta">
