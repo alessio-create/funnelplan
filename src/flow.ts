@@ -434,7 +434,7 @@ export function folded(nodes: AppNode[], edges: { source: string; target: string
     if (!back.has(n.id)) return n;
     const z = sizeOf(n);
     const moved = blocker(boxes, n.position, z, 0) ? ({ ...n, position: onGrid(freeSpot([], n.position, 30, z.h, z.w, boxes)) } as AppNode) : n;
-    boxes.push(rect(moved));
+    boxes.push(rectOf(moved));
     return moved;
   });
 }
@@ -722,24 +722,22 @@ export function freeSpot(nodes: AppNode[], at: XY, gap = 30, h = CARD.h, w = CAR
 /* ---------- Building a map by hand: the next card already connected, a card on an arrow, where an arrow was let go ---------- */
 
 export type Side = 't' | 'r' | 'b' | 'l';
-type Rect = XY & { w: number; h: number };
 /** Something a new card must keep off, and by how much when not by the usual gap. */
-type Solid = Rect & { gap?: number };
+type Solid = Box & { gap?: number };
 const ALONG = 70; // between a card and the next one along the flow (66px once snapped to the grid beside a 264px card)
 const BESIDE = 40; // between two cards that follow the same card
 const STRIP = 36; // a lane's title strip (routes.ts)
 const grid = (v: number) => Math.round(v / 10) * 10;
 /** On the canvas's 10px grid, as a card that is dragged lands (a free spot found a card-and-a-gap away is not on it by itself). */
 const onGrid = (p: XY): XY => ({ x: grid(p.x), y: grid(p.y) });
-const mid = (r: Rect): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-const rect = (n: AppNode): Rect => ({ ...n.position, ...sizeOf(n) });
+const mid = (r: Box): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const isPiece = (n: AppNode | undefined): n is StepNode | Extract<AppNode, { type: 'decision' }> => n?.type === 'step' || n?.type === 'decision';
 /** A card or a decision that is on the map: not a page a folded site keeps off it. */
 const onMap = (n: AppNode) => isPiece(n) && !n.hidden;
 
 /** What a new card keeps off: every card and decision; unless `piecesOnly`, every sticky note (12px) and the title strip of every lane too. */
 function solids(nodes: AppNode[], piecesOnly = false): Solid[] {
-  return nodes.flatMap((n): Solid[] => (n.hidden ? [] : isPiece(n) ? [rect(n)] : piecesOnly ? [] : n.type === 'lane' ? [{ ...n.position, w: n.width ?? 0, h: STRIP, gap: 0 }] : [{ ...rect(n), gap: 12 }]));
+  return nodes.flatMap((n): Solid[] => (n.hidden ? [] : isPiece(n) ? [rectOf(n)] : piecesOnly ? [] : n.type === 'lane' ? [{ ...n.position, w: n.width ?? 0, h: STRIP, gap: 0 }] : [{ ...rectOf(n), gap: 12 }]));
 }
 /** The first thing a card of this size would touch at `p`. */
 function blocker(boxes: Solid[], p: XY, z: { w: number; h: number }, gap: number): Solid | undefined {
@@ -766,7 +764,7 @@ export function flowDir(nodes: AppNode[], edges: AppEdge[], id?: string): Direct
 
 /** The sides an arrow from `a` to `b` leaves and enters: the two that face each other, across when the cards are further apart that way. */
 export function facing(a: AppNode, b: AppNode): [Side, Side] {
-  const p = mid(rect(a)), q = mid(rect(b));
+  const p = mid(rectOf(a)), q = mid(rectOf(b));
   const dx = q.x - p.x, dy = q.y - p.y;
   return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? ['r', 'l'] : ['l', 'r']) : dy >= 0 ? ['b', 't'] : ['t', 'b'];
 }
@@ -780,7 +778,7 @@ export function nextAnswer(edges: AppEdge[], source: string): 'Yes' | 'No' | und
 /** A lane grows to hold a new card: the lane the card's middle is in, else the lane of the card it follows when it reaches into it. */
 function hold(nodes: AppNode[], card: AppNode, from?: AppNode): AppNode[] {
   const lanes = nodes.filter((n): n is LaneNode => n.type === 'lane');
-  const c = rect(card);
+  const c = rectOf(card);
   const theirs = from && laneOf(from, lanes);
   const reaches = theirs && c.x < theirs.position.x + (theirs.width ?? 0) && theirs.position.x < c.x + c.w && c.y < theirs.position.y + (theirs.height ?? 0) && theirs.position.y < c.y + c.h;
   const lane = laneOf(card, lanes) ?? (reaches ? theirs : undefined);
@@ -799,10 +797,10 @@ export function nextSpot(nodes: AppNode[], edges: AppEdge[], sourceId: string, z
   const src = nodes.find((n) => n.id === sourceId);
   if (!isPiece(src)) return null;
   const down = flowDir(nodes, edges, sourceId) === 'TB';
-  const s = rect(src);
+  const s = rectOf(src);
   // The cards it already leads to, further along the flow.
   const kids = edges.filter((e) => e.source === sourceId && !e.data?.dashed).map((e) => nodes.find((n) => n.id === e.target))
-    .filter(isPiece).map(rect).filter((k) => (down ? k.y >= s.y + s.h : k.x >= s.x + s.w));
+    .filter(isPiece).map(rectOf).filter((k) => (down ? k.y >= s.y + s.h : k.x >= s.x + s.w));
   const last = kids.sort((a, b) => (down ? b.x + b.w - a.x - a.w : b.y + b.h - a.y - a.h))[0];
   const p = down
     ? { x: grid(last ? last.x + last.w + BESIDE : s.x + (s.w - z.w) / 2), y: grid(last ? last.y : s.y + s.h + ALONG) }
@@ -836,7 +834,7 @@ export function addAt(nodes: AppNode[], edges: AppEdge[], sourceId: string, hand
   const src = nodes.find((n) => n.id === sourceId);
   if (!isPiece(src)) return null;
   const z = sizeOf(card);
-  const from = mid(rect(src));
+  const from = mid(rectOf(src));
   const dx = p.x - from.x, dy = p.y - from.y;
   const into: Side = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'l' : 'r') : dy >= 0 ? 't' : 'b';
   const at = { x: grid(into === 'l' ? p.x : into === 'r' ? p.x - z.w : p.x - z.w / 2), y: grid(into === 't' ? p.y : into === 'b' ? p.y - z.h : p.y - z.h / 2) };
@@ -861,7 +859,7 @@ export function insertOnEdge(nodes: AppNode[], edges: AppEdge[], edgeId: string,
   const e = edges.find((x) => x.id === edgeId);
   const src = nodes.find((n) => n.id === e?.source), tgt = nodes.find((n) => n.id === e?.target);
   if (!e || !isPiece(src) || !isPiece(tgt)) return null;
-  const s = rect(src), t = rect(tgt), z = sizeOf(card);
+  const s = rectOf(src), t = rectOf(tgt), z = sizeOf(card);
   const [out] = facing(src, tgt);
   const forward = out === 'r' ? t.x >= s.x + s.w : out === 'b' ? t.y >= s.y + s.h : false;
   let placed: AppNode;

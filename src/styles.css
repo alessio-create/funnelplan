@@ -127,7 +127,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .d-nav { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
 .d-nav .num { margin: 0 2px; }
 .ghost.icon.small { width: 24px; height: 24px; }
-.d-claude { display: flex; flex-direction: column; gap: 8px; }
 .claude-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; border-radius: 10px; font-size: 13px; font-weight: 550;
   border: 1px solid color-mix(in oklab, #e6e6e6 45%, transparent); color: var(--text);
@@ -236,7 +235,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .simwrap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: min(940px, calc(100% - 40px)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .main.has-detail .simwrap { left: calc((100% - 380px) / 2); width: min(940px, calc(100% - 420px)); }
 .simwrap .studio { position: relative; left: auto; bottom: auto; transform: none; width: 100%; overflow: hidden; }
-.sim-note { font-size: 11.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; }
 .sim-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .sim-field input { width: 74px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); }
 .simbar select { height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); padding: 0 6px; }
@@ -331,7 +329,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); }
 .tabs button { height: 28px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-weight: 500; }
 .tabs button.on { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.d-sub { display: flex; align-items: center; justify-content: space-between; font: 11px 'JetBrains Mono Variable', monospace; color: var(--faint); }
 .d-empty { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .d-style label { font-size: 12px; color: var(--muted); }
 
@@ -564,13 +561,13 @@ textarea::-webkit-resizer { background: transparent; }
 .card-comment .avatar { width: 18px; height: 18px; flex: none; font-size: 11px; }
 .card-comment-text { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.d-content h3, .d-comments h3 { margin-bottom: 2px; }
+.d-comments h3 { margin-bottom: 2px; }
 .d-comments { gap: 8px; }
 
 /* ================= Critique round 1 ================= */
 
 /* Readable meta at the muted step (5:1), never the faint one; placeholders included. */
-.pop-label, .pop-meta, .d-nav .num, .d-sub, .pop-item.compact small, .peek-flow span, .peek-why { color: var(--muted); }
+.pop-label, .pop-meta, .d-nav .num, .pop-item.compact small, .peek-flow span { color: var(--muted); }
 ::placeholder { color: var(--muted); opacity: 1; text-overflow: ellipsis; }
 input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its field ends in an ellipsis, never mid-word */
 .studio input::placeholder, .feed-body textarea::placeholder, .feed-desc::placeholder { color: var(--muted); }
@@ -584,7 +581,6 @@ input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its 
 .health-pill .pill-sep { color: var(--muted); margin: 0 2px; }
 
 /* Simulation with no path: the note says why, Play is off. */
-.sim-note.blocked { color: var(--text); border-color: var(--line-strong); }
 
 /* Keyboard way to draw an arrow. */
 .connect-to { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--muted); }
@@ -722,14 +718,10 @@ a.pop-item { color: inherit; text-decoration: none; }
 .d-sections h3 .muted { font-family: inherit; }
 
 /* ================= The brief, the live page, the instructions ================= */
-.pop-brief { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
-.pop-brief input { height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; }
-.pop-brief input:focus { border-color: var(--line-strong); }
 .brief { margin: 10px 0 0; display: grid; gap: 6px; }
 .brief div { display: grid; grid-template-columns: 52px 1fr; gap: 8px; font-size: 13px; }
 .brief dt { color: var(--muted); }
 .brief dd { margin: 0; }
-.d-live h3 a { text-transform: none; letter-spacing: 0; text-decoration: none; height: 22px; }
 .page-preview { display: flex; flex-direction: column; gap: 6px; }
 /* The miniature: the frame has its 16:10 size from the start; the page inside is 1280 x 800, scaled to the frame's width. */
 .pp-frame { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
@@ -751,9 +743,6 @@ dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
 .pp-stage iframe { flex: none; height: 100%; margin: 0 auto; border: 0; background: #fff; }
 .pp-stage.desktop iframe { width: 100%; min-width: 1024px; }
 .pp-stage.phone iframe { width: 390px; max-width: 100%; }
-.d-todo textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 9px 11px; font-size: 13px; line-height: 1.6; resize: vertical; }
-.d-todo textarea:focus { border-color: var(--line-strong); }
-.d-todo > .ghost { align-self: flex-start; }
 
 /* ================= Site board: the website behind a page card ================= */
 /* Section mockups: 60x38, greys only; bars (b, t = brighter title bar), pills (p), boxes (x, hi = lit box), circles (o). */
@@ -854,8 +843,6 @@ dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
 .picker-tile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* The journey panel and Feed: the page's sections, then the way into its site. */
-.d-sec-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.d-sec-list li { display: flex; align-items: center; gap: 9px; }
 .d-sections .claude-btn .num { margin-left: 4px; color: var(--muted); }
 
 /* ================= Libraries: start a site from a project type and an industry ================= */

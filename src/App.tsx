@@ -82,7 +82,6 @@ type PanelTab = (typeof PANEL_TABS)[number][0];
 const DELETE_KEYS = ['Backspace', 'Delete'];
 const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
 const PANEL = 380; // the side panel width (.detail in styles.css)
-const ZOOM = { min: 0.1, max: 2 }; // how far the map zooms out and in
 const MARGIN = 24; // the least room between a card brought into view and what borders the canvas
 /** Fits leave room for the floating bar at the bottom, measured, so it never covers a card (nor does the note above its zoom figure). */
 const fitPad = () => ({ side: 40, bottom: bottomRoom(document.querySelector('.canvas')) + 8 });
@@ -532,7 +531,7 @@ function Editor() {
   const fitTo = useCallback((ns: AppNode[], duration: number) => {
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     if (!box || !ns.length) return void rf.fitView({ ...fitOptions(), duration });
-    rf.setViewport(getViewportForBounds(getNodesBounds(ns), box.width, box.height, ZOOM.min, ZOOM.max, fitOptions().padding), { duration });
+    rf.setViewport(getViewportForBounds(getNodesBounds(ns), box.width, box.height, BOARD_ZOOM.minZoom, BOARD_ZOOM.maxZoom, fitOptions().padding), { duration });
   }, [rf]);
   const fitAll = useCallback((duration: number) => { moved(); atFit.current = 'all'; fitTo(rf.getNodes().filter((n) => !n.hidden), duration); }, [rf, moved, fitTo]);
   /*
