@@ -11,7 +11,7 @@ export function PanelTabs({ tab, first, onTab, onClose, closeLabel }: { tab: Pan
   return (
     <div className="d-tabs">
       <div className="tabs" role="tablist" aria-label="Panel">
-        <button role="tab" aria-selected={tab === 'step'} className={tab === 'step' ? 'on' : ''} onClick={() => onTab('step')}>{first}</button>
+        {first && <button role="tab" aria-selected={tab === 'step'} className={tab === 'step' ? 'on' : ''} onClick={() => onTab('step')}>{first}</button>}
         <button role="tab" aria-selected={tab === 'claude'} className={tab === 'claude' ? 'on' : ''} onClick={() => onTab('claude')}><ChatIcon size={13} /> Chat</button>
       </div>
       <span className="spacer" />

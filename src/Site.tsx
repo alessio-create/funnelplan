@@ -456,7 +456,13 @@ export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, o
       <div className="sec-edit-head">
         <button className="sec-edit-toggle" aria-expanded={open} onClick={onOpen}>
           <SectionMock type={s.type} />
-          <span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{s.title || SECTION_NAMES[s.type]}</b></span>
+          {/* In a step's own editor a section reads as on the page: its headline, with the subhead under it while it is folded. */}
+          <span className="sec-text">
+            <small>{SECTION_NAMES[s.type]}{inline && s.headline && s.title && s.title !== SECTION_NAMES[s.type] ? ` · ${s.title}` : ''}</small>
+            <b>{(inline && s.headline) || s.title || SECTION_NAMES[s.type]}</b>
+            {inline && !open && s.subhead && <span className="sec-sub">{s.subhead}</span>}
+          </span>
+          {inline && !open && s.cta?.text && <span className="sec-cta">{s.cta.text}</span>}
         </button>
         <button className="ghost icon small" aria-label="Move up" disabled={first} onClick={() => onMove(-1)}><ArrowUp size={13} /></button>
         <button className="ghost icon small" aria-label="Move down" disabled={last} onClick={() => onMove(1)}><ArrowDown size={13} /></button>

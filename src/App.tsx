@@ -10,7 +10,7 @@ import { toPng, toSvg } from 'html-to-image';
 import {
   Activity, ArrowDown, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, CopyPlus, Diamond, FileImage,
   FileJson, GitBranch, Hand, Keyboard, LayoutList, Link2, Map as MapIcon, MousePointer2, Network,
-  PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
+  PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
   COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook, wordsOf,
@@ -24,7 +24,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addPage, arrange, feedOrder, freeSpot, moveStep, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -67,6 +67,8 @@ const SHORTCUTS: [string, string][] = [
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
+  ['J K', 'In the Feed: the next or the previous step (also ↓ and ↑); Enter puts the cursor in its first field'],
+  ['Alt ↑ ↓', 'In the Feed: move the open step one place up or down (or drag its row in the outline)'],
   ['← → ↑ ↓', 'In a calendar (Enter or a double-click on a channel card opens it): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
 ];
 // The four ways to look at a map: one switch in the middle of the top bar.
@@ -153,7 +155,6 @@ function Editor() {
   const peekTimer = useRef<number | undefined>(undefined);
   const [toast, setToast] = useState<{ text: string; map?: boolean }>({ text: '' });
   const [busy, setBusy] = useState<Busy>(null);
-  const [ask, setAsk] = useState('');
   // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
   const [focusReq, setFocusReq] = useState<{ id: string; at: number } | null>(null);
   // Claude runs through Claude Code on this computer, on the person's own subscription.
@@ -170,13 +171,11 @@ function Editor() {
   /*
    * The right panel has two tabs: Step (what is selected) and Claude (the chat). `side` is the tab it is held open on;
    * null: it opens only for a selection, on Step. On the map and the site board "Chat" is a pill, bottom right,
-   * that opens the panel on Claude; the Feed keeps its bar at the bottom.
+   * that opens the panel on Claude, and so it is in the Feed, where the panel holds the chat alone.
    */
   const [side, setSide] = useState<SideTab | null>(null);
   const [chatText, setChatText] = useState('');
   const [chatFocus, setChatFocus] = useState(0);
-  const dock = useRef<HTMLElement | null>(null);
-  const openAsk = () => { if (view === 'feed') dock.current?.querySelector<HTMLElement>('input:not(:disabled), a')?.focus(); else if (view !== 'plan') openChat(); };
   const [simPeople, setSimPeople] = useState(10000);
   const simDays = plan.days ?? 30; // the plan's window
   const [simSpeed, setSimSpeed] = useState(1);
@@ -608,6 +607,7 @@ function Editor() {
     const next = nextEmail(src, edges, nid);
     setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next.node]));
     setEdges(next.edges);
+    setActive(nid); // in the Feed the new email is the open step
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
   const cardActions = useMemo(() => ({ addNextEmail, openSite, openCalendar }), [addNextEmail, openSite, openCalendar]);
@@ -726,7 +726,14 @@ function Editor() {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && k === 's') { e.preventDefault(); saveFile(); return; }
-    if (e.altKey && !mod && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !site) { e.preventDefault(); jumpStep(e.key === 'ArrowDown' ? 1 : -1); return; }
+    if (e.altKey && !mod && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !site) {
+      e.preventDefault();
+      const by = e.key === 'ArrowDown' ? 1 : -1;
+      // In the Feed the open step moves one place (its row in the outline); on the map the next step's text opens.
+      if (view !== 'feed') jumpStep(by);
+      else if (picked && order[order.indexOf(picked) + by]) moveInFeed(picked, by < 0 ? order[order.indexOf(picked) - 1] : order[order.indexOf(picked) + 2] ?? null);
+      return;
+    }
     // Right after Keep, Ctrl+Z in that step's fields takes Claude's text back (the browser's own undo cannot: React set the value).
     if (typing && mod && k === 'z' && !e.shiftKey && kept.current && el.closest('[data-step]')?.getAttribute('data-step') === kept.current) {
       e.preventDefault();
@@ -755,14 +762,14 @@ function Editor() {
     // Escape clears the selection; with nothing selected it closes the panel held open for the chat.
     if (e.key === 'Escape') { setKeysOpen(false); if (keysOpen || selectedNodes.length || selectedEdges.length) select(null); else setSide(null); return; }
     if (e.key === '?') { setKeysOpen((o) => !o); return; }
-    if (e.key === '/') { e.preventDefault(); openAsk(); return; }
+    if (e.key === '/') { e.preventDefault(); if (view !== 'plan') openChat(); return; }
     if (k === 'm') return setView('map');
     if (k === 'f') return setView('feed');
     if (k === 's') return setView('sim');
     if (k === 'p') return setView('plan');
     if (view === 'plan') return; // the map's own shortcuts would act on the canvas behind the plan
     if (k === 'o') return setOverviewOpen((o) => !o);
-    if (view === 'feed') return;
+    if (view === 'feed') return; // the Feed has its own keys for its outline (J, K, the arrows, Enter)
     if (e.key === '.') return void fitAll(400);
     if (e.key === '+' || e.key === '=') { atFit.current = false; return void rf.zoomIn({ duration: 200 }); }
     if (e.key === '-' || e.key === '_') { atFit.current = false; return void rf.zoomOut({ duration: 200 }); }
@@ -853,29 +860,25 @@ function Editor() {
   const writeAll = async () => {
     const todo = toWrite();
     if (!todo.length) return flash(order.length ? 'Every step already has content.' : 'No steps yet: add some first.');
-    if (needKey() || !confirm(`Let Claude write ${todo.length} pieces, one after another? It uses your Claude subscription.`)) return;
+    if (needKey()) return; // the Feed has asked first, in its own words
     for (const id of todo) {
-      document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setActive(id); // the step being written is the open one
       if (!(await runWrite(id, '', { direct: true }))) break;
     }
   };
 
-  // fresh = draw a new map from the words; otherwise Claude changes the current one.
-  const runMap = async (prompt: string, fresh: boolean) => {
-    const change = !fresh;
+  // Claude draws a new map from the words: a map of its own, the one that was open stays in the library. (A change to the open map is asked for in the chat.)
+  const runMap = async (prompt: string) => {
     if (needKey() || busy) return;
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'map', chars: 0 });
     try {
-      const d = await drawMap(prompt, change ? doc() : null, ctrl.signal, (chars) => setBusy({ kind: 'map', chars }));
+      const d = await drawMap(prompt, null, ctrl.signal, (chars) => setBusy({ kind: 'map', chars }));
       if (view === 'feed') setView('map');
-      // A change lands on the open map as one undo step: its id, goal, topic, plan and chat stay. A fresh drawing is a map of its own: the one that was open stays in the library.
-      if (change) { setName(d.name); setDescription(d.description ?? ''); commit({ nodes: untangle(d.nodes), edges: d.edges }); fitSoon.current = true; }
-      else if (!lib.current) loadDoc(d);
+      if (!lib.current) loadDoc(d);
       else await createMap(lib.current, d).catch(() => { throw new StudioError('The map was drawn, but your maps could not be saved, so it was not opened.'); });
-      setAsk('');
-      flash(change ? 'Map updated' : 'Map drawn');
+      flash('Map drawn');
     } catch (err) {
       flash(err instanceof StudioError ? err.message : 'Something went wrong while drawing.');
     } finally {
@@ -887,17 +890,32 @@ function Editor() {
   const selectedEdges = edges.filter((e) => e.selected);
   const node = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : null;
   const edge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : null;
-  // The Feed's bar writes the step being worked on: the focused card.
+  // The Feed's open step: the row picked in its outline; the first one until a row is picked, or once the picked one is gone (an undo).
   const [active, setActive] = useState<string | null>(null);
-  const activeNode = view === 'feed' ? nodes.find((n) => n.id === active) : node;
-  const writeTarget = activeNode?.type === 'step' && takesContent(activeNode.data.kind) ? activeNode : null;
-
+  const picked = view !== 'feed' ? null : active && order.includes(active) ? active : order[0] ?? null;
+  // The chat is about the open step, until its "About" chip is closed: then it is about the whole map, until another row is picked.
+  const [askMap, setAskMap] = useState(false);
+  const pickStep = (id: string) => { setActive(id); setAskMap(false); };
+  /** A row moved in the Feed's outline: the map changes as one undo step, or a line says why it cannot. */
+  const moveInFeed = (id: string, beforeId: string | null) => {
+    const { nodes: ns, edges: es } = live.current;
+    const was = feedOrder(ns, es);
+    const r = moveStep(ns, es, id, beforeId);
+    if ('refused' in r) return flash(r.refused, 5000);
+    if (r.nodes === ns && r.edges === es) return;
+    commit({ nodes: untangle(r.nodes), edges: r.edges });
+    pickStep(id);
+    // Branches read side by side, so a row cannot always sit where it was dropped: say where its arrows put it.
+    const now = feedOrder(r.nodes, r.edges);
+    const i = now.indexOf(id);
+    if (now[i - 1] !== was[(beforeId === null ? was.length : was.indexOf(beforeId)) - 1] && now[i + 1] !== beforeId) flash(`Moved. It reads as ${i + 1} of ${now.length}: that is where its arrows put it.`, 5000);
+  };
   // ---------- The chat (the right panel's Claude tab, on the map and on the site board) ----------
   const uid = () => crypto.randomUUID().slice(0, 8);
   const openChat = () => { setOverviewOpen(false); setSide('claude'); setChatFocus(Date.now()); };
   useEffect(() => { if (overviewOpen) setSide(null); }, [overviewOpen]); // the overview takes the panel's place
-  /** The card the chat is about: the step selected on the map, or the page open on the site board. */
-  const aboutNode: StepNode | null = (() => { const n = site ? nodes.find((m) => m.id === site.page) : node; return n?.type === 'step' ? n : null; })();
+  /** The card the chat is about: the step selected on the map, the step open in the Feed, or the page open on the site board. */
+  const aboutNode: StepNode | null = (() => { const n = site ? nodes.find((m) => m.id === site.page) : view === 'feed' ? (askMap ? undefined : nodes.find((m) => m.id === picked)) : node; return n?.type === 'step' ? n : null; })();
   const patchTurn = (id: string, patch: Partial<Extract<ChatTurn, { role: 'claude' }>>, key?: string) =>
     setTurns((ts) => ts.map((t) => (t.id === id && t.role === 'claude' ? { ...t, ...patch } : t)), key);
   /*
@@ -1005,12 +1023,6 @@ function Editor() {
     patchTurn(id, done === todo.length ? { state: 'done', text: `Wrote ${done} ${done === 1 ? 'step' : 'steps'}. ${MOD} Z takes them back, one at a time.` } : { state: 'stopped', text: `Wrote ${done} of ${todo.length}.` });
   };
 
-  const submitAsk = async () => {
-    const text = ask.trim();
-    if (writeTarget) { if (text) { setAsk(''); await runWrite(writeTarget.id, text); } return; }
-    if (text) runMap(text, order.length === 0);
-  };
-
   // ---------- Path highlight: the selected piece, what leads to it and where it goes ----------
   const focusId = node && (node.type === 'step' || node.type === 'decision') ? node.id : null;
   const simKey = JSON.stringify([
@@ -1102,7 +1114,7 @@ function Editor() {
   const panelNode = node?.type === 'step' ? node : null;
   const pick = node && node.type !== 'step' && view !== 'feed' && view !== 'plan' && !site ? node : null;
   // The right panel shows for a selection (on Step) or while it is held open (the chat, or Step with nothing selected).
-  const showSide = view !== 'feed' && view !== 'plan' && !site && (side !== null || !!panelNode || !!edge);
+  const showSide = view === 'feed' ? side === 'claude' : view !== 'plan' && !site && (side !== null || !!panelNode || !!edge); // the Feed's own step is open in the middle: its panel is the chat
   const tabNow: SideTab = side === 'claude' ? 'claude' : 'step';
   const chatShown = tabNow === 'claude' && (showSide || !!site);
   const phone = usePhone();
@@ -1153,19 +1165,18 @@ function Editor() {
     const next = order[i + dir];
     if (next) { focus(next); setFocusReq({ id: next, at: Date.now() }); }
   };
-  /** Alt+Down / Alt+Up: the next or previous step's content, in the Feed or in the panel. */
+  /** Alt+Down / Alt+Up on the map: the next or previous step's content, in the panel. */
   const jumpStep = (dir: 1 | -1) => {
     const steps = order.filter((id) => nodes.find((n) => n.id === id)?.type === 'step');
-    const cur = view === 'feed' ? active : node?.id;
-    const i = cur ? steps.indexOf(cur) : -1;
+    const i = node ? steps.indexOf(node.id) : -1;
     const next = steps[i < 0 ? 0 : i + dir];
     if (!next) return;
-    if (view === 'feed') setActive(next); else focus(next);
+    focus(next);
     setFocusReq({ id: next, at: Date.now() });
   };
-  /** In the Feed, a step opens where it sits; on the map, it is selected and its panel opens. */
+  /** In the Feed, a step becomes the open one; on the map, it is selected and its panel opens. */
   const goToStep = (id: string) => {
-    if (view === 'feed') setActive(id); else focus(id);
+    if (view === 'feed') pickStep(id); else focus(id);
     setFocusReq({ id, at: Date.now() });
   };
   const inPlace = useMemo(() => ({
@@ -1175,7 +1186,7 @@ function Editor() {
   // A piece no longer picked (deleted, undone, another one clicked) closes its text.
   useEffect(() => { if (editing && !nodes.some((n) => n.id === editing)) setEditing(null); }, [editing, nodes]);
   const editor: EditorApi = {
-    nodes, edges, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
+    nodes, edges, mapName: name, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
     draft, focusReq, focused: () => setFocusReq(null), onData: editData,
     write: (id, instruction, opts) => { runWrite(id, instruction, opts); },
     keep: keepDraft, discard: () => setDraft(null), retry: retryDraft, stop,
@@ -1190,7 +1201,7 @@ function Editor() {
   const chatEl = (
     <Chat turns={turns} text={chatText} onText={setChatText} busy={!!busy} working={busy?.kind === 'chat' ? busy : null}
       elsewhere={busy && busy.kind !== 'chat' && !turns.some((t) => t.role === 'claude' && t.state === 'working') ? busyLabel : null}
-      about={aboutNode && { id: aboutNode.id, label: aboutNode.data.label.replace(/\s+/g, ' ') }} onAboutClear={() => (site ? setSite({ ...site, page: null }) : select(null))}
+      about={aboutNode && { id: aboutNode.id, label: aboutNode.data.label.replace(/\s+/g, ' ') }} onAboutClear={() => (site ? setSite({ ...site, page: null }) : view === 'feed' ? setAskMap(true) : select(null))}
       placeholder={site ? 'Describe the site, or ask about it'
         : aboutNode && takesContent(aboutNode.data.kind) ? `What should this ${KINDS[aboutNode.data.kind].name.toLowerCase()} say? Or ask about it`
         : order.length ? 'Ask a question, or ask for a change' : 'Describe a strategy and Claude draws the map'}
@@ -1201,7 +1212,7 @@ function Editor() {
       mark={hist.current.seq} undoKeys={`${MOD} Z`} focusAt={chatFocus}
       onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onUndo={undoChat} onKeep={keepChatDraft} onDiscard={(id) => patchTurn(id, { draft: undefined })}
       onClear={() => setTurns(() => [])} onWriteAll={chatWriteAll}
-      onShow={(id) => { if (!site) focus(id); else if (sitePages(nodes, site.step).some((x) => x.node.id === id)) setSite({ ...site, page: id }); }} />
+      onShow={(id) => { if (view === 'feed') pickStep(id); else if (!site) focus(id); else if (sitePages(nodes, site.step).some((x) => x.node.id === id)) setSite({ ...site, page: id }); }} />
   );
   const pill = <AskPill busy={busyLabel} keyHint={!hosted} onOpen={openChat} onStop={stop} />;
 
@@ -1417,29 +1428,11 @@ function Editor() {
               </InPlace.Provider>
             </div>
           ) : (
-            <Feed nodes={nodes} edges={edges} order={order}
-              mini={<>
-                <b className="feed-mini-name">{name || 'Untitled map'}</b>
-                {goal && <span className="feed-mini-goal">{goal}</span>}
-                <span className="spacer" />
-                <span className="num">{health.content.written}/{health.content.total} written</span>
-                <button className="ghost small" disabled={!!busy} onClick={writeAll}><Sparkles size={13} /> Write all</button>
-              </>}
-              header={
-                <div className="feed-head">
-                  <div className="overview">
-                    <input className="ov-title" value={name} onChange={(e) => setName(e.target.value)} aria-label="Map name" />
-                    <textarea className="ov-desc" rows={2} value={description} placeholder="What this map is for, in a sentence or two."
-                      onChange={(e) => setDescription(e.target.value)} aria-label="Map description" />
-                    <div className="feed-brief">
-                      <label><span>Goal</span><input value={goal} placeholder="The outcome this journey is for" onChange={(e) => setGoal(e.target.value)} /></label>
-                      <label><span>Topic</span><input value={topic} placeholder="What it is about, and for whom" onChange={(e) => setTopic(e.target.value)} /></label>
-                    </div>
-                  </div>
-                  <button className="primary" disabled={!!busy} onClick={writeAll}><Sparkles size={15} /> Write all with Claude</button>
-                </div>
-              }
-              onData={editData} onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} />
+            <Feed nodes={nodes} edges={edges} order={order} picked={picked} onPick={pickStep} onMove={moveInFeed}
+              name={name} onName={setName} goal={goal} topic={topic} onPlan={() => setView('plan')}
+              counts={{ ...health.content, steps: health.stats.steps, decisions: health.stats.decisions, todo: toWrite().length }} busy={!!busy} onWriteAll={writeAll}
+              onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} paused={keysOpen || !!cal}
+              onStart={(how) => { if (how === 'example') return void openTemplate('touch'); setView('map'); if (how === 'claude') openChat(); else addStep('start'); }} />
           )}
 
           {view === 'plan' && (
@@ -1467,7 +1460,7 @@ function Editor() {
 
           {showSide && (
             <aside className={`detail${tabNow === 'claude' ? ' on-claude' : ''}`} aria-label="Details">
-              <PanelTabs tab={tabNow} first="Step" closeLabel="Close details" onTab={(t) => (t === 'claude' ? openChat() : setSide(side && 'step'))} onClose={() => { select(null); setSide(null); }} />
+              <PanelTabs tab={tabNow} first={view === 'feed' ? '' : 'Step'} closeLabel={view === 'feed' ? 'Close the chat' : 'Close details'} onTab={(t) => (t === 'claude' ? openChat() : setSide(side && 'step'))} onClose={() => { select(null); setSide(null); }} />
               {tabNow === 'claude' ? chatEl : !panelNode && !edge ? <div className="d-body-scroll"><p className="d-empty">Select a card to edit it.</p></div> : <>
               <div className="d-head">
                 {node?.type === 'step' ? (
@@ -1552,42 +1545,13 @@ function Editor() {
               onPeople={setSimPeople} onDays={(n) => setPlan((p) => ({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
-          ) : view !== 'feed' ? (
-            // On the map: the pill that opens the chat; it steps aside while the panel shows the chat. The Plan has no chat.
-            view === 'map' && !chatShown ? pill : null
           ) : (
-            hosted ? (
-              <div className="studio hosted" ref={(el) => { dock.current = el; }}>
-                <Sparkles size={17} className="studio-icon" />
-                <span>Claude draws and writes maps when Sitemap Studio runs on your computer.</span>
-                <a className="ghost small" href={`${REPO_URL}#quick-start`} target="_blank" rel="noreferrer">How to run it</a>
-              </div>
-            ) :
-            <form className={`studio${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); submitAsk(); }} ref={(el) => { dock.current = el; }}>
-              <Sparkles size={17} className="studio-icon" />
-              {writeTarget && (
-                <span className="studio-tag">Writing <b>{writeTarget.data.label}</b><button type="button" aria-label="Stop writing for this step" onClick={() => (view === 'feed' ? setActive(null) : select(null))}><X size={12} /></button></span>
-              )}
-              <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!busy || !claudeOn}
-                placeholder={busy?.kind === 'map' ? `Claude is drawing your map… ${busy.chars ? `${Math.round(busy.chars / 4)} tokens` : ''}`
-                  : busy?.kind === 'write' ? 'Claude is writing…'
-                  : writeTarget ? `What should this ${KINDS[writeTarget.data.kind].name.toLowerCase()} say? Claude writes it`
-                  : order.length ? 'Ask Claude to change this map: "add a retargeting loop after the landing page"'
-                  : 'Describe a strategy and Claude draws the map'} aria-label="Ask Claude" />
-              <label className={`claude-toggle${claudeOn && claude?.connected ? ' on' : ''}${claudeOn && claude && !claude.connected ? ' off' : ''}`}
-                title={claude?.connected ? `Connected to Claude through Claude Code ${claude.version ?? ''} on this computer, using your subscription` : 'Claude Code was not found on this computer'}>
-                <span className="dot" aria-hidden="true" />
-                <span>{!claudeOn ? 'Claude off' : !claude ? 'Checking…' : claude.connected ? 'Claude' : 'Not connected'}</span>
-                <input type="checkbox" className="switch" checked={claudeOn} onChange={(e) => setClaudeOn(e.target.checked)} aria-label="Use Claude" />
-              </label>
-              {busy
-                ? <button type="button" className="send" onClick={stop} aria-label="Stop"><Square size={14} /></button>
-                : <button type="submit" className="send" aria-label="Send"><ArrowRight size={16} /></button>}
-            </form>
+            // On the map and in the Feed: the pill that opens the chat; it steps aside while the panel shows the chat. The Plan has no chat.
+            (view === 'map' || (view === 'feed' && order.length > 0)) && !chatShown ? pill : null
           )}
         </main>
 
-        {order.length === 0 && !busy && !chatShown && (
+        {order.length === 0 && !busy && !chatShown && view !== 'feed' && (
           <div className="start-screen">
             <h2>Map a customer journey</h2>
             <p>Each piece is a touchpoint people meet: an ad, a page, an email, a call. Connect them in order, write what each one says, then see how the journey converts.</p>
@@ -1604,7 +1568,7 @@ function Editor() {
             </div>
           </div>
         )}
-        {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text, true); }} />}
+        {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
         {keysOpen && (
           <div className="modal-back" onClick={() => setKeysOpen(false)}>
             <div className="modal keys" role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>

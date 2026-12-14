@@ -18,6 +18,7 @@ export type WriteOpts = { section?: string; variants?: boolean };
 /** What every step editor needs from the app, shared by the Feed's cards and the side panel. */
 export type EditorApi = {
   nodes: AppNode[]; edges: AppEdge[];
+  mapName: string;
   saved: boolean;
   busy: boolean; writing: string | null; todoBusy: string | null;
   draft: Draft | null;
@@ -56,16 +57,17 @@ export function AutoText({ value, onChange, placeholder, className, onKeyDown, l
     const bar = document.querySelector('.studio')?.getBoundingClientRect();
     const limit = (bar ? bar.top : innerHeight) - 28; // a line of air above the bar
     const below = el.getBoundingClientRect().bottom - limit;
-    if (below > 0) el.closest('.feed, .d-body-scroll')?.scrollBy({ top: below });
+    if (below > 0) el.closest('.feed-doc, .d-body-scroll')?.scrollBy({ top: below });
   }, [value]);
   return <textarea ref={ref} rows={1} className={className} value={value} placeholder={placeholder} aria-label={label} data-first={first || undefined}
     onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />;
 }
 
 /**
- * One editor for a step, used by each Feed card and as the side panel's body, in this order: title, description, the
+ * One editor for a step, used by the Feed's open step and as the side panel's body, in this order: title, description, the
  * content (fields, body or the page's sections) with its word count, Claude's preview and the Claude row, How to do it,
- * comments. The panel adds its Flow / Simulation / Style tabs after it.
+ * comments. The panel adds its Flow / Simulation / Style tabs after it. In the Feed the content sits on a sheet that reads
+ * as the thing itself (an email with its From and To, an ad with its headline and button under the text): the same fields, framed.
  */
 export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
   const x = useContext(EditorContext)!;
@@ -96,21 +98,12 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
     try { await navigator.clipboard.writeText(stepText(d)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked: nothing to say */ }
   };
 
-  if (d.kind === 'start') {
-    return (
-      <div className="se" ref={root} data-step={id}>
-        {mode === 'panel'
-          ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
-          : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
-      </div>
-    );
-  }
+  const title = <textarea className={mode === 'panel' ? 'd-title' : 'feed-title'} rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />;
+  if (d.kind === 'start') return <div className="se" ref={root} data-step={id}>{title}</div>;
 
   return (
-    <div className="se" ref={root} data-step={id} onFocus={() => x.setActive(id)}>
-      {mode === 'panel'
-        ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
-        : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
+    <div className={`se k-${d.kind}`} ref={root} data-step={id} onFocus={() => x.setActive(id)}>
+      {title}
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
@@ -126,6 +119,8 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
           {hasSections(d.kind) ? <PageContent node={node} mode={mode} />
             : <>
               {d.kind === 'email' && <PreviousEmail id={id} />}
+              <div className="se-sheet">
+              {d.kind === 'email' && mode === 'feed' && <MailHead id={id} own={d.lead === true} />}
               {FIELDS[d.kind]?.map((f, i) => (
                 <label key={f.key} className="se-field">
                   <span>{f.name}<span className={`num${(d.fields?.[f.key]?.length ?? 0) > f.soft ? ' over' : ''}`}>{d.fields?.[f.key]?.length ?? 0} / {f.soft}</span></span>
@@ -140,10 +135,12 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
                   placeholder={d.kind === 'email' ? 'The email itself: write it here, or let Claude draft it.' : d.kind === 'ad' ? 'Primary text: what the ad says.' : `The ${KINDS[d.kind].name.toLowerCase()} itself: write it here, or let Claude draft it.`}
                   onChange={(v) => set({ body: v || undefined })} />
               </div>
+              </div>
               {d.kind === 'email' && <Sequence id={id} />}
             </>}
           <div className="se-meta">
-            <span className="num">{wordsOf(d)} words · {x.saved ? 'Saved' : 'Saving…'}</span>
+            {/* Nothing written is no news: an untouched step never says "0 words · Saved". */}
+            <span className="num">{wordsOf(d) ? `${wordsOf(d)} words · ` : ''}{x.saved ? (wordsOf(d) ? 'Saved' : '') : 'Saving…'}</span>
             {isWritten(d) && <button className="ghost icon small" aria-label="Copy content" title="Copy the content" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>}
           </div>
           {draft && !draft.section && <Preview draft={draft} />}
@@ -195,6 +192,23 @@ export function Preview({ draft }: { draft: Draft }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * An email's From and To, from what the map says and nothing else: the map's name, and the steps that lead to this email
+ * (or "a list you own" where the email is marked as reaching one). No names, no addresses, no time.
+ */
+function MailHead({ id, own }: { id: string; own: boolean }) {
+  const x = useContext(EditorContext)!;
+  const from = x.edges.filter((e) => e.target === id && !e.data?.dashed).map((e) => x.nodes.find((n) => n.id === e.source))
+    .flatMap((n) => (n?.type === 'step' || n?.type === 'decision' ? [n.data.label.replace(/\s+/g, ' ').trim()] : []));
+  const to = own ? 'A list you own' : from.length ? `People coming from ${from.join(', ')}` : '';
+  return (
+    <dl className="se-mailhead">
+      <div><dt>From</dt><dd>{x.mapName || 'Untitled map'}</dd></div>
+      {to && <div><dt>To</dt><dd>{to}</dd></div>}
+    </dl>
   );
 }
 
@@ -269,7 +283,7 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
           {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
         </select>
         <button className="ghost small" onClick={() => x.openSite(id)}>
-          <PanelsTopLeft size={13} /> Open the site{many && <span className="num">{site.length} pages</span>}
+          <PanelsTopLeft size={13} /> Open the site board{many && <span className="num">{site.length} pages</span>}
         </button>
       </div>
       {d.body !== undefined && (

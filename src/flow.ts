@@ -4,7 +4,13 @@ import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasSections, 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
 
-/** Steps and decisions in the order a person meets them: starts first, then along the arrows. */
+/**
+ * Steps and decisions in the order a person meets them. The start comes first; from there the walk goes down one way to
+ * its end before it takes the next (after a decision the whole Yes way, then the No way), and a step that several ways
+ * reach is read once, after the last of them. Ways that leave one step side by side are read in their order on the canvas.
+ * Dashed loops back never hold a step up. After the journey come the other cards arrows join, then the pages of a site
+ * that no arrow reaches (site by site), then the cards nothing is joined to.
+ */
 export function feedOrder(nodes: AppNode[], edges: AppEdge[]): string[] {
   const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
   const byId = new Map(pieces.map((n) => [n.id, n]));
@@ -22,35 +28,41 @@ export function feedOrder(nodes: AppNode[], edges: AppEdge[]): string[] {
     return a1 - b1 || a2 - b2;
   };
   const out = new Map<string, string[]>();
-  const hasIn = new Set<string>();
+  const waits = new Map<string, Set<string>>(); // the steps a solid arrow leads here from, not read yet
   const way = new Map<string, number>(); // source>target: 0 yes, 1 unlabelled, 2 no
   for (const e of edges) {
-    if (!byId.has(e.source) || !byId.has(e.target)) continue;
+    if (!byId.has(e.source) || !byId.has(e.target) || e.source === e.target) continue;
     (out.get(e.source) ?? out.set(e.source, []).get(e.source)!).push(e.target);
     const answer = answerOf(e.label);
     way.set(`${e.source}>${e.target}`, answer === 'yes' ? 0 : answer === 'no' ? 2 : 1);
-    if (!e.data?.dashed) hasIn.add(e.target); // a dashed loop back does not make a node a middle step
+    if (!e.data?.dashed) (waits.get(e.target) ?? waits.set(e.target, new Set()).get(e.target)!).add(e.source); // a dashed loop back does not make a step wait
   }
+  const ids = pieces.map((n) => n.id);
+  const joined = new Set([...out.keys(), ...[...out.values()].flat()]);
+  const site = new Map(treeLinks(nodes).map((l) => [l.target, (byId.get(l.target) as StepNode).data.page!.site!]));
   const isStart = (id: string) => byId.get(id)!.type === 'step' && (byId.get(id)!.data as { kind: string }).kind === 'start';
-  const roots = pieces.map((n) => n.id).filter((id) => !hasIn.has(id))
-    .sort((a, b) => Number(isStart(b)) - Number(isStart(a)) || before(a, b));
+  const group = (id: string) => (isStart(id) ? 0 : joined.has(id) ? 1 : site.has(id) ? 2 : 3);
+  const roots = ids.filter((id) => !waits.get(id)?.size)
+    .sort((a, b) => group(a) - group(b) || (group(a) === 2 && site.get(a) !== site.get(b) ? before(site.get(a)!, site.get(b)!) : 0) || before(a, b));
 
   const order: string[] = [];
   const seen = new Set<string>();
-  const walk = (start: string) => {
-    const queue = [start];
-    seen.add(start);
-    while (queue.length) {
-      const id = queue.shift()!;
-      order.push(id);
-      const rank = (t: string) => way.get(`${id}>${t}`) ?? 1;
-      for (const next of [...(out.get(id) ?? [])].sort((a, b) => rank(a) - rank(b) || before(a, b))) {
-        if (!seen.has(next)) { seen.add(next); queue.push(next); }
-      }
-    }
+  const walk = (id: string) => {
+    seen.add(id);
+    order.push(id);
+    const rank = (t: string) => way.get(`${id}>${t}`) ?? 1;
+    const next = [...new Set(out.get(id) ?? [])].sort((a, b) => rank(a) - rank(b) || before(a, b));
+    for (const t of next) waits.get(t)?.delete(id);
+    for (const t of next) if (!seen.has(t) && !waits.get(t)?.size) walk(t);
   };
   for (const r of roots) if (!seen.has(r)) walk(r);
-  for (const id of pieces.map((n) => n.id).sort(before)) if (!seen.has(id)) walk(id);
+  // Steps that wait on each other (solid arrows in a ring): the one a read step leads to goes first, else the first on the canvas.
+  while (order.length < ids.length) {
+    const left = ids.filter((id) => !seen.has(id)).sort(before);
+    const id = left.find((x) => [...out].some(([from, to]) => seen.has(from) && to.includes(x))) ?? left[0];
+    waits.get(id)?.clear();
+    walk(id);
+  }
   return order;
 }
 
@@ -277,6 +289,134 @@ export function nextEmail(src: StepNode, edges: AppEdge[], nid: string): { node:
       makeEdge({ source: src.id, target: nid, sourceHandle: 'r', targetHandle: 'l' }),
     ],
   };
+}
+
+/** Card `cards[i]` takes the place of `slots[i]`: on its column's middle and level with its top, or (`exact`) on its very corner. */
+function trade(nodes: AppNode[], slots: string[], cards: string[], exact = false): AppNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const spot = new Map(cards.map((c, i) => {
+    const s = byId.get(slots[i])!;
+    return [c, { x: exact ? s.position.x : Math.round(s.position.x + (sizeOf(s).w - sizeOf(byId.get(c)!).w) / 2), y: s.position.y }];
+  }));
+  return nodes.map((n) => { const p = spot.get(n.id); return p && (p.x !== n.position.x || p.y !== n.position.y) ? ({ ...n, position: p } as AppNode) : n; });
+}
+
+export type Moved = { nodes: AppNode[]; edges: AppEdge[] } | { refused: string };
+
+/**
+ * A row dragged in the Feed: the card `id` goes in front of the row `beforeId` (null: after the last row), and the map
+ * changes so that `feedOrder` says so. Nothing is ever lost: the same cards come back, and every arrow still joins two of them.
+ *
+ * - Siblings trade places. Next to a card that comes from the same steps (the same solid arrows lead to both, or none
+ *   to either; the pages that hang in one site, among themselves) no arrow changes: the siblings between the old and
+ *   the new place trade places on the map, and each keeps the branch that follows it.
+ * - Anywhere else the card is taken out and put in. Out: what led to it now leads to what it led to. In, in front of
+ *   the row below: every solid arrow into that row now goes to the card, and the card leads to that row. Under a step
+ *   that fans out, above the first of its branches, it goes between that step and all of them; after the last row, or
+ *   above a row no arrow reaches, it goes after the row above and takes over the arrows that left it.
+ *   Along one branch every row of the Feed keeps its place on the map, so the cards between the old and the new place
+ *   step one place towards the gap. From another branch the card takes the place of the row it was put in front of,
+ *   and that row steps aside to the nearest free place (after a row: the card itself goes to the nearest free place).
+ *   Dashed loops stay on the cards they join, and an arrow that keeps its source keeps its label.
+ * - Refused, with a sentence for the person: a decision, and a step several arrows lead to and several leave (which
+ *   would close the gap?); the start card anywhere but first; a page pulled out of its site; two steps that lead to
+ *   each other; Yes after No; under a decision with no arrow to the row below; a drop that changes no arrow.
+ * Dropped where it already is, the map comes back untouched.
+ */
+export function moveStep(nodes: AppNode[], edges: AppEdge[], id: string, beforeId: string | null): Moved {
+  const order = feedOrder(nodes, edges);
+  const from = order.indexOf(id);
+  const to = beforeId === null ? order.length : order.indexOf(beforeId);
+  if (from < 0 || to < 0) return { refused: 'That step is no longer on the map.' };
+  if (to === from || to === from + 1) return { nodes, edges };
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const pieces = new Set(order);
+  const name = (x: string) => `"${String((byId.get(x)!.data as { label: string }).label).split('\n')[0]}"`;
+  const isStart = (x: string) => { const n = byId.get(x)!; return n.type === 'step' && n.data.kind === 'start'; };
+  const solid = (es: AppEdge[]) => es.filter((e) => !e.data?.dashed && pieces.has(e.source) && pieces.has(e.target));
+  const above = order[to - 1] as string | undefined;
+  const below = order[to] as string | undefined;
+  const START = 'The start card stays first.';
+
+  // The site a page hangs in (its home's id). A page moves among the pages of its own site only.
+  const site = new Map(treeLinks(nodes).map((l) => [l.target, (byId.get(l.target) as StepNode).data.page!.site!]));
+  const sources = (x: string) => solid(edges).filter((e) => e.target === x).map((e) => e.source).sort().join(' ');
+  const sibling = (x?: string): x is string => x !== undefined && sources(x) === sources(id) && (site.get(x) ?? '') === (site.get(id) ?? '');
+
+  // A sibling is followed by its own branch: "after it" is where that branch ends, not above a row that hangs from it alone.
+  const beside = sibling(below) ? below : sibling(above) && !(below && sources(below) === above) ? above : undefined;
+  if (beside) {
+    const other = beside;
+    const group = order.filter((x) => x === id || sibling(x));
+    const want = group.filter((x) => x !== id);
+    want.splice(want.indexOf(other) + (other === below ? 0 : 1), 0, id);
+    // The same order among its siblings (a card dropped under its own branch): that is a move along the arrows, below.
+    if (want.join() !== group.join()) {
+      for (const exact of [false, true]) {
+        const next = trade(nodes, group, want, exact);
+        if (feedOrder(next, edges).filter((x) => group.includes(x)).join() === want.join()) return { nodes: next, edges };
+      }
+      if (isStart(id) !== isStart(other)) return { refused: START };
+      return { refused: solid(edges).some((e) => (e.target === id || e.target === other) && answerOf(e.label)) ? 'Yes reads before No: change the answers on the map.' : 'The arrows decide this order: change them on the map.' };
+    }
+  }
+
+  const ins = solid(edges).filter((e) => e.target === id);
+  const outs = solid(edges).filter((e) => e.source === id);
+  if (byId.get(id)!.type === 'decision' || (ins.length > 1 && outs.length > 1)) return { refused: 'This step forks: change its arrows on the map.' };
+  if (isStart(id)) return { refused: START };
+  const loop = outs.find((o) => ins.some((i) => i.source === o.target));
+  if (loop) return { refused: `${name(id)} and ${name(loop.target)} lead to each other: change their arrows on the map.` };
+
+  // Out of its place: what led to it now leads to what it led to. An arrow that keeps its source keeps its label.
+  let es = [...edges.filter((e) => !ins.includes(e) && !outs.includes(e)), ...ins.flatMap((i) => outs.map((o) => {
+    const { label: _, ...bridge } = { ...(outs.length > 1 ? o : i), source: i.source, sourceHandle: i.sourceHandle, target: o.target, targetHandle: o.targetHandle };
+    return i.label || o.label ? { ...bridge, label: i.label || o.label } : bridge;
+  }))];
+  const into = (x: string) => solid(es).filter((e) => e.target === x);
+  const outOf = (x: string) => solid(es).filter((e) => e.source === x);
+  const answers = (x: string) => byId.get(x)!.type === 'decision' || outOf(x).some((e) => answerOf(e.label));
+  const inB = below ? into(below) : [];
+  // After the row above: at the end, above a row no arrow reaches, and between a step that fans out and all its branches.
+  const after = above !== undefined && (!inB.length || (inB.length === 1 && inB[0].source === above && !answers(above)));
+  const anchor = after ? above! : below!;
+  if (site.has(id) && (site.get(anchor) ?? anchor) !== site.get(id)) return { refused: `${name(id)} is a page of the site ${name(site.get(id)!)}: it moves among that site's pages only.` };
+  if (after ? answers(anchor) : isStart(anchor)) return { refused: after ? `${name(anchor)} splits into Yes and No: change its arrows on the map.` : START };
+  const already = { refused: `The arrows already put ${name(id)} there: the rows in between belong to another branch.` };
+  if (!after && outs.some((o) => o.target === anchor)) return already;
+
+  const like = ins[0] ?? outs[0] as AppEdge | undefined; // the sides the card was joined on, for an arrow that has none to copy
+  const link = (source: string, target: string, as?: AppEdge) => makeEdge({ source, target, sourceHandle: as?.sourceHandle ?? like?.sourceHandle ?? 'r', targetHandle: as?.targetHandle ?? like?.targetHandle ?? 'l' });
+  const moved = after ? outOf(anchor) : inB;
+  es = [...es.map((e) => (!moved.includes(e) ? e : after ? { ...e, source: id } : { ...e, target: id })), after ? link(anchor, id, moved[0]) : link(id, anchor, moved[0])];
+  const key = (e: AppEdge) => `${e.source}>${e.target}>${!!e.data?.dashed}`;
+  es = es.filter((e, i) => es.findIndex((o) => key(o) === key(e)) === i);
+  const sig = (list: AppEdge[]) => list.map((e) => `${key(e)}>${typeof e.label === 'string' ? e.label : ''}`).sort().join('|');
+  if (sig(es) === sig(edges)) return already;
+
+  const reaches = (a: string, b: string) => {
+    const seen = new Set([a]);
+    for (const queue = [a]; queue.length;) {
+      const cur = queue.shift()!;
+      if (cur === b) return true;
+      for (const e of solid(edges)) if (e.source === cur && !seen.has(e.target)) { seen.add(e.target); queue.push(e.target); }
+    }
+    return false;
+  };
+  const at = (position: XY) => nodes.map((n) => (n.id === id ? ({ ...n, position } as AppNode) : n));
+  // Along one branch (arrows joined the old place and the new one) every row of the Feed keeps its place on the map: the
+  // card now read i-th sits where the i-th card sat, so the cards between the two places step one place towards the gap.
+  // In front of a row, the moved card is read where that row was read among its siblings.
+  if (reaches(id, anchor) || reaches(anchor, id)) {
+    const now = feedOrder(after ? nodes : at(byId.get(anchor)!.position), es);
+    const placed = trade(nodes, order, now);
+    if (feedOrder(placed, es).join() === now.join()) return { nodes: placed, edges: es };
+  }
+  // From another branch nothing else is shuffled. After a row: the card goes to the nearest free place by the step it now
+  // leads to. In front of a row: it takes that row's place, so it is read where the row was, and the row steps aside.
+  const aside = (who: string, list: AppNode[], near: XY) => list.map((n) => (n.id === who ? ({ ...n, position: freeSpot(list.filter((o) => o.id !== who), near, 30, sizeOf(n).h) } as AppNode) : n));
+  const there = byId.get(anchor)!.position;
+  return { nodes: after ? aside(id, nodes, byId.get(outOf(id)[0]?.target ?? anchor)!.position) : aside(anchor, at(there), there), edges: es };
 }
 
 /** A new page card, placed where nothing is: to the right of `near` when `beside`, else below it, `across` cards along. */
