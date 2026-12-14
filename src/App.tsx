@@ -953,7 +953,7 @@ function Editor() {
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
-    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes, [...treeLines, ...shownEdges]) };
+    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges]) }; // lines keep off the lanes and notes that show
   }, [focusId, nodes, edges, display, order, orderMap]);
 
   // Hover preview, after a short pause so moving across the map stays calm.

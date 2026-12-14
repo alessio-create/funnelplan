@@ -11,7 +11,8 @@ import './edges.css';
  */
 const HEAD = [12, 6]; // the arrowhead's length and half its width
 const path = (pts: Pt[]) => trace(pts, (_i, before, after) => Math.min(10, before / 2, after / 2));
-const route = makeRouter({ port: 10, pitch: 6 }); // px between arrows on one side of a card, and between lines that run side by side
+const SPACING = { port: 10, pitch: 6, stub: 18 }; // px between arrows on one side of a card, between lines that run side by side, and of straight line out of a card and into one
+const route = makeRouter();
 
 type Data = { dashed: boolean; tree?: boolean; full?: string; route?: Route; c?: string };
 const SIDE: Record<Position, Side> = { [Position.Top]: 't', [Position.Right]: 'r', [Position.Bottom]: 'b', [Position.Left]: 'l' };
@@ -21,18 +22,24 @@ const TONE = { yes: COLORS.green, no: COLORS.red } as const;
 /**
  * The map's arrows and tree lines as React Flow draws them: each with its route (all worked out together, so they make
  * room for each other) and the colour of the card it leaves. An answer (Yes, No) takes its own colour.
+ * The lines keep off every card, decision, note and lane of `nodes` that is not hidden.
  */
 export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?: string } })[]) {
   const boxes = new Map<string, Box & { color: string }>();
+  const notes: Box[] = [];
+  const lanes: Box[] = [];
   for (const n of nodes) {
-    if (n.type !== 'step' && n.type !== 'decision') continue;
+    if (n.hidden) continue;
     const z = sizeOf(n);
-    boxes.set(n.id, { id: n.id, x: n.position.x, y: n.position.y, w: z.w, h: z.h, diamond: n.type === 'decision' || undefined, color: n.type === 'step' ? COLORS[n.data.color] : COLORS.yellow });
+    const box = { id: n.id, x: n.position.x, y: n.position.y, w: z.w, h: z.h };
+    if (n.type === 'lane') lanes.push(box);
+    else if (n.type === 'note') notes.push(box);
+    else boxes.set(n.id, { ...box, diamond: n.type === 'decision' || undefined, color: n.type === 'step' ? COLORS[n.data.color] : COLORS.yellow });
   }
-  const routes = route([...boxes.values()], edges.map((e) => ({
+  const routes = route([...boxes.values(), ...notes], edges.map((e) => ({
     id: e.id, source: e.source, target: e.target, sourceSide: side(e.sourceHandle), targetSide: side(e.targetHandle),
     tree: e.className === 'tree' || undefined, label: typeof e.label === 'string' && e.label ? 14 + 6.4 * e.label.length : 0,
-  })));
+  })), lanes, SPACING);
   return edges.map((e) => {
     const answer = answerOf(e.data?.full);
     const data: Data = { dashed: !!e.data?.dashed, ...e.data, tree: e.className === 'tree' || undefined, route: routes.get(e.id), c: answer ? TONE[answer] : boxes.get(e.source)?.color };
