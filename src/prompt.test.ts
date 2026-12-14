@@ -17,6 +17,7 @@ test('the build prompt lists the pages in reading order, with their sections, an
   assert.ok(prompt.startsWith('Build the pages of "Pre-launch growth engine"'));
   assert.match(prompt, /### 1\. Landing page[\s\S]*- Hero\n- Features: What you get\n- FAQ/);
   assert.ok(prompt.indexOf('Landing page') < prompt.indexOf('Questionnaire page'), 'pages follow the order people reach them');
+  assert.doesNotMatch(prompt, /Standard pages/, 'a page on its own lists no standard pages');
   assert.match(prompt, /## The rest of the journey[\s\S]*Decision "Qualified\?": .*\(if yes\)/);
 });
 
@@ -38,7 +39,9 @@ test('the build prompt reads a site from its cards: the tree on the home, every 
   assert.match(prompt, /- Hero: The promise\n {2}Copy: Plan your launch in one sitting\.\n {2}Visual: Screenshot of the map\n {2}Button: "See pricing" → the Pricing page/);
   assert.match(prompt, /Button: "Privacy" → the Privacy policy page/);
   assert.match(prompt, /Pages of this website[^\n]*\n- Pricing \(pricing\)\n {2}- Pricing FAQ\n- Thank-you page \(thank-you\)/);
-  assert.match(prompt, /Standard pages of this website:\n- Privacy: Privacy policy\n {2}- Custom: Your rights/);
+  // A site of two pages or more lists its four standard pages: the edited one as it is, the others from their outline.
+  assert.match(prompt, /Standard pages of this website:\n- 404: Page not found\n {2}- Hero: This page does not exist\n {4}Copy: The link may be old or mistyped\.\n {4}Button: "Back to the home page" → the Landing page page\n- Privacy: Privacy policy\n {2}- Custom: Your rights\n- Cookies: Cookie policy\n/);
+  assert.match(prompt, /\n- Terms: Terms of use\n {2}- Custom: Who runs this site/);
   assert.match(prompt, /### \d+\. Pricing\nA page of the website "Landing page"\.\nSections, top to bottom:\n- Pricing: Plans\n {2}Button: "Docs" → https:\/\/example\.com\/docs/);
   assert.match(prompt, /### \d+\. Pricing FAQ\nA page of the website "Landing page", under "Pricing"\./);
   assert.match(prompt, /### \d+\. Thank-you page\nA page of the website "Landing page"\.\nVisitors arrive from: Landing page\n[\s\S]*Button: "Back" → the Landing page page\n[\s\S]*When someone gets here, this is tracked or triggered:\n- Meta Pixel: Lead\n- CRM: save the contact/);

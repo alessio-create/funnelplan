@@ -1,8 +1,52 @@
 // Libraries of ready pages and sections: page kinds, project blueprints, industries and how to write each section.
 // Pure data and small pure functions, shared by the site board, Claude and the MCP server.
 // Ported from the earlier hosted Sitemap Studio (same author, MIT), mapped onto today's section types.
-import { type AppEdge, type AppNode, type SectionType, type Site } from './model.ts';
+import { UTILITY_KINDS, sitePages, standardId, type AppEdge, type AppNode, type Section, type SectionType, type Site, type StandardPage, type StepData, type UtilityKind } from './model.ts';
 import { planSite } from './flow.ts';
+
+// ---------- Standard pages: every site has the four. Each starts from a short outline, never legal advice ----------
+const OUTLINE = 'An outline to start from: have the final text checked by whoever handles your legal matters before you publish.';
+const STANDARD: Record<UtilityKind, { title: string; sections: Omit<Section, 'id'>[] }> = {
+  'not-found': { title: 'Page not found', sections: [{ type: 'hero', title: 'This page does not exist', copy: 'The link may be old or mistyped.', cta: { text: 'Back to the home page' } }] },
+  privacy: { title: 'Privacy policy', sections: [
+    { type: 'custom', title: 'Who runs this site', copy: `The name and contact details of whoever is responsible for your data. ${OUTLINE}` },
+    { type: 'custom', title: 'What data is collected and why', copy: 'What people type in forms, what is measured on visits, and what each is used for.' },
+    { type: 'custom', title: 'How long it is kept and who receives it', copy: 'The tools that process the data (email, analytics, payments) and for how long.' },
+    { type: 'custom', title: 'Your rights', copy: 'How to see, correct or delete your data, and whom to write to.' },
+  ] },
+  cookies: { title: 'Cookie policy', sections: [
+    { type: 'custom', title: 'What cookies are', copy: `Small files a site stores in the browser. ${OUTLINE}` },
+    { type: 'custom', title: 'Which cookies this site uses', copy: 'Each tool that sets cookies, what for, and for how long.' },
+    { type: 'custom', title: 'How to change your choice', copy: 'Where to reopen the cookie settings, and how to clear cookies in the browser.' },
+  ] },
+  terms: { title: 'Terms of use', sections: [
+    { type: 'custom', title: 'Who runs this site', copy: `Name and contact details. ${OUTLINE}` },
+    { type: 'custom', title: 'Using the site', copy: 'What visitors may and may not do with the site and its content.' },
+    { type: 'custom', title: 'Purchases, if you sell here', copy: 'Payments, delivery, cancellations and refunds.' },
+    { type: 'custom', title: 'Changes and contact', copy: 'How these terms change and how to reach you.' },
+  ] },
+};
+/**
+ * A site's four standard pages (404, privacy, cookies, terms), always the four and in that order: the one stored on the
+ * home where the person edited it, else its starting outline. An outline's ids never change, so the site board can
+ * open it and a button can point at it before anything is stored; its 404 button goes back to the home.
+ */
+export function standardPages(home: { id: string; data: StepData }): StandardPage[] {
+  const stored = home.data.site?.standard ?? [];
+  return UTILITY_KINDS.map((k) => stored.find((p) => p.utility === k) ?? {
+    id: standardId(k), utility: k, title: STANDARD[k].title,
+    sections: STANDARD[k].sections.map((s, i) => ({ ...s, id: `${k}-${i + 1}`, ...(s.cta && { cta: { ...s.cta, to: home.id } }) })),
+  });
+}
+/**
+ * The standard pages listed outside the site board (the home's card on the map, Copy as prompt, get_site): the four for a
+ * site of two pages or more, or once one of them was edited. A page on its own lists none: its card stays clean.
+ */
+export function shownStandard(nodes: AppNode[], id: string): StandardPage[] {
+  const site = sitePages(nodes, id);
+  const home = site[0]?.node;
+  return home && (site.length > 1 || home.data.site?.standard?.length) ? standardPages(home) : [];
+}
 
 export type Sec = { type: SectionType; title: string };
 export type PageKind = { label: string; description: string; sections: Sec[] };

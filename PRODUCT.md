@@ -27,8 +27,9 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 ## Capabilities and Constraints
 
-- Four views of one map: **Plan** (the goal and the target, the channels with their budgets and posts, the forecast, the strategy), **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
+- Four views of one map: **Plan** (the goal and the target, the window and its first day, the channels with their budgets and posts, the forecast, the strategy), **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
 - Pieces: touchpoints (start, ad, social, content, email, message, page, form, call, booking, payment, community, list, system, task, goal), yes/no decisions, lanes, sticky notes; arrows can loop back (dashed).
+- A card is a channel: an ad, social or content step stands for the channel itself, named by its platform ("Instagram", "Meta") and read as paid (an ad) or organic (social, content), never for a vague set of posts. Its posts live on its editorial calendar, each on the day it goes out with its hook, format, status, caption and live address. The calendar is a month the card opens (Monday first, the plan's window tinted), for one channel or all of them at once; Claude writes a post or proposes a schedule for the window, and nothing lands until the person keeps it. It is a calendar to engineer the strategy, not an editorial plan: the posts dated inside the plan's window are the posts the forecast counts, unless the person types a number.
 - Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers: its rate and days, whether people leave their contact there, and for a step that brings people in its reach (budget, cost, posts, followers, people reached). Pages and forms also carry their sections, top to bottom.
 - Copy as prompt: the pages of the map, in reading order with sections and copy, as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor). This carries over the core of the earlier hosted sitemap builder.
 - One map: every page of a site is a card on the journey map, joined to the ads and emails around it; the site board is a view of those same cards, and standard pages (404, privacy, cookies, terms) stay on the site's home. Any step can list what fires when someone gets there (a pixel event, a conversion, a contact saved): a note for whoever builds it, never a simulation number.
@@ -54,7 +55,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 ## Product Principles
 
 1. The journey comes first: every feature must help someone see, write or check the path a person takes, in order.
-2. Claude is a collaborator inside the map, never a separate chat: what Claude does lands on the cards, visibly and undoably.
+2. Claude is a collaborator inside the map: its chat sits in the panel beside the map, never in a separate window, and what Claude does lands on the cards, visibly and undoably.
 3. Local and owned: no account, no cloud; the person's map is a file they keep.
 4. Say what is assumed: example numbers and unverified claims are labelled, never dressed up as facts.
 5. Free and open source: nothing on screen sells a paid plan.

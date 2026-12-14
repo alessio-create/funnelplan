@@ -1,0 +1,148 @@
+/*
+ * A channel's editorial calendar: the posts line on its card and its Plan row, and the calendar the card opens.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* ---------- The posts line: how many posts and the next one; it opens the calendar ---------- */
+.card .card-posts { margin-top: 10px; display: flex; min-width: 0; }
+.card-posts .posts-line, .plan-row-head .posts-line {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid #2a2a2a; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap;
+}
+.card-posts .posts-line:hover, .plan-row-head .posts-line:hover { color: var(--text); border-color: var(--line-strong); }
+.no-status .card .card-posts { display: none; }
+/* In the Plan the number of posts says where it comes from, and that line opens the calendar. */
+.rf .rf-sub .mark.link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rf .rf-sub .mark.link:hover { color: var(--text); }
+/* The Plan's window has a first day, beside its length. */
+.plan .plan-fields .c2 { grid-column: span 2; }
+.plan .plan-fields input[type='date'] { color-scheme: dark; }
+@media (max-width: 720px) { .plan .plan-fields .c2 { grid-column: span 6; } }
+/* In a channel's panel and its Feed card: the way into its calendar. */
+.se .se-cal { align-self: flex-start; color: var(--text); border-color: var(--line); }
+.se .se-cal .num { margin-left: 4px; color: var(--muted); }
+
+/* ---------- The calendar: it lies over the view it was opened from, which stays mounted underneath ---------- */
+.main > .cal-board { position: absolute; inset: 0; z-index: 12; display: flex; background: var(--bg); }
+.main:has(> .cal-board) > .studio { display: none; }
+.cal-board .cal-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; container: cal / inline-size; }
+.cal-board .cal-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* The head: where you are and what it adds up to, then the month and the plan's window. Rows wrap; nothing is cut. */
+.cal-board .cal-head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.cal-board .cal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; min-width: 0; }
+.cal-board .cal-row > .ghost { flex: none; margin-left: -6px; }
+.cal-board .cal-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.cal-board .cal-name .chip { width: 24px; height: 24px; border-radius: 7px; background: color-mix(in oklab, var(--a) 16%, var(--surface)); color: color-mix(in oklab, var(--a) 85%, white); }
+.cal-board .cal-name b { min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-board .cal-name .kind { flex: none; white-space: nowrap; }
+.cal-board .cal-stats { min-width: 0; font: 500 11.5px/1.5 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.cal-board .cal-row .seg { flex: none; }
+.cal-board .cal-row .seg button { height: 26px; font-size: 12.5px; }
+.cal-board .cal-row .seg button.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.cal-board .cal-nav { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
+.cal-board .cal-month { margin: 0; min-width: 138px; text-align: center; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; white-space: nowrap; }
+.cal-board .cal-nav .ghost.small { margin-left: 6px; border-color: var(--line); color: var(--text); }
+.cal-board .cal-win { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; color: var(--muted); }
+.cal-board .cal-win label { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.cal-board .cal-win input { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font: 500 12px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--text); color-scheme: dark; outline: none; }
+.cal-board .cal-win input:focus { border-color: var(--line-strong); }
+.cal-board .cal-win .mark, .cal-board .cal-win .num { margin: 0; font: 500 11px/1.35 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; }
+.cal-board .cal-win .ghost.small { height: 24px; }
+
+/* The month: weeks as rows, Monday first. A hairline around every day; the plan's window one shade lighter. */
+.cal-board .cal-weekdays { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 7px 16px 5px; font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.cal-board .cal-weekdays span { padding-left: 5px; }
+/* The month ends above the floating bar (its room is outside the scrolling box), so a day never slides under it. */
+.cal-board .cal-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(80px, 1fr); align-content: stretch; margin: 0 16px 82px; padding: 0 1px 1px 0; }
+.cal-board .cal-week { display: contents; }
+.cal-board .cal-day { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 3px 4px; margin: 0 -1px -1px 0; border: 1px solid var(--line); background: var(--bg); outline: none; }
+.cal-board .cal-day.in { background: color-mix(in oklab, white 4%, var(--bg)); }
+.cal-board .cal-day.focus { border-color: var(--line-strong); z-index: 1; }
+.cal-board .cal-day:focus-visible, .cal-board .cal-day.over { border-color: #d6d6d6; z-index: 2; }
+.cal-board .cal-day.over { border-style: dashed; }
+.cal-board .cal-day-head { flex: none; display: flex; align-items: center; gap: 6px; height: 16px; min-width: 0; }
+.cal-board .cal-num { flex: none; min-width: 16px; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.cal-board .cal-day.out .cal-num { color: var(--faint); }
+.cal-board .cal-day.today .cal-num { padding: 0 5px; border-radius: 5px; background: var(--text); color: var(--bg); text-align: center; }
+.cal-board .cal-wd { display: none; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.cal-board .cal-edge { min-width: 0; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-board .cal-add { flex: none; margin-left: auto; display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: 0; }
+.cal-board .cal-day:hover .cal-add, .cal-board .cal-day.focus .cal-add, .cal-board .cal-add:focus-visible { opacity: 1; }
+.cal-board .cal-add:hover { background: var(--hover); color: var(--text); }
+@media (hover: none) { .cal-board .cal-add { opacity: 1; } }
+
+/* A post: format icon, title, status dot. In "All channels" its channel's colour dot and name come first. */
+.cal-board .cal-chip { flex: none; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 18px; padding: 0 5px; border-radius: 5px; border: 1px solid #2a2a2a; background: var(--surface); color: var(--text); font-size: 11.5px; line-height: 16px; text-align: left; cursor: grab; }
+.cal-board .cal-chip:hover { border-color: #444; }
+.cal-board .cal-chip.on { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }
+.cal-board .cal-chip svg { flex: none; color: var(--muted); }
+.cal-board .cal-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-board .cal-title.empty { color: var(--muted); }
+.cal-board .cal-who { flex: 0 1 auto; min-width: 0; max-width: 64%; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* In a day's cell the channel's name takes the room of the format icon: which channel posts when is what the whole month shows. */
+.cal-board.all .cal-grid .cal-chip svg { display: none; }
+.cal-board .cal-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+/* Status: an idea is a hollow ring, a draft is filled, ready is a green ring, out is green. Green means written or live, as everywhere. */
+.cal-board .cal-st { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.cal-board .cal-st.draft { background: var(--muted); }
+.cal-board .cal-st.ready { border-color: #4ade80; }
+.cal-board .cal-st.out { border-color: #4ade80; background: #4ade80; }
+/* Proposed by Claude, not kept yet: dashed, as everything that is "not yet". */
+.cal-board .cal-chip.ghost { border-style: dashed; border-color: #4a4a4a; background: none; color: var(--muted); cursor: default; }
+/* Claude's plan asks its question where the bar was: one pill, the same surface and shadow. */
+.cal-board .cal-proposal { display: flex; align-items: center; gap: 6px 10px; width: max-content; max-width: calc(100cqw - 32px); min-height: 46px; padding: 6px 8px 6px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.cal-board .cal-proposal > svg { flex: none; color: var(--text); }
+.cal-board .cal-proposal-text { flex: 1 1 auto; min-width: 0; }
+.cal-board .cal-proposal-actions { flex: none; display: flex; gap: 6px; }
+.cal-board .cal-proposal .primary.small { height: 26px; padding: 0 9px; font-size: 12px; }
+.cal-board .cal-chip.more { display: none; }
+.cal-board .cal-more { flex: none; align-self: flex-start; height: 16px; padding: 0 5px; border: 0; border-radius: 5px; background: none; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.cal-board .cal-more:hover { background: var(--hover); color: var(--text); }
+.cal-board .cal-empty { display: none; margin: 0; padding: 6px 16px 18px; font-size: 13px; color: var(--muted); }
+
+/* The floating bar, as on every board. The month's last row ends above it. */
+.cal-board .cal-dock { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3; }
+
+/* A day opened as a list: every post of the day, full width. */
+.cal-board .cal-list { gap: 12px; }
+.cal-board .cal-list-rows { display: flex; flex-direction: column; gap: 6px; max-height: min(420px, 60vh); overflow-y: auto; }
+.cal-board .cal-list .cal-chip { height: 32px; padding: 0 10px; gap: 7px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.cal-board .cal-list .cal-chip.more { display: flex; }
+
+.cal-board .modal .cal-delete { border-color: color-mix(in oklab, var(--danger) 40%, var(--line)); }
+
+/* The post's panel. */
+.cal-board .cal-detail { height: 100%; }
+.cal-board .cal-detail .d-kind .kind { max-width: 240px; }
+.cal-board .cal-detail input[type='date'] { color-scheme: dark; font-family: 'JetBrains Mono Variable', ui-monospace, monospace; font-size: 12.5px; }
+.cal-board .cal-detail .se-field select { width: 100%; height: 34px; padding: 0 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); font-size: 13.5px; color: var(--text); outline: none; }
+.cal-board .cal-detail .tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cal-board .cal-detail .d-foot .d-empty { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Narrow (a phone, or a small window with the panel open): the month becomes a list of the days that have posts. */
+@container cal (max-width: 720px) {
+  /* The head scrolls away with the days, and the bar is a foot under them: nothing floats over a post. */
+  .cal-board .cal-scroll { display: block; overflow-y: auto; scroll-padding: 12px 0; }
+  .cal-board .cal-dock { position: static; transform: none; display: flex; justify-content: center; padding: 8px 8px 10px; border-top: 1px solid var(--line); background: var(--surface); }
+  .cal-board .cal-proposal { flex-wrap: wrap; width: auto; max-width: none; box-shadow: none; }
+  .cal-board .cal-weekdays { display: none; }
+  .cal-board .cal-grid { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 12px 16px; overflow: visible; }
+  .cal-board .cal-day { flex: none; margin: 0; gap: 5px; padding: 8px 10px 10px; border-radius: 10px; }
+  .cal-board .cal-day:not(.has), .cal-board .cal-day.out { display: none; }
+  .cal-board .cal-day-head { height: 20px; }
+  .cal-board .cal-wd { display: inline; }
+  .cal-board .cal-day.today .cal-wd { color: var(--text); }
+  .cal-board .cal-add { opacity: 1; width: 24px; height: 24px; }
+  .cal-board .cal-chip { height: 32px; padding: 0 10px; gap: 7px; border-radius: 8px; font-size: 13px; }
+  .cal-board .cal-chip.more { display: flex; }
+  .cal-board.all .cal-grid .cal-chip svg { display: block; }
+  .cal-board .cal-more { display: none; }
+  .cal-board .cal-empty { display: block; }
+  .cal-board .cal-head { padding: 8px 12px; }
+  .cal-board .cal-month { min-width: 0; padding: 0 4px; }
+}
+/* On a phone the post's panel takes the whole board. */
+@media (max-width: 720px) {
+  .cal-board .cal-detail { position: absolute; inset: 0; z-index: 4; width: 100%; border-left: 0; }
+}

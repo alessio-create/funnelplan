@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
 import { addPage, arrange, estimateHeight, planSite, untangle } from './flow.ts';
 import { checkMap } from './health.ts';
-import { PROJECT_IDS, buildSite } from './library.ts';
+import { PROJECT_IDS, buildSite, shownStandard, standardPages } from './library.ts';
 import { makeEdge, sanitize, sitePages, treeLinks, unhook, type AppNode, type StepData, type StepNode } from './model.ts';
 
 const page = (id: string, extra: Partial<StepData> = {}, at = { x: 0, y: 0 }): AppNode => ({ id, type: 'step', position: at, data: { label: id, kind: 'page', color: 'yellow', ...extra } });
@@ -238,4 +238,42 @@ test('a card is laid out as tall as it will be: standard pages and what fires ma
   const plain = estimateHeight(page('p'));
   assert.ok(estimateHeight(page('p', { fires: ['Meta Pixel: Lead'] })) > plain);
   assert.ok(estimateHeight(page('p', { site: { standard: [{ id: 'a', utility: 'privacy', title: 'Privacy', sections: [] }] } })) > plain);
+});
+
+test('every site has its four standard pages: the one stored where it was edited, else its outline', () => {
+  const home = page('home') as StepNode;
+  const four = standardPages(home);
+  assert.deepEqual(four.map((p) => [p.id, p.utility, p.title]), [
+    ['std-not-found', 'not-found', 'Page not found'], ['std-privacy', 'privacy', 'Privacy policy'], ['std-cookies', 'cookies', 'Cookie policy'], ['std-terms', 'terms', 'Terms of use'],
+  ]);
+  assert.deepEqual(standardPages(home), four, 'an outline is the same every time, so the board can open it and a button can point at it');
+  assert.equal(four[0].sections[0].cta?.to, 'home', 'the 404 button goes back to the home');
+  assert.ok(four.every((p) => p.sections.length && new Set(p.sections.map((x) => x.id)).size === p.sections.length), 'each has sections, with ids of their own');
+  // An edited page is the stored one; the other three are still there.
+  const mine = { id: 'priv', utility: 'privacy' as const, title: 'Privacy at Acme', sections: [] };
+  const edited = standardPages(page('home', { site: { standard: [mine] } }) as StepNode);
+  assert.deepEqual(edited.map((p) => p.id), ['std-not-found', 'priv', 'std-cookies', 'std-terms']);
+  assert.equal(edited[1], mine);
+  assert.equal(data(doc([page('home')]), 'home').site, undefined, 'nothing is stored until a standard page is edited');
+});
+
+test('outside the board the four are listed for a site of two pages or more, or once one was edited: a page on its own lists none', () => {
+  assert.deepEqual(shownStandard([page('home')], 'home'), []);
+  const two = [page('home'), page('about', { page: { site: 'home' } })];
+  assert.deepEqual(shownStandard(two, 'home').map((p) => p.id), ['std-not-found', 'std-privacy', 'std-cookies', 'std-terms']);
+  assert.equal(shownStandard(two, 'about').length, 4, 'asked from any page of the site');
+  const lone = [page('home', { site: { standard: [{ id: 'priv', utility: 'privacy', title: 'Privacy', sections: [] }] } })];
+  assert.deepEqual(shownStandard(lone, 'home').map((p) => p.id), ['std-not-found', 'priv', 'std-cookies', 'std-terms']);
+  assert.deepEqual(shownStandard(two, 'nope'), []);
+});
+
+test('a button can go to a standard page nobody edited yet; an id that names no page of the site is dropped', () => {
+  const to = (id: string) => ({ id, type: 'cta' as const, title: id, cta: { text: 'Go', to: id } });
+  const d = doc([
+    page('home', { sections: [to('std-privacy'), to('std-terms'), to('std-sitemap')], site: { standard: [{ id: 'tos', utility: 'terms', title: 'Terms', sections: [to('std-cookies')] }] } }),
+    page('about', { page: { site: 'home' }, sections: [to('std-not-found'), to('tos')] }),
+  ]);
+  assert.deepEqual(data(d, 'home').sections!.map((x) => x.cta?.to), ['std-privacy', undefined, undefined], 'terms was edited: it answers to its own id; "sitemap" is no standard page');
+  assert.deepEqual(data(d, 'about').sections!.map((x) => x.cta?.to), ['std-not-found', 'tos']);
+  assert.equal(data(d, 'home').site!.standard![0].sections[0].cta?.to, 'std-cookies');
 });

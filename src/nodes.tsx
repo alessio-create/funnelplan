@@ -1,13 +1,15 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
-import { Handle, NodeResizer, Position, ViewportPortal, useReactFlow, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
-  AppWindow, AtSign, CalendarClock, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
+  AppWindow, AtSign, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
   CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
+import './calendar.css';
 import { platformOf } from './platforms.ts';
 import { sizeOf } from './flow.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, hasSections, isWritten, noteLook, takesContent, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
+import { standardPages } from './library.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, channelName, hasSections, isWritten, noteLook, ownLabel, postsLine, takesContent, trafficOf, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -29,8 +31,34 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
   goal: { name: 'Goal', icon: Trophy },
 };
 
-/** Actions a card can start (set by the app). openSite: the site board of a page's site, on that page or on one of its standard pages. */
-export const CardActions = createContext<{ addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void }>({});
+/**
+ * Actions a card can start (set by the app). openSite: the site board of a page's site, on that page or on one of its standard pages.
+ * openCalendar: the editorial calendar of a channel.
+ */
+export const CardActions = createContext<{ addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void }>({});
+
+/**
+ * What a card says of a step. A channel (an ad, social, content) is named by its channel, with the traffic first in its
+ * kind line ("Organic · Social"); the person's own label, where it says more, shows as the description when there is none.
+ * Every other step keeps its label, with the platform after its kind ("Form · Typeform").
+ */
+export function cardText(d: StepData) {
+  const traffic = trafficOf(d.kind);
+  const brand = d.emoji ? undefined : platformOf(d)?.name;
+  return traffic
+    ? { title: channelName(d), kind: `${traffic} · ${KINDS[d.kind].name}`, desc: d.note || ownLabel(d) }
+    : { title: d.label, kind: `${KINDS[d.kind].name}${brand ? ` · ${brand}` : ''}`, desc: d.note ?? '' };
+}
+
+/** A channel's calendar in one small line: how many posts, and the next one. It opens the calendar. */
+export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
+  const { openCalendar } = useContext(CardActions);
+  return (
+    <button className="nodrag posts-line" title="Open the calendar" onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
+      <CalendarDays size={11} /> {postsLine(posts)}
+    </button>
+  );
+}
 
 /**
  * Decisions, lanes and notes are written where they stand, never in the side panel: `editing` is the one whose text
@@ -94,7 +122,11 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   const { updateNodeData } = useReactFlow();
   const n = useContext(OrderContext).get(id);
   const actions = useContext(CardActions);
-  const channel = data.emoji ? undefined : platformOf(data);
+  const says = cardText(data);
+  // A site's home lists its four standard pages once the site has a second page, or one of them was edited (library.ts: shownStandard).
+  const home = hasSections(data.kind) && !data.page?.site;
+  const pages = useNodesStore((s) => home && s.nodes.some((n) => n.type === 'step' && (n.data as StepNode['data']).page?.site === id));
+  const std = home && (pages || data.site?.standard?.length) ? standardPages({ id, data }) : [];
   if (data.kind === 'start') {
     return (
       <div className={`card mini${selected ? ' selected' : ''}`} style={accent(COLORS[data.color])}>
@@ -119,17 +151,17 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         ) : <KindChip kind={data.kind} emoji={data.emoji} size={16} />}
         <div className="card-name">
           <div className="card-title">
-            <span>{data.label || 'Untitled'}</span>
+            <span>{says.title || 'Untitled'}</span>
           </div>
-          <div className="card-kind">{KINDS[data.kind].name}{channel ? ` · ${channel.name}` : ''}</div>
+          <div className="card-kind">{says.kind}</div>
         </div>
         {n !== undefined && <span className="num tag">{pad(n)}</span>}
       </div>
-      {data.note && <div className="card-desc">{data.note}</div>}
+      {says.desc && <div className="card-desc">{says.desc}</div>}
       {hasSections(data.kind) && data.sections?.length ? <div className="card-sections">{data.sections.map((s) => s.title).join(' · ')}</div> : null}
-      {hasSections(data.kind) && data.site?.standard?.length ? (
+      {std.length ? (
         <div className="card-std" aria-label="Standard pages">
-          {data.site.standard.map((p) => (
+          {std.map((p) => (
             <button key={p.id} className="nodrag std-chip" title={`Open ${p.title || UTILITY_NAMES[p.utility]} on the site board`}
               onClick={(e) => { e.stopPropagation(); actions.openSite?.(id, p.id); }}>{UTILITY_NAMES[p.utility]}</button>
           ))}
@@ -156,6 +188,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           ) : null}
         </div>
       ) : null}
+      {trafficOf(data.kind) && <div className="card-posts"><PostsLine id={id} posts={data.posts} /></div>}
       <div className="card-meta">
         {isWritten(data)
           ? <span className="status written"><PenLine size={11} /> {wordsOf(data)} words</span>

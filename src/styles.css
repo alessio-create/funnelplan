@@ -741,8 +741,26 @@ textarea::-webkit-resizer { background: transparent; }
 .brief dd { margin: 0; }
 .d-live h3 a { text-transform: none; letter-spacing: 0; text-decoration: none; height: 22px; }
 .page-preview { display: flex; flex-direction: column; gap: 6px; }
-.page-preview iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.page-preview .d-empty { font-size: 12px; }
+/* The miniature: the frame has its 16:10 size from the start; the page inside is 1280 x 800, scaled to the frame's width. */
+.pp-frame { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.pp-frame iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; pointer-events: none; }
+.pp-open { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: none; cursor: zoom-in; }
+.pp-open:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.pp-foot { display: flex; align-items: flex-start; gap: 8px; }
+.pp-foot .d-empty { flex: 1; min-width: 0; font-size: 12px; }
+.pp-foot .ghost { flex: none; }
+/* Bigger: the page at real size, as a desktop or as a 390px phone column. */
+dialog.pp-big { width: 92vw; height: 88vh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
+dialog.pp-big[open] { display: flex; flex-direction: column; }
+dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
+.pp-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
+.pp-url { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.pp-bar a { text-decoration: none; }
+.pp-bar .ghost.icon { margin-left: auto; } /* on a phone the bar wraps: the close button keeps to the right */
+.pp-stage { flex: 1; min-height: 0; overflow: auto; display: flex; background: var(--bg); }
+.pp-stage iframe { flex: none; height: 100%; margin: 0 auto; border: 0; background: #fff; }
+.pp-stage.desktop iframe { width: 100%; min-width: 1024px; }
+.pp-stage.phone iframe { width: 390px; max-width: 100%; }
 .d-todo textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 9px 11px; font-size: 13px; line-height: 1.6; resize: vertical; outline: none; }
 .d-todo textarea:focus { border-color: var(--line-strong); }
 .d-todo > .ghost { align-self: flex-start; }
@@ -800,18 +818,35 @@ textarea::-webkit-resizer { background: transparent; }
 .site-card-title { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .site-card .card-kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .react-flow__node-sitePage .react-flow__handle { opacity: 0 !important; pointer-events: none; }
-.sec-row { height: 52px; flex: none; display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); }
-.sec-row.empty { justify-content: center; border-style: dashed; background: none; font-size: 12px; color: var(--muted); }
+.sec-row { height: 52px; flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 4px 6px 2px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); transition: transform 0.12s; }
+/* A row is moved by its grip; the expand icon opens it in the panel. The held row follows the pointer above the others. */
+.sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 38px; border-radius: 4px; color: var(--faint); cursor: grab; touch-action: none; }
+.sec-grip:hover, .sec-row.held .sec-grip { color: var(--text); }
+.sec-row.held { position: relative; z-index: 2; border-color: #d6d6d6; transition: none; }
+.sec-row.held .sec-grip { cursor: grabbing; }
+.sec-open { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.sec-open:hover { color: var(--text); background: var(--hover); }
+.sec-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; height: 28px; padding: 0; border-radius: 8px; border: 1px dashed var(--line-strong); background: none; font-size: 12px; color: var(--muted); }
+.sec-add:hover { color: var(--text); border-color: #4a4a4a; background: var(--raise); }
 .react-flow__node-sitePage { cursor: pointer; }
 
-/* Standard pages: chips above the bar; a missing page is a dashed "+". */
-.site-tray { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
-.site-tray .pop-label { padding: 0 6px; white-space: nowrap; }
+/* Standard pages, on the board under the page tree: "Main", a dashed line, "Section", then one small card for each. */
+.std-divider { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.std-divider span { height: 16px; font: 500 11px/16px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.4em; margin-right: -0.4em; color: var(--muted); }
+.std-divider i { width: 100%; border-top: 1px dashed var(--line-strong); }
+.react-flow__node-stdDivider { pointer-events: none !important; }
+.std-card { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; transition: border-color 0.12s; }
+.std-card:hover { border-color: #3a3a3a; }
+.std-card.selected { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }
+.std-dots { display: flex; gap: 5px; margin-bottom: 3px; }
+.std-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
+.std-card.selected .std-dots i { background: var(--text); }
+.std-card b { font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.std-card small { font: 500 11px/1.2 'JetBrains Mono Variable', monospace; color: var(--muted); }
+/* A chip to pick with, on the library start. */
 .tray-chip { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font: 500 11.5px 'JetBrains Mono Variable', monospace; color: var(--text); white-space: nowrap; }
 .tray-chip:hover { background: var(--hover); }
 .tray-chip.on { border-color: #d6d6d6; }
-.tray-chip.missing { border-style: dashed; background: none; color: var(--muted); }
-.tray-chip.missing:hover { color: var(--text); }
 
 
 /* The page panel. */
@@ -1039,22 +1074,79 @@ details.lib-note p { margin: 6px 0 0; }
 .sticky .inline-text::placeholder { color: inherit; opacity: 0.5; }
 .sticky-by { position: absolute; left: 16px; bottom: 12px; font-size: 11px; line-height: 1; opacity: 0.55; pointer-events: none; }
 
-/* The Claude bar on the map and the site board: an "Ask Claude" pill at the bottom right that opens above itself. */
-.studio.docked { left: auto; right: 20px; bottom: 76px; transform: none; width: min(620px, calc(100% - 40px)); }
-.main.has-detail .studio.docked { left: auto; right: 400px; width: min(620px, calc(100% - 420px)); }
-.studio.docked.folded { bottom: 20px; width: auto; height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 23px; cursor: pointer; }
-/* The panel-open rule above sets a width with one more class: say again that a folded pill is only as wide as its words. */
-.main.has-detail .studio.docked.folded { width: auto; }
+/* "Ask Claude" on the map and the site board: a pill at the bottom right that opens the chat in the right panel. */
+.studio.docked { left: auto; right: 20px; bottom: 20px; transform: none; width: auto; max-width: calc(100% - 40px); height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 23px; }
+.main.has-detail .studio.docked { left: auto; right: 400px; width: auto; max-width: calc(100% - 420px); }
+.studio.folded { cursor: pointer; }
 .studio.folded:hover { border-color: #4a4a4a; }
-.studio.folded > :not(.studio-icon):not(.ask-label):not(kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; pointer-events: none; }
 .ask-label { font-size: 13.5px; font-weight: 550; white-space: nowrap; }
 .studio.folded kbd { height: 20px; min-width: 20px; font-size: 10.5px; color: var(--muted); }
 .studio.folded .studio-icon { color: var(--text); }
-.studio.hosted.docked:not(.folded) { padding: 7px 7px 7px 14px; }
+/* While Claude works with the panel closed, the pill says so, with Stop. */
+.studio.docked.busy { padding-right: 6px; }
+.ask-status { min-width: 0; padding: 0; border: 0; background: none; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio.docked .send { width: 34px; height: 34px; border-radius: 50%; }
 .react-flow__minimap { margin-bottom: 84px; }
 @media (max-width: 640px) {
-  .studio.docked { right: 8px; width: calc(100% - 16px); bottom: 74px; }
-  .studio.docked.folded { right: 12px; bottom: 15px; }
+  .studio.docked { right: 12px; bottom: 15px; max-width: calc(100% - 84px); }
   .studio.folded kbd { display: none; } /* no keyboard on a phone; it keeps the pill clear of the tools button */
+}
+
+/* ================= The right panel's two tabs, and the chat with Claude ================= */
+.d-tabs { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.d-tabs .tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 72px; padding: 0 14px; }
+.d-tabs + .d-head { min-height: 58px; } /* its close button moved up to the tabs: the row keeps its height */
+.detail > .chat { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.chat-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 5px 10px 5px 20px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.chat-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--faint); }
+.chat-dot.on { background: #4ade80; box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18); }
+.chat-dot.off { background: #ef6461; }
+.chat-thread { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.chat-thread > * { flex-shrink: 0; }
+/* Your messages: a quiet tonal box. Claude's: plain text under a small spark. */
+.chat-you { align-self: flex-end; max-width: 88%; padding: 8px 11px; border-radius: 12px 12px 4px 12px; background: var(--raise); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-you small { display: block; margin-bottom: 2px; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.chat-claude { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; }
+.chat-claude > svg { margin-top: 3px; color: var(--muted); }
+.chat-claude > svg.pulse { animation: pulse 1.2s ease-in-out infinite; color: var(--text); }
+.chat-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.chat-body > .chat-change, .chat-body > .chat-draft { align-self: stretch; }
+.chat-text { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-text.err { color: #ef6461; }
+.chat-note { font-size: 12px; color: var(--muted); }
+.chat-progress { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12px; color: var(--muted); }
+.chat-progress span { min-width: 0; }
+.chat-progress .ghost { flex: none; }
+.chat-change { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; line-height: 1.45; }
+.chat-change > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-change small { flex: none; max-width: 46%; padding-right: 4px; font-size: 11.5px; color: var(--muted); text-align: right; }
+.chat-change .ghost { flex: none; color: var(--text); }
+.chat-draft { display: flex; flex-direction: column; gap: 6px; }
+.chat-for { align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-for b { color: var(--text); font-weight: 600; }
+.chat-for:hover b { text-decoration: underline; text-underline-offset: 2px; }
+/* Before the first message: what the chat is for, and a few ways to start. */
+.chat-empty { margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.chat-empty p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.chat-empty a { align-self: flex-start; text-decoration: none; color: var(--text); border-color: var(--line-strong); }
+.chat-starter { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; line-height: 1.4; text-align: left; color: var(--text); }
+.chat-starter:hover:not(:disabled) { border-color: var(--line-strong); background: var(--hover); }
+/* The message field: the card it is about, the words, then Claude's switch and Send. */
+.chat-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.chat-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12.5px; line-height: 1.45; }
+.chat-confirm span { flex: 1 1 100%; }
+.chat-about { align-self: flex-start; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 2px 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.chat-about > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-about b { color: var(--text); font-weight: 600; }
+.chat-about button { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); }
+.chat-about button:hover { color: var(--text); }
+.chat-foot textarea { display: block; width: 100%; min-height: 40px; max-height: 148px; resize: none; field-sizing: content; overflow-y: auto; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13.5px; line-height: 1.55; outline: none; }
+.chat-foot textarea:focus { border-color: var(--line-strong); }
+.chat-row { display: flex; align-items: center; gap: 8px; }
+.detail .chat-row .claude-toggle { flex-direction: row; gap: 8px; font-size: 12.5px; } /* a label in the panel stacks its field: this one is a row */
+/* Under 640px the chat is a sheet over the whole board. */
+@media (max-width: 640px) {
+  .detail.on-claude { position: absolute; inset: 0; z-index: 12; width: auto; border-left: 0; }
 }
 @media (max-width: 640px) { .toast { bottom: auto; top: 118px; } } /* clear of the bar and the pill */

@@ -61,6 +61,8 @@ export function runClaude(
         let ev: Record<string, any>;
         try { ev = JSON.parse(line); } catch { continue; }
         if (ev.type === 'stream_event' && ev.event?.delta?.type === 'text_delta') onText(ev.event.delta.text);
+        // With a schema the answer is the JSON of one tool call, and that is what streams: passed on too, so the app can count it and the chat can show its words as they come.
+        if (ev.type === 'stream_event' && ev.event?.delta?.type === 'input_json_delta') onText(ev.event.delta.partial_json ?? '');
         if (ev.type === 'result') {
           if (ev.is_error) failure = String(ev.result ?? ev.subtype ?? 'Claude returned an error');
           else result = { text: String(ev.result ?? ''), structured: ev.structured_output };

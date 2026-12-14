@@ -1,4 +1,4 @@
-import { capturesLead, type Currency, type MapDoc, type Niche } from './model.ts';
+import { capturesLead, channelName, planWindow, postsInWindow, trafficOf, type Currency, type MapDoc, type Niche, type Post, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
@@ -18,6 +18,26 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
   return `published: ${b.source.short}${asked !== 'all' && b.niche === 'all' && !b.category ? ', all industries' : ''}${b.flag ? `, ${b.flag}` : ''}`;
 }
 
+/** A post in one line: its day, format, title, status when it is past an idea, and its id (to change it by). */
+export const postLine = (p: Post, id = true) => `${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.replace(/\s+/g, ' ').trim() || '(no title yet)'}${p.status ? ` (${p.status})` : ''}${id ? ` [${p.id}]` : ''}`;
+
+/**
+ * The editorial calendar in plain lines: every channel that has posts, with the ones dated inside the plan's window
+ * (the ones the forecast counts) and how many it has in all. Empty when no channel has a post. For Claude: get_map and
+ * the strategy draft.
+ */
+export function calendarLines(doc: MapDoc, today?: string): string[] {
+  const win = planWindow(doc.plan, today);
+  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind) && !!n.data.posts?.length);
+  if (!channels.length) return [];
+  const out = ['', `Editorial calendar, the posts inside the window (${win.start} to ${win.last}):`];
+  for (const n of channels) {
+    const inside = postsInWindow(n.data, doc.plan, today).sort((a, b) => a.date.localeCompare(b.date));
+    out.push(`- ${channelName(n.data)} (${trafficOf(n.data.kind)!.toLowerCase()}) [${n.id}]: ${inside.length} inside the window, ${n.data.posts!.length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
+  }
+  return out;
+}
+
 /**
  * The plan in plain lines, every number with where it comes from: the project, each channel with its inputs and its
  * forecast row, the totals against the target, and the rest of the journey. For Claude: the strategy draft and get_map.
@@ -28,7 +48,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   const niche = plan.niche ?? 'all';
   const days = plan.days ?? 30;
   const cur = plan.currency ?? '€';
-  const result = simulate(doc.nodes, doc.edges, { people: 0, days, niche });
+  const result = simulate(doc.nodes, doc.edges, { people: 0, days, niche, start: plan.start });
   const f = forecast(result, doc.nodes, plan);
   const lines = [
     brief && `Project: ${doc.name}`,
@@ -45,15 +65,15 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   if (!channels.length) lines.push('(none yet)');
   for (const n of channels) {
     const r = n.data.reach ?? {};
-    const out = reachOf(n, niche);
-    const src = sourceOf(n, doc.nodes, doc.edges, niche);
+    const out = reachOf(n, niche, plan);
+    const src = sourceOf(n, doc.nodes, doc.edges, niche, plan);
     const row = f.rows.find((x) => x.id === n.id);
     const where = platformOf(n.data)?.name;
     const mode = reachMode(n.data.kind);
     const parts = [
       mode === 'ad' && `budget ${r.budget === undefined ? 'not set' : money(r.budget, cur)}`,
       mode === 'ad' && `${out.byClick ? 'cost per click' : 'cost per 1,000 views'} ${out.cost ? out.cost.value : 'unknown'} (${origin(out.cost, niche)})`,
-      mode === 'posts' && `posts ${r.posts ?? 'not set'}`,
+      mode === 'posts' && `posts ${r.posts ?? (out.calendar ? `${out.calendar} (on its calendar, inside the window)` : 'not set')}${r.posts !== undefined && out.calendar ? ` (yours; its calendar has ${out.calendar} inside the window)` : ''}`,
       mode === 'posts' && r.followers !== undefined && `followers ${count(r.followers)}`,
       mode === 'posts' && `views per post ${out.perPost ? count(out.perPost.value) : 'unknown'} (${!out.perPost && r.followers === undefined && bench('views', { platform: platformOf(n.data)?.id, followers: 10_000 }) ? 'published by follower bracket: followers not set' : origin(out.perPost, niche)})`,
       mode === 'list' && `people reached ${r.views === undefined ? 'not set' : count(r.views)}`,
@@ -73,6 +93,8 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
       ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`
       : 'Leads: 0. No step captures a contact yet (a form, a booking, a payment or a thank-you page).');
   }
+
+  lines.push(...calendarLines(doc));
 
   const taken = new Set(channels.map((n) => n.id));
   const rest = doc.nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && !taken.has(n.id) && !(n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal')));

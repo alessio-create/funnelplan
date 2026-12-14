@@ -1,8 +1,11 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { POST_FORMATS, addDays, channelName, cleanPosts, ownLabel, planWindow, postsInWindow, trafficOf, type Post } from './model.ts';
+import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
 import { emailChain, estimateHeight, feedOrder, layout, type PagePlan } from './flow.ts';
 import { libraryBrief } from './library.ts';
 import { planLines } from './planText.ts';
+import type { Draft } from './StepEditor.tsx';
 
 export class StudioError extends Error {}
 
@@ -111,23 +114,40 @@ const MAP_SCHEMA = {
   },
 } as const;
 
-const MAP_SYSTEM = `You design customer-journey and funnel maps for Sitemap Studio, a visual canvas used by marketers and builders.
-A map is a set of pieces a person meets on the way to buying, joined by arrows in the order they meet them.
-Each node is one touchpoint (an ad, a post, a page, a form, an email, a message, a call, a booking, a payment, a community space, a list, an internal system, a task, a goal) or a yes/no decision (kind "decision", label phrased as a short question).
-Rules:
-- 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
+// What a map is and the rules for drawing one: shared by the request that draws a map and by the chat.
+const MAP_SHAPE = `A map is a set of pieces a person meets on the way to buying, joined by arrows in the order they meet them.
+Each node is one touchpoint (an ad, a post, a page, a form, an email, a message, a call, a booking, a payment, a community space, a list, an internal system, a task, a goal) or a yes/no decision (kind "decision", label phrased as a short question).`;
+const MAP_RULES = `- 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
+- A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the channel's calendar, not on the map: never draw one node per post.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
-- For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.
+- For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.`;
+const MAP_SYSTEM = `You design customer-journey and funnel maps for Sitemap Studio, a visual canvas used by marketers and builders.
+${MAP_SHAPE}
+Rules:
+${MAP_RULES}
 - Write in the language the person used.`;
 
 type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: { type: string; title: string }[] };
 /** Claude's sections, whatever came back: only objects with a title count. */
 const aiSections = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && typeof x.title === 'string' && x.title.trim()) : []) as { type?: string; title: string }[];
 export type AiMap = { name: string; description: string; nodes: AiNode[]; edges: { source: string; target: string; label: string; dashed: boolean }[] };
+/** Claude's sections for a page that is already on the map: one it kept (the same name) keeps its id and its words; a new one gets an id of its own. */
+function keepSections(next: Section[], prev: Section[] = []): Section[] {
+  const left = [...prev];
+  const taken = new Set(prev.map((s) => s.id));
+  return next.map((s) => {
+    const at = left.findIndex((o) => o.title.trim().toLowerCase() === s.title.trim().toLowerCase());
+    if (at >= 0) return left.splice(at, 1)[0];
+    let id = s.id;
+    for (let k = 2; taken.has(id); k++) id = `${s.id}-${k}`;
+    taken.add(id);
+    return { ...s, id };
+  });
+}
 
 /** Untrusted model output -> nodes and edges, keeping positions of pieces that already exist. */
 export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
@@ -155,11 +175,12 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
     const prevData = prev?.type === 'step' ? prev.data : undefined;
     return {
       id: n.id, type: 'step', position,
-      data: {
+      // A channel Claude still named by its posts is named by its channel here, as a map opened from a file is.
+      data: asChannel({
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
-        sections: hasSections(kind) && aiSections(n.sections).length ? toSections(aiSections(n.sections)) : prevData?.sections,
-      },
+        sections: hasSections(kind) && aiSections(n.sections).length ? keepSections(toSections(aiSections(n.sections)), prevData?.sections) : prevData?.sections,
+      }),
     };
   });
   // Lanes and sticky notes are the person's own: Claude never sees or removes them.
@@ -263,6 +284,27 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd(
  * ad sends people to, the current draft, and the format Keep reads back.
  */
 export function writeRequest(doc: MapDoc, stepId: string, instruction: string, opts: { section?: string; variants?: boolean } = {}): Ask {
+  const b = stepBrief(doc, stepId, opts.section);
+  const parts = [
+    `The map:\n${mapForPrompt(doc)}`,
+    `Write the ${b.what}`,
+    ...b.around,
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+    b.draft ? `Current draft, to improve:\n${b.draft}` : '',
+    b.format,
+    opts.variants ? VARIANTS : '',
+    instruction ? `Instruction: ${instruction}` : '',
+  ].filter(Boolean);
+  return { system: WRITE_SYSTEM, prompt: parts.join('\n\n') };
+}
+
+/**
+ * What Claude is told about one step (or one section of its page), for a write and for the card the chat is about:
+ * what it is, its sections, what people see just before and just after, its email sequence, the page an ad leads to,
+ * its words so far, and the format Keep reads back.
+ */
+function stepBrief(doc: MapDoc, stepId: string, section?: string): { what: string; around: string[]; draft: string; format: string } {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   const step = byId.get(stepId);
   if (!step || step.type !== 'step') throw new StudioError('Pick a step on the map first.');
@@ -282,29 +324,24 @@ export function writeRequest(doc: MapDoc, stepId: string, instruction: string, o
     return `${chain.indexOf(x) + 1}. "${e.data.label}"${e.data.fields?.subject ? `, subject "${e.data.fields.subject}"` : ''}${e.data.body ? `: ${clip(e.data.body.replace(/\s+/g, ' '), 200)}` : ''}`;
   }).join('\n')}` : '';
   const landing = d.kind === 'ad' ? pageAfter(doc, stepId) : null;
-  const sec = opts.section ? (d.sections ?? []).find((s) => s.id === opts.section) : undefined;
-  if (opts.section && !sec) throw new StudioError('That section is gone. Pick another one.');
+  const sec = section ? (d.sections ?? []).find((s) => s.id === section) : undefined;
+  if (section && !sec) throw new StudioError('That section is gone. Pick another one.');
   const page = hasSections(d.kind) && !sec;
   const secWords = sec && [sec.headline && `Headline: ${sec.headline}`, sec.subhead && `Subhead: ${sec.subhead}`, sec.cta?.text && `Button: ${sec.cta.text}`, sec.copy].filter(Boolean).join('\n');
-  const draft = sec ? secWords : stepText(d);
-  const parts = [
-    `The map:\n${mapForPrompt(doc)}`,
-    sec ? `Write the "${sec.title || SECTION_NAMES[sec.type]}" block (${sec.type}) of the page "${d.label}".${d.note ? ` What the page does: ${d.note}` : ''}`
-      : `Write the piece "${d.label}" (${d.kind}).${d.note ? ` What happens here: ${d.note}` : ''}`,
-    page ? `Its sections, top to bottom (id | type | name):\n${(d.sections ?? []).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
-    sec ? `The page's other blocks: ${(d.sections ?? []).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
-    before.length ? `Just before it, people see:\n${before.join('\n')}` : '',
-    after.length ? `Next they go to:\n${after.join('\n')}` : '',
-    sequence,
-    landing ? `The ad sends people to the page "${landing.label}"${landing.headline ? `, whose headline is "${landing.headline}"` : ''}: match it.` : '',
-    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
-    doc.topic ? `Topic: ${doc.topic}` : '',
-    draft ? `Current draft, to improve:\n${draft}` : '',
-    sec ? SECTION_FORMAT : page ? PAGE_FORMAT : FORMAT[d.kind] ?? '',
-    opts.variants ? VARIANTS : '',
-    instruction ? `Instruction: ${instruction}` : '',
-  ].filter(Boolean);
-  return { system: WRITE_SYSTEM, prompt: parts.join('\n\n') };
+  return {
+    what: sec ? `"${sec.title || SECTION_NAMES[sec.type]}" block (${sec.type}) of the page "${d.label}".${d.note ? ` What the page does: ${d.note}` : ''}`
+      : `piece "${d.label}" (${d.kind}).${d.note ? ` What happens here: ${d.note}` : ''}`,
+    around: [
+      page ? `Its sections, top to bottom (id | type | name):\n${(d.sections ?? []).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
+      sec ? `The page's other blocks: ${(d.sections ?? []).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
+      before.length ? `Just before it, people see:\n${before.join('\n')}` : '',
+      after.length ? `Next they go to:\n${after.join('\n')}` : '',
+      sequence,
+      landing ? `The ad sends people to the page "${landing.label}"${landing.headline ? `, whose headline is "${landing.headline}"` : ''}: match it.` : '',
+    ],
+    draft: (sec ? secWords : stepText(d)) || '',
+    format: sec ? SECTION_FORMAT : page ? PAGE_FORMAT : FORMAT[d.kind] ?? '',
+  };
 }
 
 /** The first page or form an ad leads to (up to three arrows on), with its first headline. */
@@ -410,44 +447,164 @@ const SITE_SCHEMA = {
   },
 } as const;
 
-const SITE_SYSTEM = `You plan the website behind one page of a customer-journey map in Sitemap Studio: its pages as a tree and the sections of each page, top to bottom.
-Rules:
-- The first page is the page the journey card stands for: its "parent" is empty. Every other page names its parent page's id in "parent".
+// The website behind one page of the map: its pages as a tree and the sections of each page, top to bottom.
+const SITE_RULES = `- The first page is the page the journey card stands for: its "parent" is empty. Every other page names its parent page's id in "parent".
 - A single landing page stays one page: only add pages the person asks for or the site clearly needs (about, services, pricing, contact...). At most 12 pages.
 - Each page: a short title, a "kind" in one or two words (landing, about, services, pricing, blog, contact...), its goal in one sentence, and 3 to 8 sections.
 - Each section: its type, a short title, and its copy: the real words for that block, short and ready to use.
 - Never invent prices, numbers, results, client names or testimonials. For a testimonials, stats or pricing section, write copy that says which real ones to add there.
 - Do not plan the 404, privacy, cookie or terms pages: the app adds those.
-- When the site was started from the library, keep to its project type and industry, and follow any note on the industry's rules.
-- Write in the language of the map.`;
+- When the site was started from the library, keep to its project type and industry, and follow any note on the industry's rules.`;
 
-/**
- * Claude plans the site a page belongs to: its pages as a tree, sections with their copy. The answer is a plan;
- * `planSite` (flow.ts) lays it on the map, every page a card. Standard pages are kept.
- */
-export async function drawSite(doc: MapDoc, stepId: string, prompt: string, signal: AbortSignal): Promise<PagePlan[]> {
+/** The website a page belongs to, as Claude is told about it: the page it starts from, its library, its pages so far. */
+function siteBrief(doc: MapDoc, stepId: string): string[] {
   const site = sitePages(doc.nodes, stepId).map((p) => p.node);
   const step = site[0];
-  if (!step) throw new StudioError('Pick a page on the map first.');
+  if (!step) return [];
   const current = site.map((n, i) => ({
     id: n.id, title: n.data.label, kind: n.data.page?.kind ?? '', parent: i ? n.data.page?.parent ?? step.id : '', goal: n.data.note ?? '',
     sections: (n.data.sections ?? []).map((s) => ({ type: s.type, title: s.title, copy: s.copy ?? '' })),
   }));
-  const parts = [
-    `The map:\n${mapForPrompt(doc)}`,
-    `The page this website starts from: "${step.data.label}" (${step.data.kind}).${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
-    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
-    doc.topic ? `Topic: ${doc.topic}` : '',
+  return [
+    `The website that is open starts from the page "${step.data.label}" (${step.data.kind}, id "${step.id}").${step.data.note ? ` What happens here: ${step.data.note}` : ''}`,
     libraryBrief(step.data.site) ? `Started from the library. ${libraryBrief(step.data.site)}` : '',
-    current.length > 1 || current[0].sections.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : '',
-    `What the person wants: ${prompt}`,
+    current.length > 1 || current[0].sections.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : 'The website has no pages or sections planned yet.',
+  ];
+}
+
+/** Claude's pages, whatever came back: only pages with a title count. `planSite` (flow.ts) lays them on the map, every page a card. */
+function sitePlan(v: unknown): PagePlan[] | null {
+  const list = (v as { pages?: unknown } | null)?.pages;
+  const pages = Array.isArray(list) ? list.filter((p) => p && typeof p === 'object' && typeof p.title === 'string' && p.title.trim()).slice(0, 60) : [];
+  return pages.length ? pages.map((p) => ({ ...p, sections: aiSections(p.sections) })) : null;
+}
+
+// ---------- The editorial calendar: one post written, a window planned ----------
+/** What Claude is told for a post or a schedule: the project and what it must reach, who it is for, the channel and where it sends people. */
+function channelBrief(doc: MapDoc, step: StepNode): string[] {
+  const d = step.data;
+  const plan = doc.plan ?? {};
+  const next = doc.edges.filter((e) => e.source === step.id && !e.data?.dashed).map((e) => doc.nodes.find((n) => n.id === e.target))
+    .flatMap((n) => (n?.type === 'step' || n?.type === 'decision' ? [n.data.label] : []));
+  const what = d.note || ownLabel(d);
+  return [
+    `Project: ${doc.name}${doc.description ? `. ${doc.description}` : ''}`,
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    plan.target !== undefined ? `Target: ${plan.target} people reach the goal in ${plan.days ?? 30} days` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+    plan.audience ? `Audience: ${plan.audience}` : '',
+    plan.niche && plan.niche !== 'all' ? `Niche: ${NICHE_NAMES[plan.niche]}` : '',
+    `The channel: ${channelName(d)}, ${trafficOf(d.kind) === 'Paid' ? 'paid traffic (ads)' : d.kind === 'content' ? 'organic content' : 'organic social'}.${what ? ` What it is for: ${what}` : ''}`,
+    next.length ? `From this channel people go to: ${next.join(', ')}.` : '',
+    plan.strategy ? `The plan's strategy:\n${clip(plan.strategy, 1500)}` : '',
   ].filter(Boolean);
-  const out = await ask({ system: SITE_SYSTEM, prompt: parts.join('\n\n'), schema: SITE_SCHEMA }, signal, () => {});
-  let plan = (out.structured as { pages?: unknown } | undefined)?.pages;
-  if (!Array.isArray(plan)) { try { plan = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).pages; } catch { plan = null; } }
-  const pages = Array.isArray(plan) ? plan.filter((p) => p && typeof p === 'object' && typeof p.title === 'string' && p.title.trim()).slice(0, 60) : [];
-  if (!pages.length) throw new StudioError('Claude returned no pages. Try describing the site differently.');
-  return pages.map((p) => ({ ...p, sections: aiSections(p.sections) }));
+}
+
+const POST_SYSTEM = `You write one post of an editorial calendar in Sitemap Studio: the caption, the script or the text itself, ready to publish on its channel.
+Write the post, not advice about it. No preamble, no closing remarks, no markdown headings. Short paragraphs; "- " for lists.
+Fit the channel and the format: a reel, a video or a story is a spoken script, hook first; a carousel is one short line per slide; a thread is numbered posts; an article is the article; an ad is its primary text.
+Serve the goal, the topic and the audience, and end by leading people to where the channel sends them.
+Never invent prices, numbers, results, client names or testimonials: where one belongs, say which real one to add there.
+Write in the language of the map.`;
+const HOOK_FORMAT = 'Format: a line "Hook: …" (the first line people read or hear, under 140 characters), a blank line, then the caption or script.';
+
+/**
+ * The request to write one post of a channel's calendar: the map's goal, topic and audience, the channel, the post
+ * (its day, format and hook), the posts around it, the current draft. A post with no hook gets one ("Hook: …").
+ */
+export function postRequest(doc: MapDoc, stepId: string, postId: string, instruction = ''): Ask {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  const post = step?.type === 'step' ? step.data.posts?.find((p) => p.id === postId) : undefined;
+  if (step?.type !== 'step' || !post) throw new StudioError('That post is gone. Pick another one.');
+  const hook = post.title.trim();
+  const near = (step.data.posts ?? []).filter((p) => p !== post && p.title.trim() && p.date >= addDays(post.date, -14) && p.date <= addDays(post.date, 14));
+  const parts = [
+    ...channelBrief(doc, step),
+    `The post: ${post.format ? `a ${post.format}` : 'its format is not chosen yet'}, going out on ${post.date}.${hook ? ` Its hook: "${hook}"` : ' It has no hook yet.'}`,
+    near.length ? `Around it on the calendar (do not repeat them):\n${near.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.trim()}`).join('\n')}` : '',
+    post.body?.trim() ? `Current draft, to improve:\n${post.body.trim()}` : '',
+    hook ? 'Write the caption or script only: the hook is given, start from it.' : HOOK_FORMAT,
+    instruction ? `Instruction: ${instruction}` : '',
+  ].filter(Boolean);
+  return { system: POST_SYSTEM, prompt: parts.join('\n\n') };
+}
+
+/** What Keep puts on a post from Claude's answer: the text becomes the caption or script; a "Hook: …" line becomes the title of a post that had none. */
+export function parsePost(post: Post, text: string): Partial<Post> {
+  const all = text.replace(/^```\w*\n?|```\s*$/g, '').trim();
+  const m = /^\**hook\**\s*:\s*(.*)(?:\n|$)/i.exec(all);
+  const hook = m?.[1].trim().replace(/^["“]([^"“”]*)["”]$/, '$1').trim().slice(0, 140); // quotes around the whole hook go; a quote inside it stays whole
+  const body = (m ? all.slice(m[0].length) : all).trim().slice(0, 5000);
+  return compact({ title: !post.title.trim() && hook ? hook : undefined, body: body || undefined });
+}
+
+/** Stream Claude's text for one post into `onText`. Returns the full text. */
+export async function writePost(doc: MapDoc, stepId: string, postId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
+  let full = '';
+  const out = await ask(postRequest(doc, stepId, postId, instruction), signal, (t) => { full += t; onText(full); });
+  if (out.text && out.text !== full) onText(out.text);
+  return out.text || full;
+}
+
+const POSTS_SYSTEM = `You plan the editorial calendar of one channel in Sitemap Studio: which posts go out on which days of the plan's window.
+Rules:
+- Each post has a date (yyyy-mm-dd, inside the window), a format from the list, and a title: its hook, the first line people read or hear, under 100 characters, specific to the topic and the audience.
+- Propose a rhythm a small team can keep, spread over the whole window. When the plan already counts a number of posts for this channel, propose that many, less the ones already on the calendar.
+- Vary the formats and the angles across the window: teach, answer an objection, show the method, invite to the next step of the journey. A paid channel gets ad creatives to test, a few at a time.
+- Do not repeat a post already on the calendar: plan around those.
+- Never invent a result, a number, a price, a client name or a testimonial, and promise no outcome.
+- Write in the language of the map.`;
+const POSTS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['posts'],
+  properties: {
+    posts: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['date', 'title', 'format'],
+        properties: { date: { type: 'string' }, title: { type: 'string' }, format: { type: 'string', enum: [...POST_FORMATS] } },
+      },
+    },
+  },
+} as const;
+
+/**
+ * The request to plan a channel's posts over the plan's window: the goal, the target, the audience, the niche, what
+ * the channel is for, the window's days, how many posts the plan counts (when typed) and the posts already there.
+ */
+export function postsRequest(doc: MapDoc, stepId: string, today?: string): Ask {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  if (step?.type !== 'step' || !trafficOf(step.data.kind)) throw new StudioError('Pick a channel first: an ad, social or content step.');
+  const win = planWindow(doc.plan, today);
+  const have = postsInWindow(step.data, doc.plan, today);
+  const typed = step.data.reach?.posts;
+  const parts = [
+    ...channelBrief(doc, step),
+    `The window: ${win.start} to ${win.last} (${doc.plan?.days ?? 30} days). Every date must be inside it.${today && today > win.start && today <= win.last ? ` Today is ${today}: the days before it are gone, plan from today on.` : ''}`,
+    typed !== undefined ? `The plan counts ${typed} posts for this channel in the window.` : 'The plan sets no number of posts for this channel: choose a rhythm a small team can keep.',
+    have.length ? `Already on the calendar in the window:\n${have.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.trim() || '(no title yet)'}`).join('\n')}` : 'Nothing is on the calendar in the window yet.',
+    `Formats to choose from: ${POST_FORMATS.join(', ')}.`,
+  ];
+  return { system: POSTS_SYSTEM, prompt: parts.join('\n\n'), schema: POSTS_SCHEMA };
+}
+
+/**
+ * Claude's schedule as posts to lay on the calendar, in day order: a real day inside the window and a title, or the
+ * post is dropped; only the day, the title and the format are taken; 60 at most; each gets an id of its own.
+ */
+export function toPosts(out: { text: string; structured?: unknown }, win: { start: string; last: string }): Post[] {
+  let list: unknown = (out.structured as { posts?: unknown } | undefined)?.posts;
+  if (!Array.isArray(list)) { try { list = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).posts; } catch { list = null; } }
+  const clean = cleanPosts(Array.isArray(list) ? list.map((p) => ({ date: p?.date, title: p?.title, format: p?.format })) : []) ?? [];
+  return clean.filter((p) => p.date >= win.start && p.date <= win.last && p.title.trim()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 60)
+    .map((p) => ({ ...p, id: crypto.randomUUID().slice(0, 8) }));
+}
+
+/** Claude proposes a channel's posts for the plan's window. Nothing is added: the calendar shows them to keep or discard. */
+export async function planPosts(doc: MapDoc, stepId: string, signal: AbortSignal, today?: string): Promise<Post[]> {
+  const out = await ask(postsRequest(doc, stepId, today), signal, () => {});
+  const posts = toPosts(out, planWindow(doc.plan, today));
+  if (!posts.length) throw new StudioError('Claude returned no posts inside the window. Try again.');
+  return posts;
 }
 
 const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Sitemap Studio, from its own numbers.
@@ -468,4 +625,171 @@ export async function draftStrategy(doc: MapDoc, signal: AbortSignal, onText: (f
   const out = await ask(strategyRequest(doc), signal, (t) => { full += t; onText(full); });
   if (out.text && out.text !== full) onText(out.text);
   return out.text || full;
+}
+
+// ---------- The chat with Claude, in the right panel ----------
+
+/** One turn of the chat: what the person said (and the card it was about), or what Claude answered and did. */
+export type ChatTurn =
+  | { id: string; role: 'you'; text: string; at: number; about?: { id: string; label: string } }
+  | { id: string; role: 'claude'; text: string; at: number; state: 'working' | 'done' | 'stopped' | 'error';
+      /** It changed the map: what changed, and the history mark Undo goes back to (-1 once undone). */
+      change?: { summary: string; undo: number };
+      /** It wrote a step: the text waits for Keep / Discard / Try again (StepEditor's Draft and Preview). */
+      draft?: Draft };
+
+/** Where a map's chat is kept in this browser: one chat per map id; a map with no id shares the open one. */
+export const chatKey = (doc: { name?: string; id?: string }) => `sitemap-studio:chat:${doc.id ?? 'open'}`;
+const CHAT_TURNS = 50;
+/** A chat holds its last 50 turns. */
+export const capTurns = (turns: ChatTurn[]): ChatTurn[] => turns.slice(-CHAT_TURNS);
+/** What is kept across a reload: no draft still waiting for Keep, and a turn caught mid-answer reads as stopped. */
+export const storedTurns = (turns: ChatTurn[]): ChatTurn[] => capTurns(turns).map((t) => {
+  if (t.role !== 'claude') return t;
+  const { draft: _draft, ...rest } = t;
+  return rest.state === 'working' ? { ...rest, state: 'stopped' } : rest;
+});
+/** The chat kept under a key, or an empty one. */
+export function readTurns(key: string): ChatTurn[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(list) ? storedTurns(list.filter((t) => t && typeof t.id === 'string' && typeof t.text === 'string' && (t.role === 'you' || t.role === 'claude'))) : [];
+  } catch { return []; }
+}
+
+export type ChatAnswer = { say: string; map: AiMap | null; write: { step: string; text: string } | null; site: PagePlan[] | null };
+
+const WRITE_SCHEMA = { type: 'object', additionalProperties: false, required: ['step', 'text'], properties: { step: { type: 'string' }, text: { type: 'string' } } } as const;
+const orNull = (schema: object) => ({ anyOf: [{ type: 'null' }, schema] });
+
+const CHAT_SYSTEM = `You are Claude, working beside a customer-journey map in Sitemap Studio, a visual canvas used by marketers and builders. The person talks to you in a chat next to the map.
+${MAP_SHAPE}
+You answer with three things:
+- "say": always. Your answer to a question, or one or two plain sentences on what you changed or wrote. Short paragraphs, "- " for lists, no markdown headings.
+- "map": the whole updated map, only when the person asks you to draw the map or to change it (add, remove, rename or reconnect pieces). Otherwise null.
+- "write": the words of one step, only when the person asks you to write or rewrite what a step says. "step" is that step's id, "text" its content. Otherwise null.
+Rules:
+- Answer questions without changing anything: "map" and "write" stay null.
+- Change the map only when asked, and keep everything the person did not ask to change: the same ids, labels, descriptions and arrows.
+- Write for the card in context unless the person names another one.
+- Never invent a number, a price or a result. Say what is missing instead.
+- Write in the language the person uses.
+When you return "map":
+${MAP_RULES}
+When you return "write":
+- Write the piece ready to use, not advice about it. No preamble, no closing remarks, no markdown headings. Short paragraphs, "- " for lists. Fit what comes before and after it in the journey.
+- An email. ${FORMAT.email}
+- An ad. ${FORMAT.ad}
+- A page or a form. ${PAGE_FORMAT}
+- Any other piece: the words alone, with no named lines.`;
+
+const CHAT_SITE = `
+A website is open (described below). You also answer with "site": that website's pages as a tree with the sections of each page, only when the person asks you to plan this website or to change its pages or sections. Otherwise null. Change its pages with "site", never with "map".
+When you return "site":
+${SITE_RULES}`;
+
+/** A turn as Claude reads it back: who spoke, about which card, and what it did. */
+const turnLine = (t: ChatTurn) => (t.role === 'you'
+  ? `You${t.about ? ` (about "${t.about.label}")` : ''}: ${t.text}`
+  : `Claude: ${t.text}${t.change ? ` [It changed the map: ${t.change.summary}${t.change.undo === -1 ? ', and the person undid it' : ''}]` : ''}${t.draft ? ' [It wrote a draft that waits for Keep]' : ''}`);
+
+/**
+ * The one request for everything typed in the chat: the map with its plan fields (what `mapRequest` sends), the card in
+ * context with its content (what `writeRequest` sends), the website that is open (`site`: its home's id), the last 6
+ * turns, and the message. The answer says something, and changes the map, writes a step or plans the site only when asked.
+ */
+export function chatRequest(doc: MapDoc, turns: ChatTurn[], message: string, aboutId: string | null, opts: { site?: string } = {}): Ask {
+  const about = doc.nodes.find((n) => n.id === aboutId && n.type === 'step') ? stepBrief(doc, aboutId!) : null;
+  const site = opts.site ? siteBrief(doc, opts.site) : [];
+  const said = turns.filter((t) => t.text.trim() && (t.role === 'you' || t.state === 'done' || t.state === 'stopped')).slice(-6);
+  const parts = [
+    `The map:\n${mapForPrompt(doc)}`,
+    doc.plan?.audience ? `Audience: ${doc.plan.audience}` : '',
+    doc.plan?.target !== undefined ? `Target: ${doc.plan.target} people reach the goal in ${doc.plan.days ?? 30} days` : '',
+    ...site,
+    about ? `The card in context (id "${aboutId}") is the ${about.what}` : 'No card is in context.',
+    ...(about ? [...about.around, about.draft ? `Its words now:\n${about.draft}` : 'It has no words yet.', about.format && `If you write it. ${about.format}`] : []),
+    said.length ? `The conversation so far:\n${said.map(turnLine).join('\n')}` : '',
+    `The person now says:\n${message}`,
+  ].filter((x): x is string => !!x);
+  return {
+    system: CHAT_SYSTEM + (site.length ? CHAT_SITE : ''),
+    prompt: parts.join('\n\n'),
+    schema: {
+      type: 'object', additionalProperties: false, required: ['say', 'map', 'write', ...(site.length ? ['site'] : [])],
+      properties: { say: { type: 'string' }, map: orNull(MAP_SCHEMA), write: orNull(WRITE_SCHEMA), ...(site.length && { site: orNull(SITE_SCHEMA) }) },
+    },
+  };
+}
+
+/**
+ * Claude's answer to the chat: the structured output, else the JSON inside the text, else the plain words (an answer
+ * with no JSON around it is still an answer). An empty map, a write with no text and a site with no pages count as none.
+ */
+export function parseChat(out: { text: string; structured?: unknown }): ChatAnswer {
+  let a = (out.structured && typeof out.structured === 'object' ? out.structured : null) as Record<string, any> | null;
+  if (!a) {
+    const t = out.text.replace(/```(?:json)?/g, '');
+    try { a = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { a = null; }
+    if (!a && /^\s*\{\s*"say"/.test(t)) throw new StudioError('Claude returned an answer that could not be read. Try again.');
+  }
+  if (!a || typeof a !== 'object' || (typeof a.say !== 'string' && !a.map && !a.write && !a.site)) {
+    if (!out.text.trim()) throw new StudioError('Claude ended without an answer. Try again.');
+    return { say: out.text.trim(), map: null, write: null, site: null };
+  }
+  return {
+    say: typeof a.say === 'string' ? a.say.trim() : '',
+    map: a.map && typeof a.map === 'object' && Array.isArray(a.map.nodes) && a.map.nodes.length ? (a.map as AiMap) : null,
+    write: a.write && typeof a.write.step === 'string' && typeof a.write.text === 'string' && a.write.text.trim() ? { step: a.write.step, text: a.write.text.trim() } : null,
+    site: sitePlan(a.site),
+  };
+}
+
+/** Claude's words so far, read from an answer as it streams: plain text, or the "say" of a structured answer still being written. */
+export function sayOf(raw: string): string {
+  const t = raw.trimStart();
+  if (!/^(\{|```)/.test(t)) return t;
+  const m = /"say"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(t);
+  if (!m) return '';
+  try { return JSON.parse(`"${m[1]}"`); } catch { return ''; } // an escape cut in half: the next chunk completes it
+}
+
+/** Send what the person typed. onProgress: how much has streamed, and Claude's words so far when the bridge streams them. */
+export async function chat(doc: MapDoc, turns: ChatTurn[], message: string, aboutId: string | null, signal: AbortSignal,
+  onProgress: (p: { chars: number; say: string }) => void, opts: { site?: string } = {}): Promise<ChatAnswer> {
+  let raw = '';
+  const out = await ask(chatRequest(doc, turns, message, aboutId, opts), signal, (t) => { raw += t; onProgress({ chars: raw.length, say: sayOf(raw) }); });
+  return parseChat(out);
+}
+
+/**
+ * What a change did to the map, in words and counts: "Added Email 2 and Email 3: +2 steps, +2 arrows". Steps are the
+ * cards and the decisions; a step counts as changed when its name, kind, description, platform or sections differ.
+ * null when nothing changed.
+ */
+export function describeChange(before: { nodes: AppNode[]; edges: AppEdge[] }, after: { nodes: AppNode[]; edges: AppEdge[] }): string | null {
+  type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
+  const pieces = (ns: AppNode[]) => new Map(ns.filter((n): n is Piece => n.type === 'step' || n.type === 'decision').map((n) => [n.id, n]));
+  const face = (n: Piece) => JSON.stringify(n.type === 'step' ? [n.data.label, n.data.kind, n.data.note ?? '', n.data.platform ?? '', (n.data.sections ?? []).map((s) => [s.type, s.title, s.headline ?? '', s.subhead ?? '', s.copy ?? ''])] : [n.data.label]);
+  const a = pieces(before.nodes), b = pieces(after.nodes);
+  const added = [...b.values()].filter((n) => !a.has(n.id));
+  const removed = [...a.values()].filter((n) => !b.has(n.id));
+  const changed = [...b.values()].filter((n) => a.has(n.id) && face(n) !== face(a.get(n.id)!));
+  const arrow = (e: AppEdge) => `${e.source}>${e.target}|${typeof e.label === 'string' ? e.label : ''}|${!!e.data?.dashed}`;
+  const ea = new Set(before.edges.map(arrow)), eb = new Set(after.edges.map(arrow));
+  const arrowsIn = [...eb].filter((k) => !ea.has(k)).length, arrowsOut = [...ea].filter((k) => !eb.has(k)).length;
+  if (!added.length && !removed.length && !changed.length && !arrowsIn && !arrowsOut) return null;
+  const n = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  if (!a.size) return `Drew the map: ${n(b.size, 'step')}, ${n(after.edges.length, 'arrow')}`;
+  const names = (list: Piece[]) => {
+    const l = list.slice(0, 3).map((x) => x.data.label.replace(/\s+/g, ' ').trim() || 'a step');
+    if (list.length > 3) return `${l.join(', ')} and ${list.length - 3} more`;
+    return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0];
+  };
+  const words = [added.length && `Added ${names(added)}`, removed.length && `Removed ${names(removed)}`, changed.length && `Changed ${names(changed)}`].filter(Boolean).join('. ') || 'Rewired the arrows';
+  const counts = [
+    added.length && `+${n(added.length, 'step')}`, removed.length && `-${n(removed.length, 'step')}`, changed.length && `${changed.length} changed`,
+    arrowsIn && `+${n(arrowsIn, 'arrow')}`, arrowsOut && `-${n(arrowsOut, 'arrow')}`,
+  ].filter(Boolean).join(', ');
+  return `${words}: ${counts}`;
 }
