@@ -13,7 +13,7 @@ import {
   PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook, wordsOf,
+  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, stepState, takesContent, treeLinks, unhook, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
@@ -25,7 +25,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, channelBoxes, facing, feedOrder, flowDir, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, siteBoxes, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -83,8 +83,8 @@ const DISPLAY_ITEMS = [
   ['lanes', 'Lanes', 'Groups around channels or phases'],
   ['notes', 'Sticky notes', 'Your own notes on the canvas'],
   ['numbers', 'Step numbers', 'The order people meet each piece, from the start'],
-  ['desc', 'Descriptions', 'The line under each title'],
-  ['status', 'Status row', 'Words written and simulation rate'],
+  ['desc', 'Descriptions', 'The words under each title: the hook and the description'],
+  ['status', 'Status row', 'Written or to write, leads, what fires, comments, rate'],
   ['labels', 'Arrow labels', 'Yes, No and other labels'],
   ['minimap', 'Minimap', 'The small map, bottom right'],
 ] as const;
@@ -435,7 +435,7 @@ function Editor() {
   const order = useMemo(() => feedOrder(nodes, edges), [nodes, edges]);
   const orderMap = useMemo(() => new Map(order.map((id, i) => [id, i + 1])), [order]);
 
-  const health = useMemo(() => checkMap(nodes, edges), [nodes, edges]);
+  const health = useMemo(() => checkMap(nodes, edges, plan), [nodes, edges, plan.start, plan.days]);
   useSmoothZoom(canvasRef, rf, view !== 'feed');
 
   // Lay the whole map out left to right or top to bottom (undo brings the old layout back).
@@ -692,8 +692,8 @@ function Editor() {
   // The side each card's "+" is on: the way its arrows run (flow.ts: flowDir). Positions only matter through the map's shape.
   const shape = useMemo(() => flowDir(nodes, []), [nodes]);
   const flowsDown = useMemo(() => new Set(nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && flowDir(nodes, edges, n.id) === 'TB').map((n) => n.id)), [edges, shape, nodes.length]);
-  const cardActions = useMemo(() => ({ openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
-    [openSite, openCalendar, openBudget, plan.currency, plan.days, addAfter, flowsDown, insert]);
+  const cardActions = useMemo(() => ({ openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
+    [openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
   const edgeActions = useMemo(() => ({ insert: addOnEdge, adding: insert?.edge ?? null }), [addOnEdge, insert]);
   const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
   const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
@@ -944,7 +944,7 @@ function Editor() {
     patchData(id, patch);
   }, [patchData]);
 
-  const toWrite = () => order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && takesContent(n.data.kind) && !isWritten(n.data); });
+  const toWrite = () => order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && stepState(n.data, plan)?.is === 'todo' && !isWritten(n.data); });
   const writeAll = async () => {
     const todo = toWrite();
     if (!todo.length) return flash(order.length ? 'Every step already has content.' : 'No steps yet: add some first.');
@@ -1203,7 +1203,8 @@ function Editor() {
       const place = at ? `Step ${pad(at)} of ${total}, ` : '';
       if (n.type === 'step') {
         const brand = platformOf(n.data)?.name;
-        const state = n.data.kind === 'task' ? (n.data.done ? ', done' : ', not done') : !takesContent(n.data.kind) ? '' : n.data.body ? ', written' : ', to write';
+        const st = stepState(n.data, plan);
+        const state = st ? (st.is === 'todo' ? ', to write' : `, ${st.is}`) : n.data.kind === 'task' ? ', not done' : '';
         return { ...n, ariaLabel: `${place}${KINDS[n.data.kind].name}${brand ? ` on ${brand}` : ''}: ${n.data.label.replace(/\s+/g, ' ')}${state}` };
       }
       if (n.type === 'decision') return { ...n, ariaLabel: `${place}Decision: ${n.data.label}` };
@@ -1212,7 +1213,7 @@ function Editor() {
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
     return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
-  }, [focusId, nodes, edges, display, order, orderMap, lines]);
+  }, [focusId, nodes, edges, display, order, orderMap, lines, plan.start, plan.days]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1362,7 +1363,7 @@ function Editor() {
           <div className="bar-right">
             <button className={`health-pill${overviewOpen ? ' on' : ''}`} style={{ '--a': healthTone(health) } as React.CSSProperties}
               onClick={() => setOverviewOpen(!overviewOpen)} title={health.score === null ? "Overview (O)" : `Structure ${health.score} / 100 · Content ${health.content.written} of ${health.content.total} steps written (O)`}>
-              <Gauge size={15} /> {health.score === null ? 'Overview' : <><span className="pill-word">Structure </span><span className="pill-short">Health </span><b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><span className="pill-word">Content </span><b>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
+              <Gauge size={15} /> {health.score === null ? 'Overview' : <><span className="pill-word">Structure </span><span className="pill-short">Health </span><b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><span className="pill-word">Content </span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
             </button>
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {(close) => (
@@ -1439,8 +1440,8 @@ function Editor() {
                 <GroupNames nodes={shownNodes} />
                 <Outlines nodes={nodes} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
                 {display.minimap && (
-                  <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)"
-                    nodeColor={(n) => (n.type === 'step' || n.type === 'lane' ? COLORS[(n.data as { color: Color }).color] : 'var(--muted)')} />
+                  <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
+                    nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />
                 )}
                 {simOn && simResult && (
                   <>
@@ -1527,7 +1528,7 @@ function Editor() {
               </InPlace.Provider>
             </div>
           ) : (
-            <Feed nodes={nodes} edges={edges} order={order} picked={picked} onPick={pickStep} onMove={moveInFeed}
+            <Feed nodes={nodes} edges={edges} order={order} picked={picked} onPick={pickStep} onMove={moveInFeed} plan={plan}
               name={name} onName={setName} goal={goal} topic={topic} onPlan={() => setView('plan')}
               counts={{ ...health.content, steps: health.stats.steps, decisions: health.stats.decisions, todo: toWrite().length }} busy={!!busy} onWriteAll={writeAll}
               onOpenInMap={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} paused={keysOpen || !!cal}
@@ -1714,9 +1715,11 @@ function Editor() {
 }
 
 /*
- * Zoomed out (under 50%), cards stay exactly as they are and simply get smaller. What stays readable is the
- * name of each lane, drawn over the canvas at a fixed size, like frame names in Figma. A name that would
- * cover another one waits until there is room. Arrow labels hide at that zoom (styles: .canvas.zoomed-out).
+ * Zoomed out (under 50%), cards stay exactly as they are and simply get smaller. What stays readable is the name of
+ * each lane and of each frame (a site, the organic channels, the paid ones), drawn over the canvas at a fixed size,
+ * like frame names in Figma: small mono caps in the muted ink, just above the top edge of what they name. Where a card
+ * or another name is in the way there, the name sits on the edge itself, as a legend does; where that is taken too, it
+ * waits until there is room. A name never covers a card. Arrow labels hide at that zoom (styles: .canvas.zoomed-out).
  */
 const FAR = 0.5;
 function GroupNames({ nodes }: { nodes: AppNode[] }) {
@@ -1726,34 +1729,30 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   // The dots and the "+" of a card keep their size on screen down to 50% zoom (insert.css: --grow).
   useEffect(() => { document.querySelector<HTMLElement>('.canvas')?.style.setProperty('--grow', String(Math.min(2, Math.max(1, 1 / zoom)))); }, [zoom]);
   if (!far) return null;
-  const taken: { l: number; t: number; r: number; b: number }[] = [];
-  const names: { id: string; left: number; top: number; label: string; color: string }[] = [];
-  for (const n of nodes) {
-    if (n.type !== 'lane' || n.hidden) continue;
-    const label = n.data.label.split('\n')[0].trim();
-    if (!label) continue;
-    const left = n.position.x * zoom + x + 6;
-    const top = n.position.y * zoom + y + 6;
-    const box = { l: left, t: top, r: left + Math.min(240, label.length * 7.4 + 26), b: top + 24 };
-    if (taken.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
-    taken.push(box);
-    names.push({ id: n.id, left, top, label, color: COLORS[n.data.color] });
-  }
-  // A frame's name floats the same way (its own tab is too small to read from here): a site's name just above its frame;
-  // "Organic" and "Paid" on their frame's top edge, where the tab is, since channel frames are often stacked and the room above one is the card of the next.
-  for (const s of [...siteBoxes(nodes).map((b) => ({ ...b, up: 26 })), ...channelBoxes(nodes).map((b) => ({ ...b, name: b.traffic, up: 12 }))]) {
-    const left = s.x * zoom + x + 6;
-    const top = s.y * zoom + y - s.up;
-    const box = { l: left, t: top, r: left + Math.min(240, s.name.length * 7.4 + 26), b: top + 24 };
-    if (taken.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
-    taken.push(box);
-    names.push({ id: `frame-${s.id}`, left, top, label: s.name, color: COLORS.gray });
-  }
+  const taken = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => {
+    const z = sizeOf(n);
+    return { l: n.position.x * zoom + x, t: n.position.y * zoom + y, r: (n.position.x + z.w) * zoom + x, b: (n.position.y + z.h) * zoom + y };
+  });
+  const names: { id: string; left: number; top: number; label: string }[] = [];
+  /** `at`: the top left corner of what is named, on the map, and how wide it is. Past what is in its way the name slides right, along the edge. */
+  const place = (id: string, label: string, at: { x: number; y: number }, wide: number) => {
+    const w = Math.min(240, label.length * 7.3 + 8), edge = at.y * zoom + y, end = (at.x + wide) * zoom + x - 8;
+    for (let top = edge - 18; top <= edge - 8; top += 2) {
+      for (let left = at.x * zoom + x + 8, tries = 0; left + w <= end && tries < 6; tries++) {
+        const hit = taken.find((o) => left < o.r && o.l < left + w && top < o.b && o.t < top + 16);
+        if (hit) { left = hit.r + 6; continue; }
+        taken.push({ l: left, t: top, r: left + w, b: top + 16 });
+        names.push({ id, left, top, label });
+        return;
+      }
+    }
+  };
+  for (const n of nodes) if (n.type === 'lane' && !n.hidden && n.data.label.trim()) place(n.id, n.data.label.trim().split('\n')[0], n.position, n.width ?? 0);
+  const drawn = frames(nodes);
+  for (const s of [...drawn.sites, ...drawn.channels.map((b) => ({ ...b, name: b.traffic }))]) place(`frame-${s.id}`, s.name, s, s.w);
   return (
     <div className="group-names" aria-hidden="true">
-      {names.map((g) => (
-        <span key={g.id} className="group-name" style={{ left: g.left, top: g.top, '--a': g.color } as React.CSSProperties}>{g.label}</span>
-      ))}
+      {names.map((g) => <span key={g.id} className="group-name" style={{ left: g.left, top: g.top }}>{g.label}</span>)}
     </div>
   );
 }

@@ -178,9 +178,50 @@ const fieldName = (k: string) => Object.values(FIELDS).flat().find((f) => f!.key
 
 /** A section is written once any of its words are. */
 const sectionWritten = (s: Section) => !!(s.copy?.trim() || s.headline?.trim() || s.subhead?.trim());
-/** Written: the body, any field, or (a page) any section with words. */
+/** Words on the step itself: the body, any field, or (a page) any section with words. Whether a step counts as written is `stepState`. */
 export const isWritten = (d: StepData) =>
   !!d.body?.trim() || Object.values(d.fields ?? {}).some((v) => v.trim()) || (hasSections(d.kind) && !!d.sections?.some(sectionWritten));
+
+/**
+ * Where a step stands: one rule for the card's footer, the Feed and the Health count. A ticked task is done. An organic
+ * channel's content is its posts (`posts`): it is written as soon as one goes out inside the plan's window, the posts
+ * the forecast counts, and it says how many do ("7 posts in plan", "5 of 12 in plan"); words typed on the channel
+ * itself are a note, not its content. Any other step with words on it is written, and says how many. A step that takes
+ * content and has none is to write; every other step (a goal, a list, a task not ticked) has no state.
+ */
+export function stepState(d: StepData, plan?: Pick<Plan, 'start' | 'days'>, today?: string): { is: 'done' | 'written' | 'todo'; text: string; posts?: true } | null {
+  if (d.kind === 'task' && d.done) return { is: 'done', text: 'Done' };
+  if (hasCalendar(d.kind)) {
+    const all = postsOf(d).length, inside = postsInWindow(d, plan, today).length;
+    return { is: inside ? 'written' : 'todo', posts: true, text: !all ? 'No posts yet' : inside === all ? `${all} post${all === 1 ? '' : 's'} in plan` : `${inside} of ${all} in plan` };
+  }
+  const words = wordsOf(d);
+  if (isWritten(d)) return { is: 'written', text: `${words} word${words === 1 ? '' : 's'}` };
+  return takesContent(d.kind) ? { is: 'todo', text: 'To write' } : null;
+}
+
+const firstLine = (text?: string) => text?.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+/**
+ * The hook: a step's real words once they exist, for the second row of its card. An organic channel's next post (the
+ * first one from today on: its day and its title, from its calendar), an ad's headline, an email's subject, a page's or
+ * a form's first section headline. For every other step, and where those are still empty, the first line of what is
+ * written. what: the name of those words. An empty text: nothing is written yet, and the card shows the description alone.
+ */
+export function cardHook(d: StepData, today = isoDay(new Date())): { what: string; text: string; day?: string } {
+  const next = postsOf(d).filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (next?.title.trim()) return { what: 'Next post', text: next.title.trim(), day: dayLabel(next.date) };
+  const named = d.kind === 'ad' ? d.fields?.headline : d.kind === 'email' ? d.fields?.subject : undefined;
+  if (named?.trim()) return { what: d.kind === 'ad' ? 'Headline' : 'Subject', text: named.trim() };
+  const sections = hasSections(d.kind) ? d.sections ?? [] : [];
+  const headline = sections.find((s) => s.headline?.trim())?.headline;
+  if (headline) return { what: 'Headline', text: headline.trim() };
+  return { what: 'First line', text: firstLine(sections.flatMap((s) => [s.subhead, s.copy]).find((x) => x?.trim())) || firstLine(d.body) };
+}
+/**
+ * The description a card shows, under the hook or in its place: the person's own line. On a channel their own label
+ * comes first where it says more than the channel's name ("Instagram reels · Three a week"): it is never thrown away.
+ */
+export const cardDesc = (d: StepData) => (trafficOf(d.kind) ? [ownLabel(d), d.note?.trim()].filter(Boolean).join(' · ') : d.note ?? '');
 
 /** Everything written on a step as plain lines: its fields, the page's sections, then the body. For copying, counting and Claude. */
 export function stepText(d: StepData): string {

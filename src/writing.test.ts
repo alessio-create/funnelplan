@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
 import { parseDraft, splitVariants, writeRequest, writeStep } from './studio.ts';
-import { isWritten, sanitize, takesContent, wordsOf, type StepData } from './model.ts';
+import { cardDesc, cardHook, isWritten, sanitize, stepState, takesContent, wordsOf, type StepData } from './model.ts';
 import { emailChain, feedOrder } from './flow.ts';
 import { checkMap } from './health.ts';
 import { toPrompt } from './prompt.ts';
@@ -53,6 +53,55 @@ test('written means any words: body, a field, or a page section; lists and syste
   const h = checkMap(d.nodes, d.edges);
   assert.equal(h.content.total, d.nodes.filter((n) => n.type === 'step' && takesContent(n.data.kind)).length);
   assert.ok(!d.nodes.some((n) => n.type === 'step' && n.data.kind === 'data' && h.issues.some((i) => i.content && i.ids.includes(n.id))), 'the list is never "to write"');
+});
+
+test('the hook of a card is the step\'s real words: a headline, a subject, the next post, else the first line written', () => {
+  const s = (kind: StepData['kind'], more: Partial<StepData> = {}): StepData => ({ label: 'x', kind, color: 'blue', ...more });
+  const TODAY = '2026-12-14';
+  const hook = (d: StepData) => cardHook(d, TODAY);
+  assert.deepEqual(hook(s('ad', { fields: { headline: ' AI for your firm ', button: 'Save my seat' }, body: 'Most firms lose ten hours.' })), { what: 'Headline', text: 'AI for your firm' });
+  assert.deepEqual(hook(s('ad', { fields: { button: 'Save my seat' }, body: '\n\nMost firms lose ten hours.\nIn two hours we show you which.' })), { what: 'First line', text: 'Most firms lose ten hours.' }, 'no headline yet: the first line of the ad, never its button');
+  assert.deepEqual(hook(s('email', { fields: { subject: 'Your seat is held', preview: 'Two minutes' }, body: 'Hi' })), { what: 'Subject', text: 'Your seat is held' });
+  const sections = [{ id: 'a', type: 'hero' as const, title: 'Hero', subhead: 'A live workshop' }, { id: 'b', type: 'cta' as const, title: 'Call to action', headline: 'Save your seat' }];
+  assert.deepEqual(hook(s('page', { sections })), { what: 'Headline', text: 'Save your seat' }, 'the first headline down the page');
+  assert.deepEqual(hook(s('form', { sections: [sections[0]] })), { what: 'First line', text: 'A live workshop' }, 'no headline anywhere: the first words on the page');
+  assert.deepEqual(hook(s('page', { sections: [{ id: 'a', type: 'hero', title: 'Hero' }] })).text, '', 'a section\'s name is structure, not words');
+  for (const kind of ['message', 'call', 'booking', 'task'] as const) assert.deepEqual(hook(s(kind, { body: 'Hi, your seat is still held.\nReply here.' })), { what: 'First line', text: 'Hi, your seat is still held.' });
+  assert.equal(hook(s('email', { note: 'One day after the form' })).text, '', 'the description is not the hook: nothing written, no hook');
+  // An organic channel: the next post from today on, with its day. Past posts and a post with no title yet are not it; posts saved on an ad are never read.
+  const posts = [{ id: 'p0', date: '2026-12-01', title: 'Gone out' }, { id: 'p2', date: '2026-12-22', title: 'Later' }, { id: 'p1', date: '2026-12-15', title: 'The clause your intern misses' }];
+  assert.deepEqual(hook(s('social', { posts, body: 'About the channel' })), { what: 'Next post', text: 'The clause your intern misses', day: 'Tue 15' });
+  assert.deepEqual(hook(s('content', { posts: [posts[0]] })).text, '');
+  assert.deepEqual(hook(s('social', { posts: [{ id: 'p', date: '2026-12-15', title: '' }], body: 'Three reels a week' })), { what: 'First line', text: 'Three reels a week' });
+  assert.deepEqual(hook(s('ad', { posts })).text, '');
+  // The description under it: on a channel the person's own label leads, where it says more than the channel's name.
+  assert.equal(cardDesc(s('social', { label: 'Instagram reels', platform: 'instagram', note: 'Three a week' })), 'Instagram reels · Three a week');
+  assert.equal(cardDesc(s('social', { label: 'Instagram', note: 'Three a week' })), 'Three a week');
+  assert.equal(cardDesc(s('ad', { label: 'Meta ads', platform: 'meta' })), 'Meta ads');
+  assert.equal(cardDesc(s('email', { label: 'Reminder', note: 'One day after' })), 'One day after');
+  assert.equal(cardDesc(s('email')), '');
+});
+
+test('where a step stands: one rule for the card, the Feed and Health', () => {
+  const s = (kind: StepData['kind'], more: Partial<StepData> = {}): StepData => ({ label: 'x', kind, color: 'blue', ...more });
+  const WIN = { start: '2026-12-01', days: 30 }, TODAY = '2026-12-01';
+  const state = (d: StepData) => stepState(d, WIN, TODAY);
+  assert.deepEqual(state(s('email')), { is: 'todo', text: 'To write' });
+  assert.deepEqual(state(s('email', { fields: { subject: 'Two words' }, body: 'and three more' })), { is: 'written', text: '5 words' });
+  assert.deepEqual(state(s('ad', { body: 'One' })), { is: 'written', text: '1 word' });
+  assert.equal(state(s('goal')), null, 'nothing to write there');
+  assert.deepEqual(state(s('data', { body: 'A note on the list' })), { is: 'written', text: '5 words' }, 'words written anyway still count');
+  assert.equal(state(s('task')), null);
+  assert.deepEqual(state(s('task', { done: true, body: 'Call the venue' })), { is: 'done', text: 'Done' });
+  // An organic channel stands by its posts: the ones inside the plan's window are the ones the forecast counts.
+  const post = (id: string, date: string) => ({ id, date, title: 'A post' });
+  assert.deepEqual(state(s('social')), { is: 'todo', posts: true, text: 'No posts yet' });
+  assert.deepEqual(state(s('social', { body: 'Words about the channel' })), { is: 'todo', posts: true, text: 'No posts yet' }, 'its content is its posts, not a note typed on it');
+  assert.deepEqual(state(s('content', { posts: [post('a', '2026-12-05')] })), { is: 'written', posts: true, text: '1 post in plan' });
+  assert.deepEqual(state(s('social', { posts: [post('a', '2026-12-05'), post('b', '2026-12-30')] })), { is: 'written', posts: true, text: '2 posts in plan' });
+  assert.deepEqual(state(s('social', { posts: [post('a', '2026-12-05'), post('b', '2026-12-31'), post('c', '2026-11-30')] })), { is: 'written', posts: true, text: '1 of 3 in plan' }, 'the window is 1 to 30 December');
+  assert.deepEqual(state(s('social', { posts: [post('b', '2027-02-01')] })), { is: 'todo', posts: true, text: '0 of 1 in plan' });
+  assert.deepEqual(state(s('ad', { posts: [post('a', '2026-12-05')] })), { is: 'todo', text: 'To write' }, 'a paid channel is written by its ad copy');
 });
 
 test('Copy as prompt reads the fields and the section headlines', () => {

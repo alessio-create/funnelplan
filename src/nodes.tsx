@@ -1,16 +1,16 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { EdgeLabelRenderer, Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
-  AppWindow, AtSign, Banknote, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
+  AppWindow, AtSign, Banknote, CalendarCheck, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
   CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import './calendar.css';
 import { platformOf } from './platforms.ts';
-import { TAB_UP, channelBoxes, siteBoxes, type Box } from './flow.ts';
+import { TAB_UP, frames as frameBoxes, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, channelName, hasCalendar, hasSections, isWritten, noteLook, ownLabel, postsLine, takesContent, trafficOf, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -39,25 +39,32 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
  */
 export const CardActions = createContext<{
   openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void;
-  openBudget?: (ids: string[]) => void; plan?: Pick<Plan, 'currency' | 'days'>;
+  openBudget?: (ids: string[]) => void; plan?: Pick<Plan, 'currency' | 'days' | 'start'>;
   /** The "+" on a card: addAfter opens the insert menu for the step after it; down: the flow leaves this card downwards; adding: the card whose menu is open. */
   addAfter?: (id: string, opener: HTMLElement) => void; down?: (id: string) => boolean; adding?: string | null;
 }>({});
 
 /**
  * What a card says of a step. A channel (an ad, social, content) is named by its channel, with the traffic first in its
- * kind line ("Organic · Social"); the person's own label, where it says more, shows as the description when there is none.
+ * kind line ("Organic · Social"); the person's own label, where it says more, leads its description (model.ts: cardDesc).
  * Every other step keeps its label, with the platform after its kind ("Form · Typeform").
  */
 export function cardText(d: StepData) {
   const traffic = trafficOf(d.kind);
   const brand = d.emoji ? undefined : platformOf(d)?.name;
   return traffic
-    ? { title: channelName(d), kind: `${traffic} · ${KINDS[d.kind].name}`, desc: d.note || ownLabel(d) }
-    : { title: d.label, kind: `${KINDS[d.kind].name}${brand ? ` · ${brand}` : ''}`, desc: d.note ?? '' };
+    ? { title: channelName(d), kind: `${traffic} · ${KINDS[d.kind].name}`, desc: cardDesc(d) }
+    : { title: d.label, kind: `${KINDS[d.kind].name}${brand ? ` · ${brand}` : ''}`, desc: cardDesc(d) };
+}
+/** A share as the card says it: 0.125 is "12.5%". */
+const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
+
+/** A fact in the card's footer: a small quiet mark, an icon and a figure, with its tooltip and its name. A press on it never drags the card. */
+function Mark({ icon: Icon, name, tip, children }: { icon?: LucideIcon; name: string; tip: string; children?: ReactNode }) {
+  return <span className="nodrag card-mark" role="img" aria-label={name} title={tip}>{Icon && <Icon size={12} />}{children}</span>;
 }
 
-/** An organic channel's calendar in one small line: how many posts, and the next one. It opens the calendar. */
+/** An organic channel's calendar in one small line, on its row in the Plan: how many posts, and the next one. It opens the calendar. */
 export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
   const { openCalendar } = useContext(CardActions);
   return (
@@ -65,6 +72,20 @@ export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
       <CalendarDays size={11} /> {postsLine(posts)}
     </button>
   );
+}
+
+/**
+ * Where a step stands, as its chip: "To write" dashed, "40 words" or "Done" in green; for an organic channel its posts,
+ * "7 posts in plan" in green or "No posts yet" dashed. The card's footer and the Feed's open step show the same one.
+ * onOpen: on a card the posts chip is the way into the calendar, so it is a button there.
+ */
+export function StateChip({ state, onOpen }: { state: NonNullable<ReturnType<typeof stepState>>; onOpen?: () => void }) {
+  const Icon = state.posts ? (state.is === 'todo' ? CalendarDays : CalendarCheck) : state.is === 'todo' ? CircleDashed : state.is === 'done' ? Check : PenLine;
+  const tone = `status ${state.is === 'todo' ? 'todo' : 'written'}`;
+  const tip = state.posts ? 'The posts that go out inside the plan\'s window are the ones the forecast counts' : undefined;
+  return onOpen
+    ? <button className={`nodrag ${tone}`} title={`Open the calendar. ${tip ?? ''}`} onClick={(e) => { e.stopPropagation(); onOpen(); }}><Icon size={11} /> <span>{state.text}</span></button>
+    : <span className={tone} title={tip}><Icon size={11} /> <span>{state.text}</span></span>;
 }
 
 /** A paid channel's budget in one small line, once the person typed one: "€1,500 over 30 days". It opens its row in the Plan. */
@@ -165,8 +186,18 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
     );
   }
   const last = data.comments?.[data.comments.length - 1];
-  const leadsIn = capturesLead({ type: 'step', data });
+  const hook = cardHook(data);
+  const state = stepState(data, actions.plan);
   const budget = trafficOf(data.kind) === 'Paid' && budgetLine(data, actions.plan);
+  const fires = data.fires ?? [];
+  const leadsIn = capturesLead({ type: 'step', data });
+  const comments = data.comments?.length ?? 0;
+  const rate = data.rate === undefined ? '' : `${pct(data.rate)} on`;
+  // The footer is one line of 234px in an 11px mono (6.6px a character), so what fits is known before it is drawn:
+  // the state chip (34px around its words), then each mark (16px and its figure) 10px apart. "Leads" is spelled out while the line has room.
+  const figures = [fires.length ? String(fires.length) : '', comments ? String(comments) : ''].filter(Boolean);
+  const taken = (state ? 34 + state.text.length * 6.6 : 0) + figures.reduce((w, f) => w + 26 + f.length * 6.6, 0) + (rate ? 10 + rate.length * 6.6 : 0);
+  const leadsWord = taken + 26 + 5 * 6.6 <= 234;
   return (
     <div className={`card${selected ? ' selected' : ''}${data.done ? ' done' : ''}`} style={accent(COLORS[data.color])}>
       <Handles id={id} />
@@ -186,43 +217,39 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
         </div>
         {n !== undefined && <span className="num tag" title="Its place in the order people meet the pieces, counting from the start">{pad(n)}</span>}
       </div>
-      {says.desc && <div className="card-desc">{says.desc}</div>}
-      {hasSections(data.kind) && data.sections?.length ? <div className="card-sections">{data.sections.map((s) => s.title).join(' · ')}</div> : null}
-      {std.length ? (
-        <div className="card-std" aria-label="Standard pages">
-          {std.map((p) => (
-            <button key={p.id} className="nodrag std-chip" title={`Open ${p.title || UTILITY_NAMES[p.utility]} on the site board`}
-              onClick={(e) => { e.stopPropagation(); actions.openSite?.(id, p.id); }}>{UTILITY_NAMES[p.utility]}</button>
-          ))}
+      {(hook.text || says.desc) && (
+        <div className="card-say">
+          {hook.text && <div className="card-hook" title={`${hook.what}: ${hook.text}`}>{hook.day && <span className="num">{hook.day}</span>}{hook.text}</div>}
+          {says.desc && <div className="card-desc">{says.desc}</div>}
+        </div>
+      )}
+      {hasSections(data.kind) && (data.sections?.length || std.length) ? (
+        <div className="card-sections">
+          <span title={data.sections?.map((s) => s.title).join(' · ')}>{data.sections?.map((s) => s.title).join(' · ')}</span>
+          {std.length > 0 && (
+            <button className="nodrag" title={`Open the standard pages on the site board: ${std.map((p) => p.title || UTILITY_NAMES[p.utility]).join(', ')}`}
+              onClick={(e) => { e.stopPropagation(); actions.openSite?.(id, std[0].id); }}>+{std.length} standard</button>
+          )}
         </div>
       ) : null}
+      {budget && <div className="card-posts"><BudgetLine id={id} text={budget} /></div>}
+      {(state || leadsIn || fires.length > 0 || comments > 0 || rate) && (
+        <div className="card-foot">
+          {state && <StateChip state={state} onOpen={state.posts && (() => actions.openCalendar?.(id))} />}
+          <span className="card-marks">
+            {leadsIn && <Mark icon={UserPlus} name="Leads come in here" tip="People leave their contact here and become leads">{leadsWord && 'Leads'}</Mark>}
+            {fires.length > 0 && <Mark icon={Zap} name={`${fires.length} fire here: ${fires.join(', ')}`} tip={`Fires here:\n${fires.join('\n')}`}>{fires.length}</Mark>}
+            {comments > 0 && <Mark icon={MessageCircle} name={`${comments} comment${comments === 1 ? '' : 's'}`} tip={`${comments} comment${comments === 1 ? '' : 's'}: the latest is below`}>{comments}</Mark>}
+            {rate && <Mark name={`${pct(data.rate!)} go on`} tip={`${pct(data.rate!)} of the people who get here go on: the number you typed`}>{rate}</Mark>}
+          </span>
+        </div>
+      )}
       {last && (
         <div className="card-comment">
           <span className="avatar">{last.by === 'claude' ? 'C' : 'Y'}</span>
           <span className="card-comment-text">{last.text}</span>
-          {data.comments!.length > 1 && <span className="card-comment-more">+{data.comments!.length - 1}</span>}
         </div>
       )}
-      {leadsIn || data.fires?.length ? (
-        <div className="card-signals">
-          {leadsIn && <span className="card-lead" title="People leave their contact here and become leads"><UserPlus size={11} /> Leads in</span>}
-          {data.fires?.length ? (
-            <div className="card-fires" title={data.fires.join('\n')}>
-              <Zap size={11} /><span>{data.fires[0]}</span>{data.fires.length > 1 && <b>+{data.fires.length - 1}</b>}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {hasCalendar(data.kind) ? <div className="card-posts"><PostsLine id={id} posts={data.posts} /></div>
-        : budget && <div className="card-posts"><BudgetLine id={id} text={budget} /></div>}
-      <div className="card-meta">
-        {isWritten(data)
-          ? <span className="status written"><PenLine size={11} /> {wordsOf(data)} words</span>
-          : data.kind === 'task' ? (data.done && <span className="status written"><Check size={11} /> Done</span>)
-          : takesContent(data.kind) && <span className="status todo"><CircleDashed size={11} /> To write</span>}
-        {data.comments?.length ? <span className="status"><MessageCircle size={11} /> {data.comments.length}</span> : null}
-        {data.rate !== undefined && <span className="status">{Math.round(data.rate * 1000) / 10}% on</span>}
-      </div>
     </div>
   );
 });
@@ -240,6 +267,7 @@ export const Decision = memo(function Decision({ id, data, selected }: NodeProps
         {ip.editing === id
           ? <InlineText className="decision-edit" value={data.label} label="Question" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
           : <span className="decision-text">{data.label || '?'}</span>}
+        {data.rate !== undefined && ip.editing !== id && <span className="num decision-rate" title={`${pct(data.rate)} answer yes: the number you typed`}>{pct(data.rate)} yes</span>}
       </div>
     </div>
   );
@@ -285,7 +313,7 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
 
 /** A frame: a quiet box behind a set of cards, and on its top edge a tab that names it, counts its cards and holds the one way in. */
-type Frame = { id: string; box: Box; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void };
+type Frame = { id: string; box: Box & { up: number }; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void };
 const TAB_IN = 14; // the tab starts this far in from the frame's left edge, and ends as far from its right one
 
 /**
@@ -300,9 +328,10 @@ export function Outlines({ nodes, onSite, onCalendar, onBudget }: {
   nodes: AppNode[]; onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
 }) {
   const channels = (n: number) => `${n} channel${n === 1 ? '' : 's'}`;
+  const boxes = frameBoxes(nodes);
   const frames: Frame[] = [
-    ...siteBoxes(nodes).map((b): Frame => ({ id: b.id, box: b, kind: 'site', name: b.name, count: `${b.pages} pages`, icon: PanelsTopLeft, action: 'Open site', label: `Open the site ${b.name}`, open: () => onSite(b.id) })),
-    ...channelBoxes(nodes).map((b): Frame => (b.traffic === 'Organic'
+    ...boxes.sites.map((b): Frame => ({ id: b.id, box: b, kind: 'site', name: b.name, count: `${b.pages} pages`, icon: PanelsTopLeft, action: 'Open site', label: `Open the site ${b.name}`, open: () => onSite(b.id) })),
+    ...boxes.channels.map((b): Frame => (b.traffic === 'Organic'
       ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
       : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
   ];
@@ -313,7 +342,7 @@ export function Outlines({ nodes, onSite, onCalendar, onBudget }: {
       </ViewportPortal>
       <EdgeLabelRenderer>
         {frames.map(({ id, box, kind, name, count, icon: Icon, action, label, open }) => (
-          <div key={id} className={`site-outline-tab ${kind} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - TAB_UP}px)`, maxWidth: box.w - 2 * TAB_IN }}>
+          <div key={id} className={`site-outline-tab ${kind}${box.up < TAB_UP ? ' legend' : ''} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - box.up}px)`, maxWidth: box.w - 2 * TAB_IN }}>
             <span className="site-outline-name">{name}</span>
             <span className="num">{count}</span>
             <button onClick={open} aria-label={label}><Icon size={12} /> {action}</button>

@@ -1,8 +1,11 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasCalendar, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
+// The letters of average width a line holds (`linesOf`), measured on the real cards: a card's title (15px, beside the chip
+// and the number tag), its hook and description (12.5px, the card's width), a comment (12px, beside its avatar).
+const TITLE_CHARS = 17, TEXT_CHARS = 32.5, COMMENT_CHARS = 27.5;
 
 /**
  * Steps and decisions in the order a person meets them. The start comes first; from there the walk goes down one way to
@@ -159,12 +162,33 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
     && cy >= l.position.y && cy <= l.position.y + (l.height ?? 0));
 }
 
+/** How wide a word is, in letters of average width: the narrow ones (i, l, t, a full stop) count about half, m and w half as much again, a capital a fifth more. */
+const wide = (word: string) => [...word].reduce((sum, ch) => sum + (/[iljtfrI.,:;'!|()-]/.test(ch) ? 0.55 : /[mwMW@]/.test(ch) ? 1.5 : /[A-Z]/.test(ch) ? 1.2 : 1), 0);
+/** How many lines a text takes where a line holds `perLine` average letters: whole words (a longer word breaks), `max` at most. */
+function linesOf(text: string, perLine: number, max: number): number {
+  let lines = 0;
+  for (const para of text.split('\n')) {
+    let room = -1; // what is left of the line being filled; -1: no line yet
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const len = wide(word);
+      if (len + 0.5 <= room) { room -= len + 0.5; continue; }
+      lines += Math.ceil(len / perLine);
+      room = perLine - (len % perLine || perLine);
+    }
+    if (room < 0) lines++;
+  }
+  return Math.min(max, Math.max(1, lines));
+}
+
 /**
  * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
- * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
- * sections 41, a home's standard pages 30, "Leads in" and what fires (one row for both) 32, the status chips 34, the
- * latest comment 56; an organic channel's posts line 32, and the same for a paid channel's budget once one is typed;
- * the start card 50. A channel shows its own label as its description when it has none.
+ * Measured on the real cards (264px wide), row by row as styles.css draws them: the head 66, +18.75 per extra title
+ * line (three at most); the hook 10 + 18.75 per line (two at most) with the description on one line under it (20.75), or
+ * the description alone, 10 + 18.75 per line (three at most); a page's sections line 24.5 (a home's standard pages are
+ * a link at its end); a paid channel's budget chip 32, once a budget is typed; the footer 34, drawn when the step has
+ * a state (an organic channel's is its posts chip), leads, something that fires, a comment or a rate; the latest
+ * comment 28 + 17.4 per line (two at most); the start card 50. Lines are counted from the words (`linesOf`): on the
+ * starter templates every card comes out within 1px of the browser (flow.test.ts); unusual letters can still be a line off.
  * Too small an estimate made cards overlap.
  */
 export function estimateHeight(n: AppNode): number {
@@ -172,18 +196,16 @@ export function estimateHeight(n: AppNode): number {
   if (n.type !== 'step') return CARD.h;
   const d = n.data;
   if (d.kind === 'start') return 50;
-  const lines = (text: string, perLine: number, max: number) => Math.min(max, Math.max(1, Math.ceil(text.length / perLine)));
-  const channel = !!trafficOf(d.kind);
-  const desc = d.note || (channel ? ownLabel(d) : '');
-  let h = 66 + (lines(channel ? channelName(d) : d.label, 22, 3) - 1) * 18;
-  if (desc) h += 10 + lines(desc, 40, 3) * 19;
-  if (hasCalendar(d.kind) || (channel && d.reach?.budget !== undefined)) h += 32;
-  if (d.sections?.length && hasSections(d.kind)) h += 41;
-  if (d.site?.standard?.length && hasSections(d.kind)) h += 30;
-  if (d.fires?.length || capturesLead(n)) h += 32;
-  if (d.kind !== 'goal' || d.comments?.length || d.rate !== undefined) h += 34;
-  if (d.comments?.length) h += 56;
-  return h;
+  const flat = (text: string) => text.replace(/\s+/g, ' ');
+  const hook = cardHook(d), desc = cardDesc(d);
+  let h = 66 + (linesOf(trafficOf(d.kind) ? channelName(d) : d.label || 'Untitled', TITLE_CHARS, 3) - 1) * 18.75;
+  if (hook.text) h += 10 + linesOf(`${hook.day ? `${hook.day}  ` : ''}${flat(hook.text)}`, TEXT_CHARS, 2) * 18.75 + (desc ? 20.75 : 0);
+  else if (desc) h += 10 + linesOf(flat(desc), TEXT_CHARS, 3) * 18.75;
+  if (hasSections(d.kind) && (d.sections?.length || d.site?.standard?.length)) h += 24.5;
+  if (trafficOf(d.kind) === 'Paid' && d.reach?.budget !== undefined) h += 32;
+  if (stepState(d) || d.fires?.length || capturesLead(n) || d.comments?.length || d.rate !== undefined) h += 34;
+  if (d.comments?.length) h += 28 + linesOf(flat(d.comments[d.comments.length - 1].text), COMMENT_CHARS, 2) * 17.4;
+  return Math.round(h);
 }
 
 export const sizeOf = (n: AppNode) => ({
@@ -199,6 +221,8 @@ export type Box = { x: number; y: number; w: number; h: number };
  */
 const PAD = 14, HEAD = 26;
 export const TAB_UP = 12;
+const GAP = 4; // the canvas that shows between two frames, at least
+const LEGEND_UP = 7; // a frame with no room for its tab shows its name alone, 14px high, on its top edge
 const rectOf = (n: AppNode): Box => ({ ...n.position, ...sizeOf(n) });
 const around = (rects: Box[]): Box => {
   const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
@@ -262,6 +286,44 @@ export function channelBoxes(nodes: AppNode[]) {
       return { id: `${traffic}-${ids[0]}`, traffic, ids, ...frame(set) };
     });
   });
+}
+
+/**
+ * The frames as they are drawn: every site's and every channel set's, stepped back from each other. Where two would
+ * touch (channels stacked close together, a channel beside a site), each pulls back the edge that faces the other, so
+ * canvas shows between them (4px at least) and the tab of the lower one stands clear of the line of the upper one.
+ * up: how far a frame's tab stands over its top edge. 12px for the tab; where the cards leave it no room (less than
+ * 32px between them) the tab becomes a legend, its name alone on the edge, 7px over it. An edge stays at least 2px off
+ * its cards, and a top edge 2px more than the tab hangs under it: cards closer than 20px keep frames that touch.
+ * A frame that holds another (channels inside a site's frame) is left as it is.
+ */
+export function frames(nodes: AppNode[]) {
+  const sites = siteBoxes(nodes), channels = channelBoxes(nodes);
+  const all: Box[] = [...sites, ...channels];
+  const cards = all.map((b) => ({ x: b.x + PAD, y: b.y + HEAD, w: b.w - 2 * PAD, h: b.h - HEAD - PAD }));
+  const inset = all.map(() => ({ t: HEAD, r: PAD, b: PAD, l: PAD, up: TAB_UP }));
+  for (let i = 0; i < all.length; i++) for (let j = 0; j < all.length; j++) {
+    if (i === j) continue;
+    // i above j: the room between their cards goes to j's tab and the canvas over it, then to j's head, then to i's foot.
+    const down = cards[j].y - cards[i].y - cards[i].h;
+    if (down >= 0 && down < PAD + TAB_UP + GAP + HEAD && all[i].x < all[j].x + all[j].w && all[j].x < all[i].x + all[i].w) {
+      const up = down < 2 + GAP + 2 * TAB_UP + 2 ? LEGEND_UP : TAB_UP;
+      const head = Math.max(up + 2, Math.min(HEAD, down - up - GAP - PAD));
+      inset[j].up = Math.min(inset[j].up, up);
+      inset[j].t = Math.min(inset[j].t, head);
+      inset[i].b = Math.min(inset[i].b, Math.max(2, Math.min(PAD, down - up - GAP - head)));
+      continue;
+    }
+    // i left of j, side by side: the two edges share what is left of the room between their cards.
+    const across = cards[j].x - cards[i].x - cards[i].w;
+    if (across >= 0 && across < 2 * PAD + GAP && down < 0 && cards[i].y - cards[j].y - cards[j].h < 0) {
+      const side = Math.max(2, Math.floor((across - GAP) / 2));
+      inset[i].r = Math.min(inset[i].r, side);
+      inset[j].l = Math.min(inset[j].l, side);
+    }
+  }
+  const drawn = <T extends Box>(b: T, k: number) => ({ ...b, x: cards[k].x - inset[k].l, y: cards[k].y - inset[k].t, w: cards[k].w + inset[k].l + inset[k].r, h: cards[k].h + inset[k].t + inset[k].b, up: inset[k].up });
+  return { sites: sites.map(drawn), channels: channels.map((b, k) => drawn(b, sites.length + k)) };
 }
 
 /**

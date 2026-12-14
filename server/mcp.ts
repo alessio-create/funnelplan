@@ -292,7 +292,7 @@ server.registerTool('check_map', {
   inputSchema: z.object({}),
 }, async () => {
   const { doc } = readStore(); // one read: nodes and edges from the same version
-  const h = checkMap(doc.nodes, doc.edges);
+  const h = checkMap(doc.nodes, doc.edges, doc.plan);
   return text(`Health: ${h.score ?? 'not scored (no arrows)'}\n${h.issues.map((i) => `- [${i.level}] ${i.title}: ${i.why}${i.ids.length ? ` Pieces: ${i.ids.join(', ')}` : ''}`).join('\n') || 'Nothing to fix.'}`);
 });
 

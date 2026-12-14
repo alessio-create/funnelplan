@@ -104,9 +104,9 @@ test('posts and the calendar belong to the organic channels: a paid one has neit
   assert.equal(budgetLine({ reach: { budget: 0 } }), '€0.00 over 30 days', 'a typed zero is a typed number');
   assert.equal(budgetLine({ reach: { cpm: 9 } }), '', 'no budget typed: nothing is shown, never a made-up figure');
   assert.equal(budgetLine({}), '');
-  // The card is laid out as tall as it will be: a chip row for an organic channel's posts, and for a paid one's budget once typed.
+  // The card is laid out as tall as it will be: an organic channel's posts chip is its footer's state (no row of its own); a paid one's budget is a chip row, once typed.
   const [organic, paid, funded] = [node('a', 'social'), node('a', 'ad'), node('a', 'ad', { reach: { budget: 500 } })].map(estimateHeight);
-  assert.deepEqual([organic - paid, funded - paid], [32, 32]);
+  assert.deepEqual([organic - paid, funded - paid], [0, 32]);
 });
 
 test('posts a map already has on a paid card are kept in the file, and nothing reads them', async () => {
