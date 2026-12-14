@@ -1,8 +1,9 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, RotateCcw, Square, Undo2, X } from 'lucide-react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, Undo2, X } from 'lucide-react';
 import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
 import { FIELDS, type Kind } from './model.ts';
-import { parseDraft, previewText, type ChatTurn } from './studio.ts';
+import { GUIDE, parseDraft, type ChatTurn } from './studio.ts';
+import { blocksOf, spansOf, tookText } from './chatText.ts';
 import { EditorContext } from './StepEditor.tsx';
 
 export type PanelTab = 'step' | 'claude';
@@ -43,15 +44,18 @@ export function AskPill({ busy, keyHint, onOpen, onStop }: { busy: string | null
 }
 
 export type Starter = { label: string; act: 'send' | 'fill' | 'writeAll' };
+/** The quick ways to rework a draft, each sent as a message of its own. */
+export type Refine = 'shorter' | 'angle' | 'variants';
+const REFINES: [Refine, string][] = [['shorter', 'Shorter'], ['angle', 'Another angle'], ['variants', '3 variants']];
 
 type Props = {
   turns: ChatTurn[];
   /** What is typed and not sent yet: kept by the app, so it survives a look at the Step tab. */
   text: string; onText: (t: string) => void;
-  /** Claude is at work, here or elsewhere: nothing new can be sent. */
+  /** Claude is at work, here or elsewhere: what is sent now waits in the queue. */
   busy: boolean;
-  /** Claude is answering here: how much has streamed so far. */
-  working: { chars: number } | null;
+  /** Claude is answering here: how much has streamed so far, and what it is doing. */
+  working: { chars: number; phase: string } | null;
   /** Claude is busy with something started elsewhere (a step's own Write, a new map): its status line. */
   elsewhere: string | null;
   /** The card the chat is about: the one selected on the map, or the page open on the site board. */
@@ -71,30 +75,104 @@ type Props = {
   since?: number;
   /** Changes when the message field should take the cursor. */
   focusAt: number;
+  /** Messages written while Claude works: each goes, in order, once it is free. They wait after an error or a Stop. */
+  queue: { id: string; text: string }[]; onQueue: (text: string) => void; onUnqueue: (id: string) => void; onSendQueued: (id: string) => void;
   onSend: (text: string) => void; onStop: () => void; onRetry: (turn: string) => void; onUndo: (turn: string) => void;
   onKeep: (turn: string, i: number) => void; onDiscard: (turn: string) => void; onClear: () => void; onWriteAll: () => void;
+  onRefine: (turn: string, how: Refine) => void;
   onShow: (step: string) => void;
 };
 
-/**
- * One text Claude wrote for a step, as it will sit on the step: an email's subject and preview line, an ad's headline
- * and button under their names (the step's own fields), then the body. Any other step shows its text as it is.
- */
-function DraftText({ kind, text }: { kind: Kind; text: string }) {
-  const got = FIELDS[kind] ? parseDraft({ label: '', kind, color: 'gray' }, text) : {};
-  const fields = (FIELDS[kind] ?? []).filter((f) => got.fields?.[f.key]);
-  if (!fields.length) return <p>{previewText(text) || '…'}</p>;
+/** A Copy button that says Copied for a moment. */
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 1400); return () => clearTimeout(t); }, [done]);
   return (
-    <>
-      <dl>{fields.map((f) => <div key={f.key}><dt>{f.name}</dt><dd>{got.fields![f.key]}</dd></div>)}</dl>
-      {got.body && <p>{got.body}</p>}
-    </>
+    <button type="button" className={`ghost small chat-copy${done ? ' done' : ''}`} aria-label={done ? 'Copied' : label}
+      onClick={() => { navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}); }}>
+      {done ? <Check size={13} /> : <Copy size={13} />}{done ? 'Copied' : label}
+    </button>
   );
 }
 
 /**
- * The chat with Claude, the right panel's second tab: the thread (your messages in a tonal box, Claude's as plain
- * text under its mark, a card for each change with Undo, one box for each step it wrote), then the message field.
+ * Claude's words as they read: paragraphs, short labels, lists, bold. A bold name that is a card of the map is a link
+ * that shows the card.
+ */
+function Rich({ text, cards, onShow }: { text: string; cards: Map<string, string>; onShow: (id: string) => void }) {
+  const line = (l: string, key: number) => (
+    <span key={key}>{spansOf(l).map((s, i) => {
+      if (i % 2 === 0) return s;
+      const id = cards.get(s.replace(/\s+/g, ' ').trim().toLowerCase());
+      return id ? <button key={i} type="button" className="chat-ref" onClick={() => onShow(id)} title="Show this card">{s}</button> : <b key={i}>{s}</b>;
+    })}</span>
+  );
+  return (
+    <>
+      {blocksOf(text).map((b, i): ReactNode => {
+        if (b.kind === 'label') return <p key={i} className="chat-label">{line(b.lines[0], 0)}</p>;
+        if (b.kind === 'p') return <p key={i}>{b.lines.map((l, j) => [j > 0 && <br key={`b${j}`} />, line(l, j)])}</p>;
+        const List = b.kind === 'ol' ? 'ol' : 'ul';
+        return <List key={i}>{b.lines.map((l, j) => <li key={j}>{line(l, j)}</li>)}</List>;
+      })}
+    </>
+  );
+}
+
+/** A field with its length against what a reader takes in at a glance (amber past it). */
+function Count({ n, soft }: { n: number; soft: number }) {
+  return <span className={`chat-count${n > soft ? ' over' : ''}`} title={n > soft ? `Over ${soft} characters: it may be cut` : `${soft} characters fit`}>{n}/{soft}</span>;
+}
+
+/**
+ * One text Claude wrote for a step, shaped like the thing itself: an email as it sits in an inbox (subject, preview line,
+ * then the body), an ad with its headline on top and its button under the text. Any other piece reads as formatted text.
+ */
+function DraftText({ kind, text, cards, onShow }: { kind: Kind; text: string; cards: Map<string, string>; onShow: (id: string) => void }) {
+  const got = FIELDS[kind] ? parseDraft({ label: '', kind, color: 'gray' }, text) : {};
+  const f = got.fields ?? {};
+  const soft = (key: string) => FIELDS[kind]?.find((x) => x.key === key)?.soft ?? 0;
+  const body = (got.body ?? text).trim();
+  if (kind === 'email' && (f.subject || f.preview)) {
+    return (
+      <div className="chat-mail">
+        <div className="chat-mail-head">
+          {f.subject && <div className="chat-mail-subject"><b>{f.subject}</b><Count n={f.subject.length} soft={soft('subject')} /></div>}
+          {f.preview && <div className="chat-mail-preview"><span>{f.preview}</span><Count n={f.preview.length} soft={soft('preview')} /></div>}
+        </div>
+        {body && <div className="chat-rich">{<Rich text={body} cards={cards} onShow={onShow} />}</div>}
+      </div>
+    );
+  }
+  if (kind === 'ad' && (f.headline || f.button)) {
+    return (
+      <div className="chat-ad">
+        {body && <div className="chat-rich">{<Rich text={body} cards={cards} onShow={onShow} />}</div>}
+        <div className="chat-ad-foot">
+          {f.headline && <span className="chat-ad-headline"><b>{f.headline}</b><Count n={f.headline.length} soft={soft('headline')} /></span>}
+          {f.button && <span className="chat-ad-button">{f.button}</span>}
+        </div>
+      </div>
+    );
+  }
+  // A page's blocks open with "## id | type | name": each reads as its name, a label over its lines.
+  const shown = body.replace(/^##\s+[^|\n]*\|[^|\n]*\|\s*(.*)$/gm, '\n$1:');
+  return <div className="chat-rich">{shown ? <Rich text={shown} cards={cards} onShow={onShow} /> : <p>…</p>}</div>;
+}
+
+const wordCount = (s: string) => (s.match(/\S+/g) ?? []).length;
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** Seconds since a moment, ticking while it is shown. */
+function Elapsed({ from }: { from: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return <span className="chat-elapsed">{tookText(Math.max(0, now - from))}</span>;
+}
+
+/**
+ * The chat with Claude, the right panel's second tab: the thread (your messages in a tonal box, Claude's as formatted
+ * text under its mark, a card for each change with Undo, one card for each step it wrote), then the message field.
  */
 export function Chat({ since = performance.timeOrigin, ...p }: Props) {
   const x = useContext(EditorContext)!;
@@ -105,11 +183,14 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
   const { busy } = p;
   const { on, state } = p.claude;
   const tone = on && state?.connected ? ' on' : on && state ? ' off' : '';
+  // The cards of the map by name, so a bold name in an answer can show its card.
+  const cards = new Map(x.nodes.flatMap((n) => (n.type === 'step' || n.type === 'decision' ? [[n.data.label.replace(/\s+/g, ' ').trim().toLowerCase(), n.id] as const] : [])));
 
-  useEffect(() => { const el = thread.current; if (el) el.scrollTop = el.scrollHeight; }, [p.turns, p.working?.chars]);
+  useEffect(() => { const el = thread.current; if (el) el.scrollTop = el.scrollHeight; }, [p.turns, p.working?.chars, p.queue.length]);
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, [p.focusAt]);
 
-  const send = () => { const t = p.text.trim(); if (t && !busy && on) { p.onSend(t); p.onText(''); } };
+  // Sent while Claude works, a message waits its turn instead of being refused.
+  const send = () => { const t = p.text.trim(); if (!t || !on) return; if (busy) p.onQueue(t); else p.onSend(t); p.onText(''); };
   const start = (s: Starter) => {
     if (s.act === 'fill') { p.onText(s.label); field.current?.focus(); }
     else if (s.act === 'send') p.onSend(s.label);
@@ -117,6 +198,8 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
     else p.onWriteAll();
   };
   const step = (id: string) => { const n = x.nodes.find((m) => m.id === id); return n?.type === 'step' ? n.data : undefined; };
+  const last = p.turns[p.turns.length - 1];
+  const stalled = !busy && p.queue.length > 0 && last?.role === 'claude' && (last.state === 'error' || last.state === 'stopped');
 
   return (
     <div className="chat">
@@ -133,7 +216,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
           </div>
         )}
         {p.turns.map((t) => (t.role === 'you' ? (
-          <div key={t.id} className="chat-you">
+          <div key={t.id} className="chat-you" title={clock(t.at)}>
             {t.about && <small>About {t.about.label}</small>}
             {t.text}
           </div>
@@ -141,10 +224,13 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
           <div key={t.id} className="chat-claude">
             <ChatIcon size={14} className={`chat-mark${t.state === 'working' ? ' pulse' : ''}`} />
             <div className="chat-body">
-              {t.text && <p className={`chat-text${t.state === 'error' ? ' err' : ''}`}>{t.text}</p>}
+              {t.text && (t.state === 'error'
+                ? <p className="chat-text err">{t.text}</p>
+                : <div className={`chat-text chat-rich${t.state === 'working' ? ' live' : ''}`}><Rich text={t.text} cards={cards} onShow={p.onShow} /></div>)}
               {t.state === 'working' && (
                 <div className="chat-progress" role="status">
-                  <span>Claude is working…{p.working?.chars ? ` ${Math.round(p.working.chars / 4)} tokens` : ''}</span>
+                  <span className="chat-phase">{p.working?.phase ?? 'Working'}<span className="chat-dots" aria-hidden="true" /></span>
+                  <Elapsed from={t.at} />
                   <button className="ghost small" onClick={p.onStop}><Square size={12} /> Stop</button>
                 </div>
               )}
@@ -152,6 +238,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
               {t.state === 'error' && <button className="ghost small chat-retry" disabled={busy} onClick={() => p.onRetry(t.id)}><RotateCcw size={13} /> Try again</button>}
               {t.change && (
                 <div className="chat-change">
+                  <Check size={14} className="chat-change-tick" aria-hidden="true" />
                   <span>{t.change.summary}</span>
                   {t.change.undo === -1 ? <small>Undone</small>
                     : t.change.undo === p.mark ? <button className="ghost small" onClick={() => p.onUndo(t.id)}><Undo2 size={13} /> Undo</button>
@@ -159,23 +246,42 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
                     : <small>Changed since: use {p.undoKeys}</small>}
                 </div>
               )}
-              {t.draft && (
-                <div className="chat-draft" role="region" aria-label="Claude's draft">
-                  <div className="chat-draft-head">
-                    <button className="chat-for" onClick={() => p.onShow(t.draft!.id)} title="Show this step">For <b>{step(t.draft.id)?.label.replace(/\s+/g, ' ') ?? 'a step'}</b></button>
-                    <span>{t.draft.texts.length > 1 ? `${t.draft.texts.length} variants: keep one` : 'A draft: nothing changes until you keep it'}</span>
-                  </div>
-                  {t.draft.texts.map((text, i) => (
-                    <div key={i} className="chat-draft-text">
-                      <DraftText kind={step(t.draft!.id)?.kind ?? 'task'} text={text} />
-                      {t.draft!.texts.length > 1 && <button className="ghost small" onClick={() => p.onKeep(t.id, i)}><Check size={13} /> Keep this one</button>}
+              {t.draft && (() => {
+                const d = step(t.draft.id);
+                const kind = d?.kind ?? 'task';
+                const many = t.draft.texts.length > 1;
+                return (
+                  <div className="chat-draft" role="region" aria-label="Claude's draft">
+                    <div className="chat-draft-head">
+                      <button className="chat-for" onClick={() => p.onShow(t.draft!.id)} title="Show this step">For <b>{d?.label.replace(/\s+/g, ' ') ?? 'a step'}</b></button>
+                      <span>{many ? `${t.draft.texts.length} variants: keep one` : `${wordCount(t.draft.texts[0])} words · nothing changes until you keep it`}</span>
+                      {GUIDE[kind] && <span className="chat-guide" title="What Claude wrote it to">Guide: {GUIDE[kind]}</span>}
                     </div>
-                  ))}
-                  <div className="chat-draft-actions">
-                    {t.draft.texts.length === 1 && <button className="primary small" onClick={() => p.onKeep(t.id, 0)}><Check size={13} /> Keep</button>}
-                    <button className="ghost small" onClick={() => p.onDiscard(t.id)}><X size={13} /> Discard</button>
-                    <button className="ghost small" disabled={busy} onClick={() => p.onRetry(t.id)}><RotateCcw size={13} /> Try again</button>
+                    {t.draft.texts.map((text, i) => (
+                      <div key={i} className="chat-draft-text">
+                        {many && <span className="chat-variant">Variant {i + 1}</span>}
+                        <DraftText kind={kind} text={text} cards={cards} onShow={p.onShow} />
+                        <div className="chat-draft-row">
+                          {many && <button className="ghost small" onClick={() => p.onKeep(t.id, i)}><Check size={13} /> Keep this one</button>}
+                          <CopyButton text={text} />
+                        </div>
+                      </div>
+                    ))}
+                    <div className="chat-draft-actions">
+                      {!many && <button className="primary small" onClick={() => p.onKeep(t.id, 0)}><Check size={13} /> Keep</button>}
+                      <button className="ghost small" onClick={() => p.onDiscard(t.id)}><X size={13} /> Discard</button>
+                      <span className="chat-refine" role="group" aria-label="Rework it">
+                        {REFINES.map(([how, label]) => <button key={how} className="ghost small" disabled={busy} onClick={() => p.onRefine(t.id, how)}>{label}</button>)}
+                        <button className="ghost small" disabled={busy} onClick={() => p.onRetry(t.id)} aria-label="Try again"><RotateCcw size={13} /></button>
+                      </span>
+                    </div>
                   </div>
+                );
+              })()}
+              {t.state === 'done' && (t.text || t.took) && (
+                <div className="chat-meta">
+                  <span>{clock(t.at)}{t.took ? ` · worked ${tookText(t.took)}` : ''}</span>
+                  {t.text && <CopyButton text={t.text} />}
                 </div>
               )}
             </div>
@@ -198,13 +304,28 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
               <button type="button" className="ghost small" onClick={p.onStop}><Square size={12} /> Stop</button>
             </div>
           )}
+          {p.queue.length > 0 && (
+            <div className="chat-queue" aria-label="Waiting to be sent">
+              <span className="chat-queue-head">{stalled ? 'Waiting: the last answer did not finish' : `Next, once Claude is done`}</span>
+              {p.queue.map((q) => (
+                <div key={q.id} className="chat-queued">
+                  <CornerDownLeft size={13} aria-hidden="true" />
+                  <span>{q.text}</span>
+                  {stalled && <button type="button" className="ghost small" onClick={() => p.onSendQueued(q.id)}>Send</button>}
+                  <button type="button" className="ghost icon small" aria-label="Edit it" title="Edit it" onClick={() => { p.onUnqueue(q.id); p.onText(q.text); field.current?.focus(); }}><PenLine size={13} /></button>
+                  <button type="button" className="ghost icon small" aria-label="Remove it" title="Remove it" onClick={() => p.onUnqueue(q.id)}><X size={13} /></button>
+                </div>
+              ))}
+            </div>
+          )}
           {p.about && (
             <span className="chat-about">
               <span>About: <b>{p.about.label}</b></span>
               <button type="button" aria-label={`Stop talking about ${p.about.label}`} onClick={p.onAboutClear}><X size={12} /></button>
             </span>
           )}
-          <textarea ref={field} rows={1} value={p.text} disabled={!on} placeholder={on ? p.placeholder : 'Claude is off: turn it on to chat'} aria-label="Message to Claude"
+          <textarea ref={field} rows={1} value={p.text} disabled={!on} aria-label="Message to Claude"
+            placeholder={!on ? 'Claude is off: turn it on to chat' : busy ? 'Write the next one: it goes when Claude is done' : p.placeholder}
             onChange={(e) => p.onText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="chat-row">
@@ -217,9 +338,11 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
             </label>
             {p.turns.length > 0 && <button type="button" className="ghost small" disabled={busy} onClick={() => setConfirm({ text: 'Clear this chat? The map stays as it is.', yes: 'Clear', run: p.onClear })}>Clear chat</button>}
             <span className="spacer" />
-            {busy
-              ? <button type="button" className="send" onClick={p.onStop} aria-label="Stop"><Square size={14} /></button>
-              : <button type="submit" className="send" disabled={!p.text.trim() || !on} aria-label="Send"><ArrowRight size={16} /></button>}
+            {busy && p.text.trim()
+              ? <button type="submit" className="send" aria-label="Send when Claude is done" title="Send when Claude is done"><CornerDownLeft size={15} /></button>
+              : busy
+                ? <button type="button" className="send" onClick={p.onStop} aria-label="Stop"><Square size={14} /></button>
+                : <button type="submit" className="send" disabled={!p.text.trim() || !on} aria-label="Send"><ArrowRight size={16} /></button>}
           </div>
         </form>
       )}

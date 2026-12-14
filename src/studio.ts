@@ -1,3 +1,4 @@
+import { phaseOf } from './chatText.ts';
 import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -275,6 +276,18 @@ const FORMAT: Partial<Record<Kind, string>> = {
   email: 'Format: a line "Subject: …" (under 50 characters), a line "Preview: …" (under 90), a blank line, then the email itself.',
   ad: 'Format: a line "Headline: …" (under 40 characters), a line "Button: …" (two or three words, such as Learn more, Sign up, Book now), a blank line, then the primary text.',
 };
+/** What works in each kind of piece, in a line: Claude writes to it, and the chat shows it under a draft. */
+export const GUIDE: Partial<Record<Kind, string>> = {
+  email: 'one reader, one idea, one ask; a subject that names what the reader gets',
+  ad: 'the first line names the problem or the outcome; one promise; a button that says what happens next',
+  page: 'a headline that is the outcome for the reader; a subhead that says how; buttons that start with a verb',
+  form: 'as few questions as the next step needs; say why each one is asked; a button that says what comes next',
+  social: 'the hook in the first line; one idea; one thing to do at the end',
+  content: 'answer one question fully; examples over claims; one next step at the end',
+  message: 'short and personal; one question the reader can answer in a line',
+  call: 'why you call in one sentence; questions before the offer; agree the next step before hanging up',
+  community: 'give before you ask; one topic per post; a question that invites replies',
+};
 const SECTION_FORMAT = 'Format: a line "Headline: …", a line "Subhead: …", a line "Button: …" (leave it empty if the block has no button), a blank line, then the body copy of the block.';
 const PAGE_FORMAT = 'Format: one block per section, top to bottom. Each block starts with a line "## <id> | <type> | <name>" (keep the id of a section that exists; "new" for one you add, with its type from the list), then the lines "Headline: …", "Subhead: …", "Button: …", a blank line, and the body copy.';
 const VARIANTS = 'Write exactly 3 different variants of the whole piece, each in the format above, separated by a line with only ---.';
@@ -342,7 +355,7 @@ function stepBrief(doc: MapDoc, stepId: string, section?: string): { what: strin
       landing ? `The ad sends people to the page "${landing.label}"${landing.headline ? `, whose headline is "${landing.headline}"` : ''}: match it.` : '',
     ],
     draft: (sec ? secWords : stepText(d)) || '',
-    format: sec ? SECTION_FORMAT : page ? PAGE_FORMAT : FORMAT[d.kind] ?? '',
+    format: [sec ? SECTION_FORMAT : page ? PAGE_FORMAT : FORMAT[d.kind] ?? '', GUIDE[d.kind] ? `What works: ${GUIDE[d.kind]}.` : ''].filter(Boolean).join(' '),
   };
 }
 
@@ -639,7 +652,9 @@ export type ChatTurn =
       /** It changed the map: what changed, and the history mark Undo goes back to (-1 once undone). */
       change?: { summary: string; undo: number };
       /** It wrote a step: the text waits for Keep / Discard / Try again (StepEditor's Draft and Preview). */
-      draft?: Draft };
+      draft?: Draft;
+      /** How long Claude worked on it, in ms. */
+      took?: number };
 
 /** Where a map's chat is kept in this browser: one chat per map id; a map with no id shares the open one. */
 export const chatKey = (doc: { name?: string; id?: string }) => `sitemap-studio:chat:${doc.id ?? 'open'}`;
@@ -668,9 +683,15 @@ const orNull = (schema: object) => ({ anyOf: [{ type: 'null' }, schema] });
 const CHAT_SYSTEM = `You are Claude, working beside a customer-journey map in Sitemap Studio, a visual canvas used by marketers and builders. The person talks to you in a chat next to the map.
 ${MAP_SHAPE}
 You answer with three things:
-- "say": always. Your answer to a question, or one or two plain sentences on what you changed or wrote. Short paragraphs, "- " for lists, no markdown headings.
+- "say": always. Your answer to a question, or one or two plain sentences on what you changed or wrote.
 - "map": the whole updated map, only when the person asks you to draw the map or to change it (add, remove, rename or reconnect pieces). Otherwise null.
 - "write": the words of one step, only when the person asks you to write or rewrite what a step says. "step" is that step's id, "text" its content. Otherwise null.
+How "say" reads (the chat shows it formatted):
+- The answer comes first, in the first sentence; the reasons after. 120 words at most unless the person asks for more.
+- Name a card of the map in **bold** with its exact name: the person can click it.
+- Lists start with "- ", or "1. " for steps in order. A short label ending in ":" on its own line may head a list. No "#" headings, no tables, no bold beyond card names and one key word.
+- Look at the map as a marketer: who the audience is, what each step promises, the objection that stops people, the one action each step asks, where people drop out. Advice is about this map: at most 3 changes, each naming the card, what to change and why.
+- When the next move is plain (write a piece, add a missing step, fix a gap), end with it as one short offer.
 Rules:
 - Answer questions without changing anything: "map" and "write" stay null.
 - Change the map only when asked, and keep everything the person did not ask to change: the same ids, labels, descriptions and arrows.
@@ -694,7 +715,7 @@ ${SITE_RULES}`;
 /** A turn as Claude reads it back: who spoke, about which card, and what it did. */
 const turnLine = (t: ChatTurn) => (t.role === 'you'
   ? `You${t.about ? ` (about "${t.about.label}")` : ''}: ${t.text}`
-  : `Claude: ${t.text}${t.change ? ` [It changed the map: ${t.change.summary}${t.change.undo === -1 ? ', and the person undid it' : ''}]` : ''}${t.draft ? ' [It wrote a draft that waits for Keep]' : ''}`);
+  : `Claude: ${t.text}${t.change ? ` [It changed the map: ${t.change.summary}${t.change.undo === -1 ? ', and the person undid it' : ''}]` : ''}${t.draft ? ` [It wrote a draft that waits for Keep:\n${clip(t.draft.texts.join('\n---\n'), 1500)}]` : ''}`);
 
 /**
  * The one request for everything typed in the chat: the map with its plan fields (what `mapRequest` sends), the card in
@@ -760,9 +781,9 @@ export function sayOf(raw: string): string {
 
 /** Send what the person typed. onProgress: how much has streamed, and Claude's words so far when the bridge streams them. */
 export async function chat(doc: MapDoc, turns: ChatTurn[], message: string, aboutId: string | null, signal: AbortSignal,
-  onProgress: (p: { chars: number; say: string }) => void, opts: { site?: string } = {}): Promise<ChatAnswer> {
+  onProgress: (p: { chars: number; say: string; phase: string }) => void, opts: { site?: string } = {}): Promise<ChatAnswer> {
   let raw = '';
-  const out = await ask(chatRequest(doc, turns, message, aboutId, opts), signal, (t) => { raw += t; onProgress({ chars: raw.length, say: sayOf(raw) }); });
+  const out = await ask(chatRequest(doc, turns, message, aboutId, opts), signal, (t) => { raw += t; onProgress({ chars: raw.length, say: sayOf(raw), phase: phaseOf(raw) }); });
   return parseChat(out);
 }
 

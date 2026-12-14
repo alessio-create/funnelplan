@@ -31,7 +31,7 @@ import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
 import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
-import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter } from './Chat.tsx';
+import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type Refine } from './Chat.tsx';
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
@@ -133,7 +133,7 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'plan' } | null;
+type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number; phase: string } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'plan' } | null;
 const tokens = (chars: number) => (chars ? ` ${Math.round(chars / 4)} tokens` : '');
 // Under 640px a side panel (the step, the chat, the overview) is a sheet over the board (styles.css): then it takes no width from the canvas.
 const PHONE = '(max-width: 640px)';
@@ -190,6 +190,8 @@ function Editor() {
    */
   const [side, setSide] = useState<SideTab | null>(null);
   const [chatText, setChatText] = useState('');
+  // Messages written while Claude works: they go in order once it is free (see the effect after sendChat).
+  const [queue, setQueue] = useState<{ id: string; text: string }[]>([]);
   const [chatFocus, setChatFocus] = useState(0);
   const [simPeople, setSimPeople] = useState<number>(); // the person's own number; empty, the run uses the example and says so
   const simDays = plan.days ?? 30; // the plan's window
@@ -670,6 +672,10 @@ function Editor() {
   // A paid channel opens its budget: the Plan, on its row (a Paid frame: on its rows), marked there for a moment.
   const [budget, setBudget] = useState<{ ids: string[]; at: number } | null>(null);
   useEffect(() => { if (view !== 'plan') setBudget(null); }, [view]);
+  // The view the Plan was opened from: its Back returns there.
+  const prevView = useRef<View>(view);
+  const planFrom = useRef<Exclude<View, 'plan'>>('map');
+  useEffect(() => { if (view === 'plan' && prevView.current !== 'plan') planFrom.current = prevView.current; prevView.current = view; }, [view]);
   const openBudget = useCallback((ids: string[]) => { onPeekLeave(); setView('plan'); setBudget({ ids, at: Date.now() }); }, []);
   /** A page added on the site board is a card on the map, under its parent; a library kind arrives with its sections in the site's industry words. */
   const addSitePage = (parentId: string, kind?: string) => {
@@ -1111,12 +1117,14 @@ function Editor() {
    * as one undo step, with a card that says what changed; a step it writes waits in the thread for Keep, so the
    * person's text is never written over. `again`: answer that turn anew, from the message before it.
    */
-  const sendChat = async (message: string, again?: string) => {
+  const sendChat = async (message: string, again?: string, aboutId?: string) => {
     const text = message.trim();
     if (!text || busy || hosted || !claudeOn) return;
     const key = chatId;
     const mapWas = openId.current;
-    const about = aboutNode;
+    // A rework of a draft is about the draft's step, whatever is selected now.
+    const named = aboutId ? nodes.find((n): n is StepNode => n.id === aboutId && n.type === 'step') : undefined;
+    const about = named ?? aboutNode;
     const at = Date.now();
     const id = again ?? uid();
     const said = again ? turns.slice(0, Math.max(0, turns.findIndex((t) => t.id === again) - 1)) : turns;
@@ -1126,9 +1134,9 @@ function Editor() {
     if (claude && !claude.connected) return patchTurn(id, { state: 'error', text: 'Claude Code is not set up on this computer: install it, sign in with "claude", then reload.' }, key);
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setBusy({ kind: 'chat', chars: 0 });
+    setBusy({ kind: 'chat', chars: 0, phase: 'Reading the map' });
     try {
-      const a = await chat(doc(), said, text, about?.id ?? null, ctrl.signal, (p) => { setBusy({ kind: 'chat', chars: p.chars }); if (p.say) patchTurn(id, { text: p.say }, key); }, { site: site?.step });
+      const a = await chat(doc(), said, text, about?.id ?? null, ctrl.signal, (p) => { setBusy({ kind: 'chat', chars: p.chars, phase: p.phase }); if (p.say) patchTurn(id, { text: p.say }, key); }, { site: site?.step });
       if (openId.current !== mapWas) return; // another map took the screen meanwhile (Claude Code started one): the answer is not laid on it
       const now = live.current;
       let next = now;
@@ -1159,13 +1167,39 @@ function Editor() {
       const texts = a.write && /\bvariants\b/i.test(text) ? splitVariants(a.write.text) : [];
       const draft: Draft | undefined = a.write && target ? { id: target.id, instruction: text, variants: texts.length > 1, texts: texts.length > 1 ? texts : [a.write.text], done: true } : undefined;
       const lost = a.write && !target ? 'The text it wrote was for a step that is not on the map: click the card and ask again.' : '';
-      patchTurn(id, { text: [a.say || (change ? 'Done.' : draft ? 'Here is a draft.' : lost ? '' : 'Claude had nothing to add.'), lost].filter(Boolean).join('\n\n'), state: 'done', change, draft }, key);
+      patchTurn(id, { text: [a.say || (change ? 'Done.' : draft ? 'Here is a draft.' : lost ? '' : 'Claude had nothing to add.'), lost].filter(Boolean).join('\n\n'), state: 'done', change, draft, took: Date.now() - at }, key);
     } catch (err) {
       if (ctrl.signal.aborted) patchTurn(id, { state: 'stopped' }, key);
       else patchTurn(id, { state: 'error', text: err instanceof Error && err.message ? err.message : 'Something went wrong. Try again.' }, key);
     } finally {
       setBusy(null);
     }
+  };
+  // The queue: the next message goes once Claude is free; after an error or a Stop it waits for its own Send.
+  useEffect(() => { setQueue([]); }, [chatId]);
+  useEffect(() => {
+    if (busy || !queue.length || !claudeOn) return;
+    const last = turns[turns.length - 1];
+    if (last?.role === 'claude' && (last.state === 'error' || last.state === 'stopped')) return;
+    setQueue((q) => q.slice(1));
+    sendChat(queue[0].text);
+  }, [busy, queue]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sendQueued = (qid: string) => {
+    const q = queue.find((m) => m.id === qid);
+    if (!q || busy) return;
+    setQueue((list) => list.filter((m) => m.id !== qid));
+    sendChat(q.text);
+  };
+  /** The quick reworks of a draft, sent as plain messages about its step, so the thread says what was asked. */
+  const refineDraft = (turnId: string, how: Refine) => {
+    const t = turns.find((x) => x.id === turnId);
+    const dr = t?.role === 'claude' ? t.draft : undefined;
+    const n = dr && nodes.find((x) => x.id === dr.id);
+    if (!dr || n?.type !== 'step') return;
+    const name = n.data.label.replace(/\s+/g, ' ').trim();
+    const msg = { shorter: `Make the draft for "${name}" shorter: the same point in a third fewer words.`, angle: `Write the draft for "${name}" from another angle: a new hook and opening, the same offer.`, variants: `Write 3 variants of the draft for "${name}".` }[how];
+    if (busy) setQueue((q) => [...q, { id: uid(), text: msg }]);
+    else sendChat(msg, undefined, dr.id);
   };
   /** Try again: the answer to that turn is asked for anew. */
   const retryTurn = (turnId: string) => {
@@ -1462,7 +1496,7 @@ function Editor() {
   const starters: Starter[] = site ? [{ label: 'Plan this site: its pages and the sections of each', act: 'send' }, { label: 'What is this site missing?', act: 'send' }]
     : order.length ? [{ label: 'What is missing in this map?', act: 'send' }, { label: 'Where could people drop out?', act: 'send' }, { label: 'Write every empty step', act: 'writeAll' }, { label: 'Add a follow-up sequence after the form', act: 'send' }]
     : NEW_MAP_EXAMPLES.map((label) => ({ label, act: 'fill' }));
-  const busyLabel = !busy ? null : busy.kind === 'map' ? `Claude is drawing your map…${tokens(busy.chars)}` : busy.kind === 'chat' ? `Claude is working…${tokens(busy.chars)}` : 'Claude is writing…';
+  const busyLabel = !busy ? null : busy.kind === 'map' ? `Claude is drawing your map…${tokens(busy.chars)}` : busy.kind === 'chat' ? `${busy.phase}…` : 'Claude is writing…';
   const chatEl = (
     <Chat turns={turns} text={chatText} onText={setChatText} busy={!!busy} working={busy?.kind === 'chat' ? busy : null}
       elsewhere={busy && busy.kind !== 'chat' && !turns.some((t) => t.role === 'claude' && t.state === 'working') ? busyLabel : null}
@@ -1476,7 +1510,8 @@ function Editor() {
       starters={starters} emptySteps={toWrite().length} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn }} hostedLink={hosted ? `${REPO_URL}#quick-start` : null}
       mark={hist.current.seq} since={histFrom.current} undoKeys={`${MOD} Z`} focusAt={chatFocus}
       onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onUndo={undoChat} onKeep={keepChatDraft} onDiscard={(id) => patchTurn(id, { draft: undefined })}
-      onClear={() => setTurns(() => [])} onWriteAll={chatWriteAll}
+      onClear={() => setTurns(() => [])} onWriteAll={chatWriteAll} onRefine={refineDraft}
+      queue={queue} onQueue={(t) => setQueue((q) => [...q, { id: uid(), text: t }])} onUnqueue={(qid) => setQueue((q) => q.filter((m) => m.id !== qid))} onSendQueued={sendQueued}
       onShow={(id) => { if (view === 'feed') pickStep(id); else if (!site) focus(id); else if (sitePages(nodes, site.step).some((x) => x.node.id === id)) setSite({ ...site, page: id }); }} />
   );
   const pill = <AskPill busy={busyLabel} keyHint={!hosted} onOpen={openChat} onStop={stop} />;
@@ -1716,6 +1751,7 @@ function Editor() {
               plan={plan} onPlan={setPlan} nodes={nodes} edges={edges} order={order} onData={patchData} doc={doc} onError={flash}
               onAdd={(n, e) => { setNodes((ns) => [...ns, n]); if (e) setEdges((es) => [...es, e]); }}
               onOpen={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} mark={budget}
+              onBack={() => setView(planFrom.current)} from={{ map: 'the Map', feed: 'the Feed', sim: 'Simulate' }[planFrom.current]}
               claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }} />
           )}
 
@@ -1937,6 +1973,7 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   const { x, y, zoom } = useViewport();
   const far = zoom < FAR;
   useEffect(() => { document.querySelector('.canvas')?.classList.toggle('zoomed-out', far); }, [far]);
+  useEffect(() => { (document.querySelector('.canvas') as HTMLElement | null)?.style.setProperty('--zoom', String(zoom)); }, [zoom]);
   // The dots and the "+" of a card keep their size on screen down to 50% zoom (insert.css: --grow).
   useEffect(() => { document.querySelector<HTMLElement>('.canvas')?.style.setProperty('--grow', String(Math.min(2, Math.max(1, 1 / zoom)))); }, [zoom]);
   if (!far) return null;

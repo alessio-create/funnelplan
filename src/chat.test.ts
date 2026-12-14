@@ -187,3 +187,13 @@ test('a change Claude makes from the chat is laid over the open map: its goal, t
   const drawn = toDoc(more, []);
   assert.equal(keepRest(null, drawn), drawn);
 });
+
+test('the chat asks for formatted, map-specific answers; a draft is read back so it can be reworked; each piece carries its guide', () => {
+  const d = doc();
+  const draft = { id: 'pls', instruction: '', variants: false, texts: ['Subject: Doors open Monday\n\nThe body.'], done: true };
+  const req = chatRequest(d, [you(1, 'write it'), claude(1, 'Here is a draft.', { draft })], 'Shorter', 'pls');
+  assert.match(req.system, /Name a card of the map in \*\*bold\*\* with its exact name/);
+  assert.match(req.system, /at most 3 changes, each naming the card/);
+  assert.match(req.prompt, /\[It wrote a draft that waits for Keep:\nSubject: Doors open Monday\n\nThe body\.\]/);
+  assert.match(req.prompt, /If you write it\. Format: a line "Subject: …".* What works: one reader, one idea, one ask/s);
+});

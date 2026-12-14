@@ -11,7 +11,7 @@ export type Kind = (typeof KIND_KEYS)[number];
 export const KIND_COLOR: Record<Kind, Color> = {
   start: 'green', ad: 'blue', social: 'pink', content: 'gray', email: 'blue', message: 'orange', page: 'yellow',
   form: 'yellow', call: 'red', booking: 'green', payment: 'green', community: 'pink', data: 'gray',
-  system: 'gray', task: 'blue', goal: 'red',
+  system: 'gray', task: 'blue', goal: 'green',
 };
 /** Which answer an arrow carries: "Yes" (or the Italian "Sì") / "No" / neither. One rule for health, order, Feed and simulation. */
 export const answerOf = (label: unknown): 'yes' | 'no' | null =>
@@ -720,7 +720,8 @@ function cleanNode(raw: unknown): AppNode | null {
       return {
         id, type: 'step', position,
         data: asChannel(compact({
-          label: str(d.label), kind: kind(d.kind), color: color(d.color),
+          // A goal was red until 14/12/2026: red now means people lost, so a red goal comes back green.
+          label: str(d.label), kind: kind(d.kind), color: kind(d.kind) === 'goal' && d.color === 'red' ? 'green' : color(d.color),
           sections: sectionList(d.sections), page: pageRef(d.page), fires: lines(d.fires, 8, 80),
           note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, fields: fields(d.fields), emoji: str(d.emoji, 8) || undefined,
           done: d.done === true ? true : undefined,

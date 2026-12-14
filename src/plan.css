@@ -7,13 +7,15 @@
 .main > .plan { position: absolute; inset: 0; z-index: 9; overflow-y: auto; background: var(--bg); scroll-padding: 64px 0 24px; }
 /* The verdict: one line that stays under the top bar, on the column's edges. It leads to the totals it sums up. */
 .plan .plan-verdict { position: sticky; top: 0; z-index: 3; background: var(--bg); border-bottom: 1px solid var(--line); }
-.plan .plan-verdict > * { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 840px; min-height: 40px; margin: 0 auto; padding: 0 24px; border: 0; background: none; font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: left; color: var(--text); }
-.plan .plan-verdict > p { font-weight: 400; color: var(--muted); }
+.plan .plan-verdict-row { display: flex; align-items: center; gap: 4px; max-width: 840px; min-height: 40px; margin: 0 auto; padding: 0 8px 0 16px; }
+.plan .plan-back { flex: none; }
+.plan .plan-verdict-row > :not(.plan-back) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 40px; margin: 0; padding: 0 16px 0 8px; border: 0; background: none; font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: left; color: var(--text); }
+.plan .plan-verdict-row > p { font-weight: 400; color: var(--muted); }
 .plan .plan-verdict-text { flex: 1; min-width: 0; }
 .plan .plan-verdict-hint { font-weight: 400; color: var(--muted); }
 .plan .plan-verdict-go { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
-.plan .plan-verdict > button:hover .plan-verdict-go { color: var(--text); }
-.plan .plan-verdict > button:focus-visible { outline-offset: -3px; }
+.plan .plan-verdict-row > button:not(.plan-back):hover .plan-verdict-go { color: var(--text); }
+.plan .plan-verdict-row > button:focus-visible { outline-offset: -3px; }
 .plan .plan-verdict .short { color: #e9b949; }
 .plan .plan-verdict .ok { color: #3fbf7f; }
 /* The Plan has its own Claude button (the strategy): the bar that draws and changes the map waits on the other views, so nothing floats over a number. */

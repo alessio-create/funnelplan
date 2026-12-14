@@ -18,6 +18,8 @@
 /* The line pointed at rises above the others (its full label too), and the two cards it joins light up. */
 .react-flow__edges svg:has(.ed.hot) { z-index: 1 !important; }
 .canvas.zoomed-out .ed.hot .react-flow__edge-textwrapper { display: inline; }
+/* A Yes or a No is the meaning of its arrow: under 50% it stays, grown so it reads as it does at 55%. */
+.canvas.zoomed-out .ed:is(.yes, .no) .react-flow__edge-textwrapper { display: inline; transform-box: fill-box; transform-origin: center; scale: calc(0.55 / max(var(--zoom, 0.5), 0.1)); }
 /* The ring is 1px of the strong hairline: far quieter than a selection, which is white with a 3px halo. */
 .ed-lit { position: absolute; top: 0; left: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-strong); pointer-events: none; }
 /* Not named .diamond: that is the decision's own shape (styles.css), and its fill and its 18px inset came along with the name. */

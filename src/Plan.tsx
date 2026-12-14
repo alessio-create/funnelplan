@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, UserPlus } from 'lucide-react';
+import { ArrowDown, ArrowLeft, UserPlus } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import {
   COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, hasCalendar, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
@@ -23,6 +23,8 @@ type Props = {
   onData: (id: string, patch: Partial<StepData>) => void;
   /** A new channel on the map, with its arrow from the start when there is one. */
   onAdd: (node: StepNode, edge?: AppEdge) => void;
+  /** Back to the view the Plan was opened from (`from` names it), like the calendar and the site board. */
+  onBack: () => void; from: string;
   /** Show a step on the Map, with its panel. */
   onOpen: (id: string) => void;
   /** The rows to show and mark: the paid channels whose budget was asked for on the Map. at: when, so asking again marks again. */
@@ -160,12 +162,15 @@ export default function PlanView(p: Props) {
     <div className="plan">
       {/* The verdict first: one line that stays under the top bar and leads to the totals it sums up. */}
       <div className="plan-verdict">
+        <div className="plan-verdict-row">
+        <button type="button" className="ghost plan-back" onClick={p.onBack}><ArrowLeft size={15} /> Back to {p.from}</button>
         {channels.length > 0
           ? <button type="button" onClick={() => totals.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Go to the totals">
             <span className="plan-verdict-text">{verdict}{f.target === null && <span className="plan-verdict-hint"> · no target set</span>}</span>
             <span className="plan-verdict-go">Totals <ArrowDown size={13} /></span>
           </button>
           : <p>No forecast yet: add a channel that brings people in.</p>}
+        </div>
       </div>
       <div className="plan-inner">
         <section aria-label="The project">
