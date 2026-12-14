@@ -85,6 +85,8 @@ button:disabled { opacity: 0.45; cursor: default; }
   border: 1px dashed color-mix(in oklab, var(--a) 45%, var(--line));
 }
 .lane.selected { border-style: solid; border-color: var(--a); }
+/* The title's place is worked out so that no card covers it (flow.ts: laneTitleShift). */
+.lane-title { width: max-content; max-width: 100%; }
 .lane-label {
   display: inline-block; padding: 3px 9px; border-radius: 7px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; white-space: pre-line; line-height: 1.5;
 }

@@ -478,3 +478,19 @@ test('any drag on any starter map gives a sound map or a refusal in plain words'
     assert.ok(Math.abs(moved.x - 100) > 38 || Math.abs(moved.y) > 26, `still on the label: ${JSON.stringify(moved)}`);
   });
 }
+
+test('a lane title is never under a card: it slides along the top strip, then sits above the edge', async () => {
+  const { laneTitleShift } = await import('./flow.ts');
+  const lane = { x: 100, y: 100, w: 600, h: 300 };
+  assert.deepEqual(laneTitleShift(lane, 'Follow up', []), { x: 0, y: 0 }, 'nothing in the way: its usual place');
+  assert.deepEqual(laneTitleShift(lane, 'Follow up', [{ x: 400, y: 90, w: 264, h: 120 }]), { x: 0, y: 0 }, 'a card further right leaves it alone');
+  const past = laneTitleShift(lane, 'Follow up', [{ x: 90, y: 90, w: 264, h: 120 }]);
+  assert.deepEqual(past, { x: 90 + 264 + 8 - 116, y: 0 }, 'a card over it: right after that card, on the same strip');
+  // Three cards inside the lane, along its top strip: the strip is taken, the band above the edge is free.
+  const above = laneTitleShift(lane, 'Follow up', [{ x: 105, y: 106, w: 264, h: 120 }, { x: 375, y: 106, w: 264, h: 120 }, { x: 645, y: 106, w: 264, h: 120 }]);
+  assert.ok(above.y < -20 && above.x === 0, `the strip is full: above the edge, at the left (${JSON.stringify(above)})`);
+  const wall = [{ x: 0, y: 0, w: 900, h: 300 }];
+  assert.deepEqual(laneTitleShift(lane, 'Follow up', wall), { x: 0, y: 0 }, 'nowhere free: it stays where people look for it');
+  const two = laneTitleShift(lane, 'Launch\n8 weeks', [{ x: 90, y: 128, w: 264, h: 120 }]);
+  assert.ok(two.x > 0, 'a two-line title is taller: a card just under the first line is in its way');
+});

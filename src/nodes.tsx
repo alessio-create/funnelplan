@@ -7,7 +7,7 @@ import {
 import { useSim } from './simStore.ts';
 import './calendar.css';
 import { platformOf } from './platforms.ts';
-import { TAB_UP, frames as frameBoxes, type Box } from './flow.ts';
+import { TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
@@ -275,13 +275,25 @@ export const Decision = memo(function Decision({ id, data, selected }: NodeProps
 
 export const Lane = memo(function Lane({ id, data, selected }: NodeProps<LaneNode>) {
   const ip = useContext(InPlace);
+  // The title is never under a card or a note: it moves along the lane's top strip, then above its edge (flow.ts: laneTitleShift).
+  const shift = useNodesStore((s) => {
+    const me = s.nodes.find((n) => n.id === id);
+    if (!me) return '0px, 0px';
+    const lane = { x: me.position.x, y: me.position.y, ...sizeOf(me as AppNode) };
+    const near = s.nodes.filter((n) => n.type !== 'lane' && !n.hidden).map((n) => ({ x: n.position.x, y: n.position.y, ...sizeOf(n as AppNode) }))
+      .filter((b) => b.y < lane.y + 60 && b.y + b.h > lane.y - 60 && b.x < lane.x + lane.w && b.x + b.w > lane.x);
+    const p = laneTitleShift(lane, data.label, near);
+    return `${p.x}px, ${p.y}px`;
+  });
   return (
     <>
       <NodeResizer isVisible={selected} minWidth={160} minHeight={80} color={COLORS[data.color]} />
       <div className={`lane${selected ? ' selected' : ''}`} style={accent(COLORS[data.color])}>
-        {ip.editing === id
-          ? <InlineText className="lane-label lane-edit" value={data.label} label="Lane title" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
-          : <div className="lane-label">{data.label}</div>}
+        <div className="lane-title" style={{ transform: `translate(${shift})` }}>
+          {ip.editing === id
+            ? <InlineText className="lane-label lane-edit" value={data.label} label="Lane title" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
+            : <div className="lane-label">{data.label}</div>}
+        </div>
       </div>
     </>
   );

@@ -914,3 +914,23 @@ export function plusSpot(points: XY[], label?: { x: number; y: number; w: number
   }
   return partWay(points, 0.5);
 }
+
+/**
+ * Where a lane's title sits so that no card or note covers it. Its usual place is the lane's top left; when something
+ * lies over that it moves right along the lane's top strip, past what is in the way; when the whole strip is taken it
+ * sits just above the lane's top edge, and moves right there too. The answer is the shift from the usual place
+ * (0, 0 when nothing is free at all: then it stays where people look for it).
+ */
+export function laneTitleShift(lane: Box, label: string, solid: Box[]): XY {
+  const rows = label.split('\n');
+  const w = Math.min(Math.max(...rows.map((r) => r.length)) * 7.6 + 18, lane.w - 32), h = rows.length * 16.5 + 6;
+  const x0 = lane.x + 16, y0 = lane.y + 12, end = lane.x + lane.w - 16;
+  for (const y of [y0, lane.y - h - 6]) {
+    for (let x = x0, tries = 0; x + w <= end && tries < 16; tries++) {
+      const hit = solid.find((c) => x < c.x + c.w + 6 && c.x - 6 < x + w && y < c.y + c.h + 4 && c.y - 4 < y + h);
+      if (!hit) return { x: x - x0, y: y - y0 };
+      x = hit.x + hit.w + 8;
+    }
+  }
+  return { x: 0, y: 0 };
+}
