@@ -26,7 +26,7 @@ import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, unt
 import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
-import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
+import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter } from './Chat.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
@@ -779,7 +779,8 @@ function Editor() {
       const now = live.current;
       let next = now;
       if (a.map) {
-        const d = toDoc(a.map, now.nodes);
+        // Laid over the open map, never in its place: its goal, its topic and its plan stay as they are.
+        const d = keepRest(doc(), toDoc(a.map, now.nodes));
         if (d.nodes.some((n) => n.type === 'step' || n.type === 'decision')) {
           if (a.map.name?.trim()) setName(d.name);
           if (d.description) setDescription(d.description);

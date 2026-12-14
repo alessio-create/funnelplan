@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { capTurns, chat, chatKey, chatRequest, describeChange, parseChat, sayOf, storedTurns, toDoc, type AiMap, type ChatTurn } from './studio.ts';
+import { capTurns, chat, chatKey, chatRequest, describeChange, keepRest, parseChat, sayOf, storedTurns, toDoc, type AiMap, type ChatTurn } from './studio.ts';
 import type { StepData } from './model.ts';
 
 const doc = () => ({ ...TEMPLATES.find((t) => t.id === 'flow')!.build(), goal: 'Pre-orders before launch day', topic: 'A map tool for marketers' });
@@ -168,4 +168,22 @@ test('a change to the map is told in words and counts', () => {
   assert.equal(describeChange(before, toDoc(rewired, d.nodes)), 'Rewired the arrows: -1 arrow');
   // Drawn on an empty map.
   assert.equal(describeChange({ nodes: [], edges: [] }, toDoc(aiMap(), [])), `Drew the map: ${d.nodes.length} steps, ${d.edges.length} arrows`);
+});
+
+test('a change Claude makes from the chat is laid over the open map: its goal, topic and plan are still there', () => {
+  const open = { ...doc(), plan: { audience: 'Marketing leads', target: 120, days: 45 } };
+  const more = aiMap(open);
+  more.name = 'Pre-launch engine, with a webinar';
+  more.nodes.push({ id: 'web', label: 'Free webinar', kind: 'content', description: 'A live session', platform: '', sections: [] });
+  more.edges.push({ source: 'lp1', target: 'web', label: '', dashed: false });
+  const answer = parseChat({ text: '', structured: { say: 'Added a webinar.', map: more, write: null } });
+  const after = keepRest(open, toDoc(answer.map!, open.nodes));
+  assert.equal(after.goal, 'Pre-orders before launch day');
+  assert.equal(after.topic, 'A map tool for marketers');
+  assert.deepEqual(after.plan, { audience: 'Marketing leads', target: 120, days: 45 });
+  assert.equal(after.name, 'Pre-launch engine, with a webinar');
+  assert.equal(after.nodes.length, open.nodes.length + 1);
+  // A map drawn with nothing open is the whole map.
+  const drawn = toDoc(more, []);
+  assert.equal(keepRest(null, drawn), drawn);
 });
