@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, ExternalLink, FileText, GalleryHorizontalEnd, Image, Keyboard, Megaphone,
-  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Sparkles, Square, Trash2, Type, Undo2, Video, X, type LucideIcon,
+  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Sparkles, Square, Trash2, TriangleAlert, Type, Undo2, Video, X, type LucideIcon,
 } from 'lucide-react';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
@@ -22,7 +22,10 @@ const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
 };
 const STATUS_NAMES: Record<PostStatus, string> = { idea: 'Idea', draft: 'Draft', ready: 'Ready', out: 'Out' };
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** A day's cell shows three chips at most: with more posts than that, two and "+N". */
+/**
+ * A day's cell shows the posts it has room for at 24px each (calendar.css): two where the row is short, three where it
+ * is tall, and "+N" beside the day's number for the rest. One post, or two in a tall row, read on two lines.
+ */
 const LIMIT = 3;
 
 const monthOf = (day: string) => `${day.slice(0, 7)}-01`;
@@ -91,6 +94,8 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
   const [instruction, setInstruction] = useState('');
   const [ghost, setGhost] = useState<Post[] | null>(null);
   const [planning, setPlanning] = useState(false);
+  // A request to Claude that failed: its real message stays where it was asked (the bar for a plan, the post's Claude row), with the way to ask again, until it is dismissed.
+  const [fail, setFail] = useState<({ plan: true } | { plan?: undefined; s: Sel; text: string }) & { message: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -141,12 +146,13 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     claude.setBusy(true);
     draftFor.current = s;
     setInstruction('');
+    setFail(null);
     setDraft({ id: s.id, instruction: text, variants: false, texts: [''], done: false });
     try {
       const full = await writePost(doc(), s.step, s.id, text, ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
       setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
     } catch (err) {
-      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) setFail({ s, text, message: err instanceof StudioError ? err.message : 'Something went wrong while writing.' });
       // Stopped half way: what came so far stays in the preview, to keep or discard.
       setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
     } finally {
@@ -167,12 +173,13 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     claude.setBusy(true);
     setPlanning(true);
     setGhost(null);
+    setFail(null);
     try {
       const list = await planPosts(doc(), node.id, ctrl.signal, today);
       setGhost(list);
       if (!list.some((p) => monthOf(p.date) === month)) go(monthOf(list[0].date)); // the month where the plan starts
     } catch (err) {
-      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while planning.');
+      if (!ctrl.signal.aborted) setFail({ plan: true, message: err instanceof StudioError ? err.message : 'Something went wrong while planning.' });
     } finally {
       claude.setBusy(false);
       setPlanning(false);
@@ -227,7 +234,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}`,
   ].filter(Boolean).join(' · ');
 
-  const chip = (it: Item, more = false) => {
+  const chip = (it: Item, more = '') => {
     const { p, n } = it;
     const Icon = p.format ? FORMATS[p.format].icon : CircleDashed;
     const status = p.status ?? 'idea';
@@ -235,12 +242,12 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}`;
     // Proposed by Claude, not on the calendar yet: dashed ("not yet"), and nothing to open or drag.
     if (it.ghost) return (
-      <span key={`ghost-${p.id}`} className={`cal-chip ghost${more ? ' more' : ''}`} title={`Proposed by Claude: ${label}`}>
+      <span key={`ghost-${p.id}`} className={`cal-chip ghost${more}`} title={`Proposed by Claude: ${label}`}>
         <Icon size={12} strokeWidth={1.9} /><span className="cal-title">{p.title}</span>
       </span>
     );
     return (
-      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more ? ' more' : ''}`} title={label} aria-label={label} aria-pressed={on}
+      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
         draggable onDragStart={(e) => { drag.current = { step: n.id, id: p.id }; e.dataTransfer.setData('text/plain', p.title); e.dataTransfer.effectAllowed = 'move'; }}
         onDragEnd={() => { drag.current = null; setOver(null); }}
         onClick={(e) => { e.stopPropagation(); open(it); }}>
@@ -272,6 +279,10 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
               <span className="kind">{all ? `${channels.length} channel${channels.length === 1 ? '' : 's'}` : `${trafficOf(node.data.kind)} · ${KINDS[node.data.kind].name}`}</span>
             </span>
             <span className="cal-stats" role="status">{says}</span>
+            {/* What the dot at the end of a post means. With a post open its panel names the four, so the legend steps aside. */}
+            <span className="cal-legend" role="group" aria-label="The status of a post">
+              {POST_STATUSES.map((s) => <span key={s}><i className={`cal-st ${s}`} /> {STATUS_NAMES[s]}</span>)}
+            </span>
           </div>
           <div className="cal-row">
             <div className="cal-nav">
@@ -290,7 +301,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                 <input type="date" value={win.start} min="2000-01-01" max="2199-12-31" onChange={(e) => { const start = validDay(e.target.value); if (start) onPlan({ ...plan, start }); }} />
               </label>
               <span className="mark">to {shortDay(win.last)}, {plan.days ?? 30} days</span>
-              {plan.start
+              {plan.start && plan.start !== today
                 ? <button className="ghost small" title="The window opens today again, and moves with it" onClick={() => onPlan(compact({ ...plan, start: undefined }))}>Use today</button>
                 : <span className="mark">from today</span>}
             </div>
@@ -303,21 +314,25 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
             <div key={w} role="row" className="cal-week">
               {days.slice(w * 7, w * 7 + 7).map((day) => {
                 const items = byDay.get(day) ?? [];
-                const cut = items.length > LIMIT ? LIMIT - 1 : LIMIT;
+                const more = (shown: number) => items.length > shown && (
+                  <button className={`cal-more m${shown}`} aria-label={`${items.length - shown} more post${items.length - shown === 1 ? '' : 's'} on ${longDay(day)}: open the day`} onClick={() => setDayList(day)}>+{items.length - shown}</button>
+                );
                 const edge = day === win.start ? 'Plan starts' : day === win.last ? 'Plan ends' : '';
                 return (
                   <div key={day} role="gridcell" data-day={day} tabIndex={day === focus ? 0 : -1}
-                    className={`cal-day${inMonth(day) ? '' : ' out'}${day === today ? ' today' : ''}${day >= win.start && day <= win.last ? ' in' : ''}${items.length ? ' has' : ''}${day === over ? ' over' : ''}${day === focus ? ' focus' : ''}`}
+                    className={`cal-day${inMonth(day) ? '' : ' out'}${day === today ? ' today' : ''}${day >= win.start && day <= win.last ? ' in' : ''}${items.length ? ` has p${Math.min(items.length, LIMIT)}` : ''}${day === over ? ' over' : ''}${day === focus ? ' focus' : ''}`}
                     aria-label={`${longDay(day)}${day === today ? ', today' : ''}${edge ? `, the ${edge.toLowerCase()}` : ''}, ${items.length} post${items.length === 1 ? '' : 's'}`}
                     onFocus={() => setFocus(day)} onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) addPost(day); }} {...dropOn(day)}>
                     <div className="cal-day-head">
                       <span className="cal-wd">{dayLabel(day).split(' ')[0]}</span>
-                      <span className="cal-num">{dateOf(day).getDate()}</span>
+                      {/* A day of another month says which: its number is as readable as the others. */}
+                      <span className="cal-num">{inMonth(day) ? dateOf(day).getDate() : shortDay(day)}</span>
                       {edge && <span className="cal-edge">{edge}</span>}
+                      <span className="spacer" />
+                      {more(LIMIT - 1)}{more(LIMIT)}
                       <button className="cal-add" aria-label={`Add a post on ${longDay(day)}`} title="Add a post here" onClick={() => addPost(day)}><Plus size={12} /></button>
                     </div>
-                    {items.map((it, i) => chip(it, i >= cut))}
-                    {items.length > cut && <button className="cal-more" aria-label={`${items.length - cut} more posts on ${longDay(day)}: open the day`} onClick={() => setDayList(day)}>+{items.length - cut}</button>}
+                    {items.map((it, i) => chip(it, i >= LIMIT ? ' more' : i === LIMIT - 1 ? ' third' : ''))}
                   </div>
                 );
               })}
@@ -329,7 +344,16 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
 
         <div className="cal-dock">
           {/* While Claude's plan waits, its question takes the bar's place: keep the posts, or not. */}
-          {planning || ghost ? (
+          {fail?.plan ? (
+            <div className="cal-proposal cal-fail" role="alert">
+              <TriangleAlert size={14} />
+              <span className="cal-proposal-text">{fail.message}</span>
+              <span className="cal-proposal-actions">
+                <button className="ghost small" disabled={claude.busy} onClick={runPlan}><RotateCcw size={13} /> Try again</button>
+                <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
+              </span>
+            </div>
+          ) : planning || ghost ? (
             <div className="cal-proposal" role="region" aria-label="Claude's plan of posts" aria-live="polite">
               <Sparkles size={14} />
               <span className="cal-proposal-text">
@@ -404,6 +428,13 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                 </div>
                 <div className="se-meta"><span className="num">{(selPost.body ?? '').split(/\s+/).filter(Boolean).length} words · {(selPost.body ?? '').length.toLocaleString('en-US')} of 5,000 characters</span></div>
                 {draft?.id === selPost.id && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
+                {fail && !fail.plan && fail.s.id === selPost.id && (
+                  <div className="cal-fail" role="alert">
+                    <span className="cal-fail-text">{fail.message}</span>
+                    <button className="ghost small" disabled={claude.busy} onClick={() => runWrite(fail.s, fail.text)}><RotateCcw size={13} /> Try again</button>
+                    <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
+                  </div>
+                )}
                 <div className="se-claude">
                   <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
                     placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
