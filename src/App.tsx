@@ -92,13 +92,20 @@ function loadDisplay(): Display {
   try { return { ...ALL_SHOWN, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') }; } catch { return ALL_SHOWN; }
 }
 
-/** The map this browser had open. One saved before maps had ids gets its id here, once: the next save keeps it. */
+/**
+ * The map this browser had open, or an empty one (the start screen takes it from there). A map with no id yet (saved
+ * before maps had ids, or the first empty one) gets its id here and it is written down at once, so a reload before the
+ * first autosave does not give the same map a second id.
+ */
 function loadSaved(): MapDoc & { id: string } {
+  let d: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) { const d = sanitize(JSON.parse(raw)); return { ...d, id: d.id ?? newMapId(), nodes: untangle(d.nodes) }; }
-  } catch { /* fall through to an empty map: the start screen takes it from there */ }
-  return { version: 1, id: newMapId(), name: 'Untitled map', nodes: [], edges: [] };
+    if (raw) d = sanitize(JSON.parse(raw));
+  } catch { /* not a map: the empty one stays */ }
+  const open = { ...d, id: d.id ?? newMapId(), nodes: untangle(d.nodes) };
+  if (!d.id) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(open)); } catch { /* storage full or blocked */ }
+  return open;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'map';

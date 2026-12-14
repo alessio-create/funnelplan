@@ -36,7 +36,9 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
     return true;
   };
   const finish = () => {
-    if (cancelled.current || !save()) setDraft(sent.current);
+    // Put back what was there (Escape, an emptied name, nothing changed): at once in `now` too, because the field may
+    // go away before it draws again (the row closes, the bar gets its button back) and must not save what was dropped.
+    if (cancelled.current || !save()) { setDraft(sent.current); now.current.draft = sent.current; }
     cancelled.current = false;
     onDone?.();
   };
