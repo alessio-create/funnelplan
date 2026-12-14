@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode, type ToggleEvent } from 'react';
 import { Activity, ExternalLink } from 'lucide-react';
-import { compact, type AppEdge, type AppNode, type DecisionNode, type Niche, type Plan, type Reach, type StepData, type StepNode } from './model.ts';
+import { capturesLead, compact, isThankYou, type AppEdge, type AppNode, type DecisionNode, type Kind, type Niche, type Plan, type Reach, type StepData, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench, type Bench } from './benchmarks.ts';
 import { EXAMPLE_DAYS, REACH_KINDS, rateOf, reachMode, reachOf, sourceOf, type Field, type Rate } from './sim.ts';
 import { count, pct } from './planText.ts';
@@ -193,6 +193,29 @@ export function RateDays({ node, niche, onData, rate = true }: {
   );
 }
 
+// The steps where people can leave their contact: these get the switch (a list too: the people on it are contacts once
+// it is on). An email, a message or a call needs a lead instead.
+const LEAD_SWITCH: Kind[] = ['page', 'form', 'booking', 'payment', 'community', 'data'];
+const KIND_WORD: Partial<Record<Kind, string>> = { data: 'list' };
+/**
+ * "People leave their contact here": on or off, with the default for this step under it. Choosing the default again
+ * clears the step's own choice, so the step follows its default from then on (a page that gets a form section, say).
+ */
+function LeadSwitch({ node, onData }: { node: StepNode; onData: (patch: Partial<StepData>) => void }) {
+  const d = node.data;
+  const usual = capturesLead({ type: 'step', data: { ...d, lead: undefined } });
+  const what = d.kind === 'page' ? (isThankYou(node) ? 'a thank-you page' : usual ? 'a page with a form section' : 'a page') : `a ${KIND_WORD[d.kind] ?? d.kind}`;
+  return (
+    <div className="lead-switch">
+      <label>
+        <span><b>People leave their contact here</b><small>They become leads: only a lead can get an email, a message or a call.</small></span>
+        <input type="checkbox" className="switch" checked={capturesLead(node)} onChange={(e) => onData({ lead: e.target.checked === usual ? undefined : e.target.checked })} />
+      </label>
+      <span className="mark">{d.lead === undefined ? `${usual ? 'on' : 'off'}: the default for ${what}` : `yours · the default for ${what} is ${usual ? 'on' : 'off'}`}</span>
+    </div>
+  );
+}
+
 /** The Simulation tab of the side panel: what the piece brings in (when it can), what moves on, how long it takes. */
 export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
   node: StepNode | DecisionNode; nodes: AppNode[]; edges: AppEdge[]; plan: Plan; onData: (patch: Partial<StepData>) => void; simOn: boolean; onSim: () => void;
@@ -208,6 +231,7 @@ export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
       </p>
       {channel && <ReachFields node={node} nodes={nodes} edges={edges} plan={plan} onData={onData} />}
       <RateDays node={node} niche={niche} onData={onData} rate={!channel} />
+      {LEAD_SWITCH.includes(node.data.kind) && <LeadSwitch node={node} onData={onData} />}
       {!simOn && <button className="ghost" onClick={onSim}><Activity size={14} /> Run the simulation</button>}
     </section>
   );

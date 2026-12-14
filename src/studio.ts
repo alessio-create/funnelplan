@@ -119,6 +119,7 @@ Rules:
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
+- An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
 - For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.
 - Write in the language the person used.`;

@@ -11,9 +11,9 @@ const PLAY_MS = 20000;
 const MIN_VISIBLE_MS = 700;
 
 export function resetSim(result: SimResult | null) {
-  if (!result) return simStore.set({ t: 0, counts: null, entered: 0, converted: 0 });
+  if (!result) return simStore.set({ t: 0, counts: null, entered: 0, converted: 0, leads: 0 });
   const v = visitsAt(result, 0);
-  simStore.set({ t: 0, counts: v.seen, entered: v.entered, converted: v.converted });
+  simStore.set({ t: 0, counts: v.seen, entered: v.entered, converted: v.converted, leads: v.leads });
 }
 
 export function SimClock({ result, days, playing, speed, onEnd }: { result: SimResult; days: number; playing: boolean; speed: number; onEnd: () => void }) {
@@ -25,7 +25,7 @@ export function SimClock({ result, days, playing, speed, onEnd }: { result: SimR
       const t = Math.min(days, simStore.get().t + ((now - last) / PLAY_MS) * days * speed);
       last = now;
       const v = visitsAt(result, t);
-      simStore.set({ t, counts: v.seen, entered: v.entered, converted: v.converted });
+      simStore.set({ t, counts: v.seen, entered: v.entered, converted: v.converted, leads: v.leads });
       if (t >= days) return onEnd();
       raf = requestAnimationFrame(tick);
     };
@@ -107,7 +107,7 @@ type BarProps = {
 };
 
 export function SimBar({ people, days, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan }: BarProps) {
-  const { t, entered, converted } = useSim();
+  const { t, entered, converted, leads } = useSim();
   const pct = entered ? (converted / entered) * 100 : 0;
   return (
     <div className="simwrap">
@@ -125,6 +125,7 @@ export function SimBar({ people, days, speed, playing, onPeople, onDays, onSpeed
         {!blocked && <div className="sim-read">
           <span className="mono">Day {Math.floor(t)} / {days}</span>
           <span><b>{entered.toLocaleString()}</b> in</span>
+          <span title="People who left their contact: only they can get an email, a message or a call"><b>{leads.toLocaleString()}</b> leads</span>
           <span className="sim-conv"><b>{converted.toLocaleString()}</b> converted · {pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)}%</span>
         </div>}
         <div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} />
