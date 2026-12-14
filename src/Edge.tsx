@@ -1,17 +1,74 @@
-import { memo, useMemo, useState, type CSSProperties } from 'react';
-import { EdgeLabelRenderer, EdgeText, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
+import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { EdgeLabelRenderer, EdgeText, Position, useInternalNode, useViewportStore, type Edge, type EdgeProps } from '@xyflow/react';
 import { COLORS, answerOf, type AppEdge, type AppNode } from './model.ts';
 import { sizeOf } from './flow.ts';
-import { direct, makeRouter, trace, type Box, type Pt, type Route, type Side } from './routes.ts';
+import { direct, makeRouter, trace, type Box, type Pt, type Route, type Side, type Spacing } from './routes.ts';
 import './edges.css';
 
 /*
  * The line between two cards. routes.ts says where it runs; this file draws it: a thick line in the colour of the card
  * it leaves, its corners cut at 45 degrees, a ring where it leaves and an arrowhead where it arrives.
  */
-const HEAD = [12, 6]; // the arrowhead's length and half its width
-const path = (pts: Pt[]) => trace(pts, (_i, before, after) => Math.min(10, before / 2, after / 2));
-const SPACING = { port: 10, pitch: 6, stub: 18 }; // px between arrows on one side of a card, between lines that run side by side, and of straight line out of a card and into one
+
+/** The line settings (Display, Lines), kept per browser. weight: how thick a line is, in px. gap: px between a card's edge and where its line starts and where its arrowhead ends. */
+export type Lines = { weight: number; gap: number };
+const LINES: Lines = { weight: 3, gap: 0 };
+const LINES_KEY = 'sitemap-studio:lines';
+const within = (v: unknown, lo: number, hi: number, or: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
+function loadLines(): Lines {
+  try {
+    const s = JSON.parse(localStorage.getItem(LINES_KEY) ?? '{}');
+    return { weight: within(s.weight, 1, 6, LINES.weight), gap: within(s.gap, 0, 10, LINES.gap) };
+  } catch { return LINES; }
+}
+let lines = loadLines();
+const subs = new Set<() => void>();
+const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+function setLines(next: Lines) {
+  lines = next;
+  try { localStorage.setItem(LINES_KEY, JSON.stringify(next)); } catch { /* storage full or blocked */ }
+  subs.forEach((f) => f());
+}
+export const useLines = () => useSyncExternalStore(sub, () => lines);
+
+/** The Lines section of the Display menu. */
+export function LineSettings() {
+  const set = useLines();
+  const slider = (key: keyof Lines, label: string, min: number, max: number, step: number) => (
+    <label className="pop-range">
+      <b>{label}</b>
+      <input type="range" min={min} max={max} step={step} value={set[key]} onChange={(e) => setLines({ ...set, [key]: Number(e.target.value) })} />
+      <output className="mono">{set[key]}px</output>
+    </label>
+  );
+  return (
+    <div className="pop-section">
+      <div className="pop-head">
+        <div className="pop-label">Lines</div>
+        <button className="pop-reset" disabled={set.weight === LINES.weight && set.gap === LINES.gap} onClick={() => setLines(LINES)}>Reset</button>
+      </div>
+      {slider('weight', 'Weight', 1, 6, 0.5)}
+      {slider('gap', 'Gap from the card', 0, 10, 1)}
+    </div>
+  );
+}
+
+const FAR = 1.7; // under 50% zoom (.canvas.zoomed-out) the arrowheads grow by this much, so direction still reads
+const CUT = 10; // how far before and after a corner the line leaves the straight
+/**
+ * Everything on a line follows from its weight w, so nothing collides at 6px and nothing vanishes at 1px. At 3px: an
+ * arrowhead 12 long and 12 wide, a ring of 9px, dashes of 8 with 6 between, ports an arrowhead apart, lines side by
+ * side 6px apart. The stub holds the gap, the arrowhead at its largest and 6px of line behind it: a corner is never in
+ * the head or right behind it.
+ */
+function measures({ weight: w, gap }: Lines) {
+  const half = w + 3; // half the arrowhead's width
+  const len = 2 * half; // its length
+  const [r, rim] = [2.1 + w / 2, 1.5 + w / 6]; // the ring: the radius of its stroke, and the stroke
+  const spacing: Spacing = { port: 2 * half, pitch: w + 3, stub: Math.round(gap + FAR * len + 6) };
+  return { half, len, r, rim, out: r + rim / 2, dash: 5 + w, space: 4.5 + w / 2, spacing };
+}
+
 const route = makeRouter();
 
 type Data = { dashed: boolean; tree?: boolean; full?: string; route?: Route; c?: string };
@@ -24,7 +81,7 @@ const TONE = { yes: COLORS.green, no: COLORS.red } as const;
  * room for each other) and the colour of the card it leaves. An answer (Yes, No) takes its own colour.
  * The lines keep off every card, decision, note and lane of `nodes` that is not hidden.
  */
-export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?: string } })[]) {
+export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?: string } })[], set: Lines) {
   const boxes = new Map<string, Box & { color: string }>();
   const notes: Box[] = [];
   const lanes: Box[] = [];
@@ -39,7 +96,7 @@ export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?:
   const routes = route([...boxes.values(), ...notes], edges.map((e) => ({
     id: e.id, source: e.source, target: e.target, sourceSide: side(e.sourceHandle), targetSide: side(e.targetHandle),
     tree: e.className === 'tree' || undefined, label: typeof e.label === 'string' && e.label ? 14 + 6.4 * e.label.length : 0,
-  })), lanes, SPACING);
+  })), lanes, measures(set).spacing);
   return edges.map((e) => {
     const answer = answerOf(e.data?.full);
     const data: Data = { dashed: !!e.data?.dashed, ...e.data, tree: e.className === 'tree' || undefined, route: routes.get(e.id), c: answer ? TONE[answer] : boxes.get(e.source)?.color };
@@ -57,38 +114,65 @@ function Lit({ id }: { id: string }) {
 
 /** Nothing of it changed: the same route (the router hands back the same object), the same words, state and colours. */
 const same = (a: object = {}, b: object = {}) => Object.keys({ ...a, ...b }).every((k) => k === 'data' || (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+const span = (p: Pt, q: Pt) => Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+const along = (p: Pt, u: Pt, by: number): Pt => ({ x: p.x + u.x * by, y: p.y + u.y * by });
+const at = (p: Pt) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
 
 const RouteEdge = memo(function RouteEdge({ source, target, data, label, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, interactionWidth = 20 }: EdgeProps<Edge<Data>>) {
   const [hot, setHot] = useState(false);
+  const set = useLines();
+  const far = useViewportStore((s) => s.transform[2] < 0.5);
   const { tree, dashed, full, c = '#8b8b8b' } = data ?? { dashed: false };
   // A board that hands over no route (the site board) gets the plain one between its two handles.
   const r = useMemo(() => data?.route ?? direct({ x: sourceX, y: sourceY }, SIDE[sourcePosition], { x: targetX, y: targetY }, SIDE[targetPosition]),
     [data?.route, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
-  if (tree) return <path className="react-flow__edge-path" fill="none" d={path(r.points)} />;
-
   const pts = r.points;
-  const [a, b, y, z] = [pts[0], pts[1], pts[pts.length - 2], pts[pts.length - 1]];
+  const n = pts.length;
+  // A tree line follows the weight no further than its own width at rest (edges.css): it stays quieter than an arrow.
+  if (tree) return <path className="react-flow__edge-path ed-tree" fill="none" style={{ '--w': `${set.weight}px` } as CSSProperties} d={trace(pts, (_i, before, after) => Math.min(CUT, before / 2, after / 2))} />;
+
+  const m = measures(set);
+  const [a, z] = [pts[0], pts[n - 1]];
   const unit = (p: Pt, q: Pt) => ({ x: Math.sign(q.x - p.x), y: Math.sign(q.y - p.y) });
-  const [out, into] = [unit(a, b), unit(y, z)];
-  // The line stops inside the arrowhead, so its square end never shows past the tip.
-  const [len, half] = HEAD;
-  const back = Math.min(len - 1.5, Math.max(0, Math.abs(z.x - y.x) + Math.abs(z.y - y.y) - 0.5));
-  const d = path([...pts.slice(0, -1), { x: z.x - into.x * back, y: z.y - into.y * back }]);
+  const [out, into] = [unit(a, pts[1]), unit(pts[n - 2], z)];
+  // The straight line each end has to itself: its own stretch, or half of the line when it is one straight stretch.
+  const [first, last] = [span(a, pts[1]) / (n === 2 ? 2 : 1), span(pts[n - 2], z) / (n === 2 ? 2 : 1)];
+  // On a stretch too short for all of it the gap gives way first, then the arrowhead shrinks: it keeps 3px of straight line behind it.
+  const gap = Math.max(0, Math.min(set.gap, first - 0.9 - 2 * m.out, last - m.len - 3));
+  const k = Math.max(0, Math.min(far ? FAR : 1, (last - gap - 3) / m.len));
+  const [len, half] = [m.len * k, Math.max(m.half * k, set.weight / 2 + 1.5)];
+  const tip = along(z, into, -gap);
+  const base = along(tip, into, -len);
+  // The line runs from the middle of its ring (the ring's edge is 0.9px from the gap) to half a px inside its arrowhead.
+  const ring = along(a, out, Math.min(gap + 0.9 + m.out, first));
+  const shown = [ring, ...pts.slice(1, -1), along(base, into, 0.5)];
+  let cuts = 0;
+  // A corner starts no sooner than 1px after the ring, and leaves 3px of straight line behind the arrowhead.
+  const d = trace(shown, (i, before, after) => {
+    const by = Math.max(0, Math.min(CUT, i === 1 ? before - m.out - 1 : before / 2, i === n - 2 ? after - 3.5 : after / 2));
+    cuts += by * (2 - Math.SQRT2);
+    return by;
+  });
+  /*
+   * A loop back is dashed. Its dashes are fitted to its length (pathLength: the line counted in whole dashes and
+   * spaces, ending on a dash), so it leaves its ring and runs into its arrowhead on a dash, never on a space.
+   */
+  const length = shown.slice(1).reduce((sum, p, i) => sum + span(shown[i], p), 0) - cuts;
+  const dashes = dashed ? { pathLength: Math.max(0, Math.round((length - m.dash) / (m.dash + m.space))) * (m.dash + m.space) + m.dash, style: { strokeDasharray: `${m.dash} ${m.space}` } } : null;
+  const wing = { x: -into.y * half, y: into.x * half };
   const tone = answerOf(full ?? label);
-  const shown = hot && full ? full : label;
+  const words = hot && full ? full : label;
   return (
-    <g className={`ed${hot ? ' hot' : ''}${dashed ? ' loop' : ''}${tone ? ` ${tone}` : ''}`} style={{ '--c': c } as CSSProperties}
+    <g className={`ed${hot ? ' hot' : ''}${dashed ? ' loop' : ''}${tone ? ` ${tone}` : ''}`} style={{ '--c': c, '--w': `${set.weight + (far ? 1 : 0)}px` } as CSSProperties}
       onMouseEnter={() => setHot(true)} onMouseLeave={() => setHot(false)}>
       {/* The halo: where two lines cross, the one drawn later clearly passes over the other. */}
       <path className="ed-halo" d={d} />
-      <path className="react-flow__edge-path ed-line" d={d} />
-      <g transform={`translate(${z.x} ${z.y}) rotate(${(Math.atan2(into.y, into.x) * 180) / Math.PI})`}>
-        <path className="ed-head" d={`M0,0 L${-len},${half} L${-len},${-half} Z`} />
-      </g>
-      <circle className="ed-ring" cx={a.x + out.x * 5.5} cy={a.y + out.y * 5.5} r={3.6} />
+      <path className="react-flow__edge-path ed-line" d={d} {...dashes} />
+      <path className="ed-head" d={`M${at(tip)} L${at({ x: base.x + wing.x, y: base.y + wing.y })} L${at({ x: base.x - wing.x, y: base.y - wing.y })} Z`} />
+      <circle className="ed-ring" cx={ring.x} cy={ring.y} r={m.r} strokeWidth={m.rim} />
       {interactionWidth ? <path className="react-flow__edge-interaction" d={d} fill="none" strokeOpacity={0} strokeWidth={interactionWidth} /> : null}
-      {shown ? (
-        <EdgeText x={r.label.x} y={r.label.y} label={shown} labelBgPadding={[7, 4]} labelBgBorderRadius={6}
+      {words ? (
+        <EdgeText x={r.label.x} y={r.label.y} label={words} labelBgPadding={[7, 4]} labelBgBorderRadius={6}
           labelStyle={tone ? { fill: TONE[tone] } : undefined}
           // Solid background: the line never shows through the text.
           labelBgStyle={tone ? { fill: 'var(--surface)', stroke: `${TONE[tone]}80` } : { fill: 'var(--surface)' }} />

@@ -17,7 +17,7 @@ import {
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
-import { edgeTypes, withRoutes } from './Edge.tsx';
+import { LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
@@ -898,6 +898,7 @@ function Editor() {
   }, [nodes]);
 
   // Arrows take the color of the piece they leave; Yes / No labels become colored pills.
+  const lines = useLines();
   const { shownNodes, shownEdges } = useMemo(() => {
     const near = new Set(focusId ? [focusId] : []);
     const lit = new Set<string>();
@@ -953,8 +954,8 @@ function Editor() {
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
-    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges]) }; // lines keep off the lanes and notes that show
-  }, [focusId, nodes, edges, display, order, orderMap]);
+    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
+  }, [focusId, nodes, edges, display, order, orderMap, lines]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1089,6 +1090,7 @@ function Editor() {
                     </label>
                   ))}
                 </div>
+                <LineSettings />
                 </>
               )}
             </Popover>

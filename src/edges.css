@@ -1,30 +1,41 @@
 /*
  * The lines between cards (Edge.tsx). --c is the colour of the card a line leaves (or its answer's: green for Yes, red
- * for No). --ink is what the line is drawn in right now: its colour muted at rest, full when its card is selected
- * (.lit) or it is pointed at (.hot), white when the line itself is selected.
+ * for No), --w its weight (Display, Lines). --ink is what the line is drawn in right now: its colour muted at rest,
+ * full when its card is selected (.lit) or it is pointed at (.hot), white when the line itself is selected.
  */
-.ed { --ink: color-mix(in oklab, var(--c) 62%, #1a1a1a); --w: 3px; --w-on: 3.6px; }
+.ed { --ink: color-mix(in oklab, var(--c) 62%, #1a1a1a); }
 .react-flow__edge.lit .ed, .ed.hot { --ink: var(--c); }
 .react-flow__edge.selected .ed { --ink: #e6e6e6; }
 .react-flow__edge .ed path.ed-line { stroke: var(--ink); stroke-width: var(--w); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.12s, stroke-width 0.12s; }
-.react-flow__edge.lit .ed path.ed-line, .react-flow__edge .ed.hot path.ed-line, .react-flow__edge.selected .ed path.ed-line { stroke-width: var(--w-on); }
+.react-flow__edge.lit .ed path.ed-line, .react-flow__edge .ed.hot path.ed-line, .react-flow__edge.selected .ed path.ed-line { stroke-width: calc(var(--w) * 1.2); }
 /* The halo: a wider stroke in the canvas colour under each line, so at a crossing the upper line reads as passing over. */
 .ed-halo { fill: none; stroke: var(--bg); stroke-width: calc(var(--w) + 3px); stroke-linejoin: round; pointer-events: none; }
 .ed-head, .ed-ring { pointer-events: none; transition: fill 0.12s, stroke 0.12s; }
 .ed-head { fill: var(--ink); }
-.ed-ring { fill: var(--bg); stroke: var(--ink); stroke-width: 2px; }
-/* A loop back is dashed. */
-.react-flow__edge .ed.loop path.ed-line { stroke-dasharray: 8 6; stroke-linecap: butt; }
-/* Zoomed out (under 50%) the arrowheads grow and the lines thicken a little, so direction still reads. */
-.canvas.zoomed-out .ed-head { transform: scale(1.7); }
-.canvas.zoomed-out .ed { --w: 4px; --w-on: 4.6px; }
+.ed-ring { fill: var(--bg); stroke: var(--ink); }
+/* A loop back is dashed: square dashes, fitted to its length by Edge.tsx. */
+.react-flow__edge .ed.loop path.ed-line { stroke-linecap: butt; }
 /* The line pointed at rises above the others (its full label too), and the two cards it joins light up. */
 .react-flow__edges svg:has(.ed.hot) { z-index: 1 !important; }
 .canvas.zoomed-out .ed.hot .react-flow__edge-textwrapper { display: inline; }
 .ed-lit { position: absolute; top: 0; left: 0; border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; pointer-events: none; }
 .ed-lit.diamond { box-shadow: none; }
 .ed-lit.diamond::before { content: ''; position: absolute; inset: 18px; transform: rotate(45deg); border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; }
-/* A site's tree lines are structure, not flow: their dots stay darker than any arrow at rest. */
-.react-flow__edge.tree path.react-flow__edge-path { stroke: #575757; }
+/*
+ * A site's tree lines are structure, not flow: thinner and greyer than any arrow at rest. They follow the weight only
+ * up to their own width (1.4px on the site board, dots of 2.4px on the map), so a thin setting thins them too.
+ */
+.react-flow__edge path.ed-tree { stroke-width: min(1.4px, max(1px, calc(var(--w) * 0.8))); }
+.react-flow__edge.tree path.ed-tree { stroke: #575757; stroke-width: min(2.4px, max(1px, calc(var(--w) * 0.8))); }
 /* In Simulate the travelling dots run under the lines: nothing wider than the line may cover them. */
 .main.sim .ed-halo { display: none; }
+
+/* Display, Lines: Reset beside the section's name, then a row per setting: its name, its slider, its value. */
+.pop-head { display: flex; align-items: center; justify-content: space-between; }
+.pop-range { display: grid; grid-template-columns: max-content 1fr 34px; align-items: center; gap: 8px; padding: 7px 8px; }
+.pop-range b { min-width: 118px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.pop-range output { font-size: 12px; text-align: right; color: var(--muted); }
+.pop-range input { width: 100%; min-width: 0; margin: 0; accent-color: #e6e6e6; cursor: pointer; }
+.pop-reset { margin: 0 8px 2px; padding: 0; border: 0; background: none; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.pop-reset:hover:not(:disabled) { color: var(--text); }
+.pop-reset:disabled { text-decoration: none; }

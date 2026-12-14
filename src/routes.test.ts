@@ -37,9 +37,9 @@ test('arrows on one side of a card each get their own point, in the order of the
   const arrows = [arrow('a', 'low'), arrow('a', 'top'), arrow('a', 'mid')];
   const routes = routeAll(boxes, arrows);
   const leaves = (id: string) => routes.get(id)!.points[0];
-  assert.deepEqual([leaves('a-top'), leaves('a-mid'), leaves('a-low')], [{ x: 264, y: 260 }, { x: 264, y: 270 }, { x: 264, y: 280 }], '10px apart around the middle of the side, top to bottom like their targets');
+  assert.deepEqual([leaves('a-top'), leaves('a-mid'), leaves('a-low')], [{ x: 264, y: 258 }, { x: 264, y: 270 }, { x: 264, y: 282 }], '12px apart around the middle of the side, top to bottom like their targets');
   assert.deepEqual(routes.get('a-mid')!.points.at(-1), { x: 500, y: 270 }, 'one arrow on a side stays in its middle');
-  assert.equal(routeAll(boxes, arrows, [], { port: 16, pitch: 9, stub: 47 }).get('a-top')!.points[0].y, 254, 'a heavier line takes more room: 16px apart at 6px');
+  assert.equal(routeAll(boxes, arrows, [], { port: 18, pitch: 9, stub: 47 }).get('a-top')!.points[0].y, 252, 'a heavier line takes more room: 18px apart at 6px');
   // Nothing crosses on the way out.
   const all = [...routes.values()];
   assert.equal(all.reduce((n, p, i) => n + all.slice(i + 1).reduce((m, q) => m + crossings(p, q), 0), 0), 0);
@@ -67,7 +67,7 @@ test('a line a little out of true is made straight: the end alone on its side mo
   assert.ok(down[1].y > 300 && down[1].y < 304, 'it ends on the rounded tip, a little inside the box');
   // An end that shares its side stays where the sharing put it.
   const shared = [box('a', 0, 0, 264, 100), box('b', 400, 0, 264, 140), box('c', 400, 300)];
-  assert.equal(routeAll(shared, [arrow('a', 'b'), arrow('a', 'c')]).get('a-b')!.points[0].y, 45);
+  assert.equal(routeAll(shared, [arrow('a', 'b'), arrow('a', 'c')]).get('a-b')!.points[0].y, 44);
 });
 
 test('a route that would pass behind a card takes a free gap instead', () => {
@@ -141,7 +141,7 @@ test('a site\'s tree lines keep the middle of the side and share their trunk', (
   assert.equal(segs(routes.get('home-p1')!)[1][0].y, segs(routes.get('home-p3')!)[1][0].y, 'one trunk');
   // With an arrow on the same side, the trunk takes one place beside it: no arrow starts on top of the tree.
   const mixed = routeAll([...boxes, box('far', 900, 300)], [...['p1', 'p2', 'p3'].map((p) => arrow('home', p, 'b', 't', { tree: true })), arrow('home', 'far', 'b', 't')]);
-  assert.deepEqual(['home-p1', 'home-p2', 'home-p3', 'home-far'].map((id) => mixed.get(id)!.points[0].x), [427, 427, 427, 437]);
+  assert.deepEqual(['home-p1', 'home-p2', 'home-p3', 'home-far'].map((id) => mixed.get(id)!.points[0].x), [426, 426, 426, 438]);
 });
 
 test('the same cards and arrows always give the same routes', () => {
@@ -171,7 +171,7 @@ test('on the starter maps no line passes behind a card or a note, no two lines l
     const { boxes, arrows, lanes } = fromDoc(tpl.build());
     if (!arrows.length) continue;
     // The spacing of a 3px line, of a 1px line, and of a 6px line 10px from its cards (Edge.tsx, measures).
-    for (const spacing of [SPACING, { port: 6, pitch: 4, stub: 20 }, { port: 16, pitch: 9, stub: 47 }]) {
+    for (const spacing of [SPACING, { port: 8, pitch: 4, stub: 20 }, { port: 18, pitch: 9, stub: 47 }]) {
       const routes = routeAll(boxes, arrows, lanes, spacing);
       // A line starts inside the box of its own decision (the diamond's edge slopes back from its tip): that is not behind it.
       const hidden = arrows.flatMap((a) => behind(routes.get(a.id)!, boxes.filter((k) => !(k.diamond && (k.id === a.source || k.id === a.target)))).map((k) => `${a.id} behind ${k}`));

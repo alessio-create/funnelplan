@@ -29,7 +29,7 @@ export type Route = { points: Pt[]; label: Pt; relaxed: number };
 /** port: px between two arrows on one side of a card. pitch: px between two lines that run side by side. stub: the straight run out of a card and into one. */
 export type Spacing = { port: number; pitch: number; stub: number };
 /** The spacing of a 3px line that starts at its card's edge (Edge.tsx works it out from the line settings). */
-export const SPACING: Spacing = { port: 10, pitch: 6, stub: 26 };
+export const SPACING: Spacing = { port: 12, pitch: 6, stub: 26 };
 
 const STUB = 18; // the stub of a line that carries no arrowhead (a site's tree line)
 const CLEAR = 8; // a line stays this far from a card, a note or a lane it passes
