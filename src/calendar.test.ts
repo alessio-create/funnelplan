@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, monthDays, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
-  type AppNode, type Kind, type Post, type StepData, type StepNode,
+  type AppNode, type Kind, type MapDoc, type Post, type StepData, type StepNode,
 } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { forecast, reachOf, simulate } from './sim.ts';
 import { planLines } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { TEMPLATES } from './templates.ts';
-import { mapRequest, toDoc } from './studio.ts';
+import { mapRequest, parsePost, postRequest, postsRequest, toDoc, toPosts } from './studio.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'pink', ...data } });
 const dataOf = (doc: ReturnType<typeof sanitize>, id: string) => doc.nodes.find((n) => n.id === id)!.data as StepData;
@@ -185,4 +185,78 @@ test('the simulation and the plan in words count the calendar inside the plan\'s
   assert.match(text, /- Instagram \(social on Instagram\): posts 3 \(on its calendar, inside the window\); views per post 1,000 \(yours\); views 3,000; click rate 2% \(yours\); clicks 60;/);
   const own = nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { ...(n.data as StepData), reach: { views: 1000, posts: 8 } }) : n));
   assert.match(planLines({ version: 1, name: 'm', plan: WIN, nodes: own, edges }).lines.join('\n'), /posts 8 \(yours; its calendar has 3 inside the window\); views per post 1,000 \(yours\); views 8,000;/);
+});
+
+// ---------- Claude in the calendar ----------
+const CAL: MapDoc = {
+  version: 1, name: 'Law firm intake', description: 'From a post to a booked call.', goal: 'Booked first calls', topic: 'Contracts for freelancers',
+  plan: { audience: 'Freelancers in Italy', niche: 'legal', days: 30, start: '2026-12-01', target: 40, strategy: 'Teach first.' },
+  nodes: [
+    node('s', 'start'),
+    node('ig', 'social', { label: 'Instagram', note: 'Reels that teach one clause at a time', posts: [
+      { id: 'a', date: '2026-12-10', title: 'Three clauses every contract needs', format: 'carousel', body: 'Old draft.' },
+      { id: 'b', date: '2026-12-16', title: '', format: 'reel' },
+      { id: 'c', date: '2027-02-01', title: 'Far away' },
+    ] }),
+    node('lp', 'page', { label: 'Landing page' }),
+  ],
+  edges: [makeEdge({ source: 's', target: 'ig' }), makeEdge({ source: 'ig', target: 'lp' })],
+};
+
+test('writing a post: Claude gets the goal, the topic, the audience and the channel, and is told to invent nothing', () => {
+  const req = postRequest(CAL, 'ig', 'b', 'Keep it under 30 seconds');
+  assert.match(req.system, /Never invent prices, numbers, results, client names or testimonials/);
+  for (const part of [
+    /Goal of the whole journey: Booked first calls/, /Topic: Contracts for freelancers/, /Audience: Freelancers in Italy/, /Niche: Legal/,
+    /The channel: Instagram, organic social\. What it is for: Reels that teach one clause at a time/, /From this channel people go to: Landing page\./,
+    /The post: a reel, going out on 2026-12-16\. It has no hook yet\./, /Around it on the calendar \(do not repeat them\):\n- 2026-12-10 carousel: Three clauses every contract needs/,
+    /Format: a line "Hook: …"/, /Instruction: Keep it under 30 seconds$/,
+  ]) assert.match(req.prompt, part);
+  assert.doesNotMatch(req.prompt, /Far away/, 'a post months away is not around it');
+  assert.equal(req.schema, undefined, 'a post is text, streamed');
+  const improve = postRequest(CAL, 'ig', 'a').prompt;
+  assert.match(improve, /Its hook: "Three clauses every contract needs"/);
+  assert.match(improve, /Current draft, to improve:\nOld draft\./);
+  assert.match(improve, /the hook is given/);
+  assert.throws(() => postRequest(CAL, 'ig', 'gone'), /That post is gone/);
+});
+
+test('Keep reads Claude back into the post: the hook only where there was none', () => {
+  const answer = 'Hook: "A handshake deal still binds you."\n\nMost freelancers think no paper means no contract.\n- Save the messages';
+  const body = 'Most freelancers think no paper means no contract.\n- Save the messages';
+  assert.deepEqual(parsePost({ id: 'b', date: '2026-12-16', title: '' }, answer), { title: 'A handshake deal still binds you.', body });
+  assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: 'Mine' }, answer), { body }, 'the person\'s own title is never written over');
+  assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: 'Mine' }, 'Just the caption.'), { body: 'Just the caption.' });
+  assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: '' }, '  '), {}, 'an empty answer changes nothing');
+  const long = parsePost({ id: 'a', date: '2026-12-10', title: '' }, `Hook: ${'x'.repeat(300)}\n\n${'y'.repeat(6000)}`);
+  assert.deepEqual([long.title!.length, long.body!.length], [140, 5000]);
+});
+
+test('planning posts: Claude gets the window, the target and what is already there; only real days inside the window come back', () => {
+  const req = postsRequest(CAL, 'ig');
+  assert.match(req.system, /Never invent a result, a number, a price, a client name or a testimonial, and promise no outcome/);
+  for (const part of [
+    /Target: 40 people reach the goal in 30 days/, /Audience: Freelancers in Italy/, /Niche: Legal/, /The plan's strategy:\nTeach first\./,
+    /The window: 2026-12-01 to 2026-12-30 \(30 days\)\. Every date must be inside it\./, /The plan sets no number of posts for this channel/,
+    /Already on the calendar in the window:\n- 2026-12-10 carousel: Three clauses every contract needs\n- 2026-12-16 reel: \(no title yet\)\n\n/,
+    /Formats to choose from: reel, carousel, image, text, video, story, thread, article, ad\./,
+  ]) assert.match(req.prompt, part);
+  assert.ok(req.schema, 'the schedule comes back as data');
+  const typed = { ...CAL, nodes: CAL.nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { ...(n.data as StepData), reach: { posts: 12 } }) : n)) };
+  assert.match(postsRequest(typed, 'ig').prompt, /The plan counts 12 posts for this channel in the window\./);
+  assert.match(postsRequest({ ...CAL, plan: { days: 7 } }, 'ig', '2026-12-14').prompt, /The window: 2026-12-14 to 2026-12-20 \(7 days\)/, 'no start: the window opens today');
+  assert.throws(() => postsRequest(CAL, 'lp'), /Pick a channel first/);
+
+  const win = { start: '2026-12-01', last: '2026-12-30' };
+  const out = toPosts({ text: '', structured: { posts: [
+    { date: '2026-12-20', title: 'Second', format: 'reel', status: 'out', body: 'sneaked in', url: 'https://x.example', id: 'a' },
+    { date: '2026-12-05', title: 'First', format: 'hologram' },
+    { date: '2027-01-15', title: 'Outside the window', format: 'reel' },
+    { date: '2026-12-32', title: 'No such day', format: 'reel' },
+    { date: '2026-12-06', title: '  ', format: 'reel' }, 'junk', null,
+  ] } }, win);
+  assert.deepEqual(out.map(({ id: _, ...p }) => p), [{ date: '2026-12-05', title: 'First' }, { date: '2026-12-20', title: 'Second', format: 'reel' }], 'in day order; nothing but the day, the title and a known format');
+  assert.ok(out.every((p) => /^[\w-]{8}$/.test(p.id)) && out[0].id !== out[1].id, 'each gets an id of its own');
+  assert.deepEqual(toPosts({ text: 'Here it is: {"posts":[{"date":"2026-12-07","title":"From the text","format":"story"}]} Done.' }, win).map((p) => p.title), ['From the text']);
+  assert.deepEqual(toPosts({ text: 'no schedule here' }, win), []);
 });

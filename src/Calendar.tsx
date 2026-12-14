@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, ExternalLink, FileText, GalleryHorizontalEnd, Image, Keyboard, Megaphone,
-  MessagesSquare, Plus, Redo2, Smartphone, Trash2, Type, Undo2, Video, X, type LucideIcon,
+  ArrowLeft, Check, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, ExternalLink, FileText, GalleryHorizontalEnd, Image, Keyboard, Megaphone,
+  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Sparkles, Square, Trash2, Type, Undo2, Video, X, type LucideIcon,
 } from 'lucide-react';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
-  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, isoDay, monthDays, planWindow, postsInWindow, trafficOf, validDay,
-  type AppEdge, type AppNode, type Plan, type Post, type PostFormat, type PostStatus, type StepData, type StepNode,
+  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
+  type AppEdge, type AppNode, type MapDoc, type Plan, type Post, type PostFormat, type PostStatus, type StepData, type StepNode,
 } from './model.ts';
 import { reachMode, reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
+import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
-import { AutoText } from './StepEditor.tsx';
+import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
 import './calendar.css';
 
 const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
@@ -50,6 +51,10 @@ type Props = {
   undo: { can: boolean; run: () => void };
   redo: { can: boolean; run: () => void };
   onKeys: () => void;
+  /** The map as Claude is given it. */
+  doc: () => MapDoc;
+  /** Claude: ready() says why not when it cannot run; busy while any request is out. */
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
 };
 
 /**
@@ -57,7 +62,8 @@ type Props = {
  * It reads and writes the posts on the channel's own card through the editor's card updates, so undo, redo and the
  * shared map cover it. "All channels" lays every channel's posts on the one calendar.
  */
-export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys }: Props) {
+export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys, doc, claude }: Props) {
+  const x = useContext(EditorContext)!;
   const channels = useMemo(() => nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind)), [nodes]);
   const node = channels.find((n) => n.id === step)!;
   const today = isoDay(new Date());
@@ -76,9 +82,19 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
   const toCell = useRef(true); // the focused day takes the keyboard focus: on opening, and after an arrow key
   const fresh = useRef<string | null>(null); // a post just added: its title takes the cursor
 
+  // Claude: a post's draft waits in the preview, a plan of posts as ghost chips. Nothing changes until it is kept.
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const draftFor = useRef<Sel | null>(null);
+  const [instruction, setInstruction] = useState('');
+  const [ghost, setGhost] = useState<Post[] | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+
   const shown = all ? channels : [node];
   const byDay = new Map<string, Item[]>();
   for (const n of shown) for (const p of n.data.posts ?? []) byDay.set(p.date, [...(byDay.get(p.date) ?? []), { p, n }]);
+  for (const p of ghost ?? []) byDay.set(p.date, [...(byDay.get(p.date) ?? []), { p, n: node, ghost: true }]);
   const days = monthDays(month);
   const inMonth = (day: string) => monthOf(day) === month;
 
@@ -111,7 +127,56 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
   };
   const removePost = (s: Sel) => { setPosts(s.step, (ps) => ps.filter((p) => p.id !== s.id)); setConfirm(null); setSel(null); };
   const go = (first: string) => { setMonth(first); setFocus(monthOf(today) === first ? today : first); };
-  const open = (it: Item) => { setDayList(null); setFocus(it.p.date); setSel({ step: it.n.id, id: it.p.id }); };
+  const open = (it: Item) => { if (it.ghost) return; setDayList(null); setFocus(it.p.date); setSel({ step: it.n.id, id: it.p.id }); };
+
+  // ---------- Claude: write the open post; plan the posts of the window ----------
+  const stop = () => abort.current?.abort();
+  const runWrite = async (s: Sel, text: string) => {
+    if (!claude.ready()) return;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    claude.setBusy(true);
+    draftFor.current = s;
+    setInstruction('');
+    setDraft({ id: s.id, instruction: text, variants: false, texts: [''], done: false });
+    try {
+      const full = await writePost(doc(), s.step, s.id, text, ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
+      setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
+    } catch (err) {
+      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      // Stopped half way: what came so far stays in the preview, to keep or discard.
+      setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
+    } finally {
+      claude.setBusy(false);
+    }
+  };
+  const keepDraft = () => {
+    const s = draftFor.current;
+    const p = s && channels.find((n) => n.id === s.step)?.data.posts?.find((q) => q.id === s.id);
+    if (s && p && draft) patchPost(s, parsePost(p, draft.texts[0]));
+    setDraft(null);
+  };
+  const preview = { ...x, busy: claude.busy, stop, discard: () => setDraft(null), keep: keepDraft, retry: () => { if (draftFor.current && draft) runWrite(draftFor.current, draft.instruction); } };
+  const runPlan = async () => {
+    if (!claude.ready()) return;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    claude.setBusy(true);
+    setPlanning(true);
+    setGhost(null);
+    try {
+      const list = await planPosts(doc(), node.id, ctrl.signal, today);
+      setGhost(list);
+      if (!list.some((p) => monthOf(p.date) === month)) go(monthOf(list[0].date)); // the month where the plan starts
+    } catch (err) {
+      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while planning.');
+    } finally {
+      claude.setBusy(false);
+      setPlanning(false);
+    }
+  };
+  /** Keep all: the proposed posts land on the channel's calendar as one change (one undo takes them back). */
+  const keepPlan = () => { if (ghost) setPosts(node.id, (ps) => mergePosts(ps, ghost).posts); setGhost(null); };
 
   // ---------- Keyboard: arrows move between days, Enter opens, N adds, Delete removes, Esc goes back ----------
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -120,17 +185,17 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     if (paused || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select')) return; // a field keeps its keys; Esc there only leaves the field
     if (e.key === 'Escape') { if (confirm) setConfirm(null); else if (dayList) setDayList(null); else if (sel) setSel(null); else onBack(); return; }
     if (confirm || dayList) return;
-    const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
-    if (step) {
+    const by = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
+    if (by) {
       e.preventDefault();
-      const next = addDays(focus, step);
+      const next = addDays(focus, by);
       toCell.current = true;
       setFocus(next);
       if (!days.includes(next) || !inMonth(next)) setMonth(monthOf(next));
       return;
     }
     if (e.key === 'Enter' && !el.closest('button, a')) {
-      const items = byDay.get(focus) ?? [];
+      const items = (byDay.get(focus) ?? []).filter((it) => !it.ghost);
       if (items.length === 1) open(items[0]); else if (items.length) setDayList(focus);
       return;
     }
@@ -164,6 +229,12 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     const status = p.status ?? 'idea';
     const on = sel?.id === p.id && sel.step === n.id;
     const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}`;
+    // Proposed by Claude, not on the calendar yet: dashed ("not yet"), and nothing to open or drag.
+    if (it.ghost) return (
+      <span key={`ghost-${p.id}`} className={`cal-chip ghost${more ? ' more' : ''}`} title={`Proposed by Claude: ${label}`}>
+        <Icon size={12} strokeWidth={1.9} /><span className="cal-title">{p.title}</span>
+      </span>
+    );
     return (
       <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more ? ' more' : ''}`} title={label} aria-label={label} aria-pressed={on}
         draggable onDragStart={(e) => { drag.current = { step: n.id, id: p.id }; e.dataTransfer.setData('text/plain', p.title); e.dataTransfer.effectAllowed = 'move'; }}
@@ -252,9 +323,30 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
         </div>
 
         <div className="cal-dock">
+          {/* While Claude's plan waits, its question takes the bar's place: keep the posts, or not. */}
+          {planning || ghost ? (
+            <div className="cal-proposal" role="region" aria-label="Claude's plan of posts" aria-live="polite">
+              <Sparkles size={14} />
+              <span className="cal-proposal-text">
+                {ghost
+                  ? `Claude proposes ${ghost.length} post${ghost.length === 1 ? '' : 's'} for ${channelName(node.data)}${ghost.every((p) => monthOf(p.date) === month) ? '' : `, ${ghost.filter((p) => monthOf(p.date) === month).length} of them in ${monthName(month)}`}, dashed on their days. Nothing is added until you keep them.`
+                  : `Claude is planning the posts of ${channelName(node.data)} for the window…`}
+              </span>
+              <span className="cal-proposal-actions">
+                {ghost ? <>
+                  <button className="primary small" onClick={keepPlan}><Check size={13} /> Keep all</button>
+                  <button className="ghost small" onClick={() => setGhost(null)}><X size={13} /> Discard</button>
+                  <button className="ghost small" disabled={claude.busy} onClick={runPlan}><RotateCcw size={13} /> Try again</button>
+                </> : <button className="ghost small" onClick={stop}><Square size={12} /> Stop</button>}
+              </span>
+            </div>
+          ) : (
           <FloatBar label="Calendar tools">
             <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}`}>
               <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}<kbd>N</kbd></span>
+            </button>
+            <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
+              <Sparkles size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
             </button>
             <BarSep />
             <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
@@ -262,6 +354,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             <BarSep />
             <BarButton icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" onClick={onKeys} />
           </FloatBar>
+          )}
         </div>
       </div>
 
@@ -300,10 +393,20 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
               </div>
               <section className="se-content" aria-label="Caption or script">
                 <div className="feed-body">
-                  <AutoText value={selPost.body ?? ''} label="Caption or script" placeholder="The caption or the script: write it here."
+                  <AutoText value={selPost.body ?? ''} label="Caption or script" placeholder="The caption or the script: write it here, or let Claude draft it."
                     onChange={(v) => patchPost(sel, { body: v.slice(0, 5000) || undefined })} />
                 </div>
                 <div className="se-meta"><span className="num">{(selPost.body ?? '').split(/\s+/).filter(Boolean).length} words · {(selPost.body ?? '').length.toLocaleString('en-US')} of 5,000 characters</span></div>
+                {draft?.id === selPost.id && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
+                <div className="se-claude">
+                  <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
+                    placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
+                  {draft?.id === selPost.id && !draft.done
+                    ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop</button>
+                    : <button className="claude-btn" disabled={claude.busy} onClick={() => runWrite(sel, instruction.trim())} title="From the map's goal, topic and audience, and this channel">
+                      <Sparkles size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
+                    </button>}
+                </div>
               </section>
               <div className="se-live">
                 <input type="url" value={selPost.url ?? ''} placeholder="https://… the post, once it is out" aria-label="Live address"

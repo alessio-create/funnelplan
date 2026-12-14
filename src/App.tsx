@@ -1213,7 +1213,8 @@ function Editor() {
 
           {cal && calStep && (
             <CalendarBoard step={calStep.id} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
-              from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash}
+              from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash} doc={doc}
+              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
