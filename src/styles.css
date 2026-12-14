@@ -1322,3 +1322,11 @@ span.studio-icon { display: inline-flex; }
 
 /* On a phone the Chat pill floats over the bottom of the Feed: the last row and the step's foot stay above it. */
 @media (max-width: 720px) { .feed-doc { padding-bottom: 96px; } } /* the outline already ends 110px under its last row */
+
+/* Small buttons on frames and cards keep their drawn size and get a 24px hit area. */
+.site-outline-tab button, .card-foot .status { position: relative; }
+.site-outline-tab button::after, .card-foot button.status::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 24px); height: 24px; transform: translate(-50%, -50%); }
+/* The outline's name and the map's name and description, edited in place, show the app's 2px ring. */
+.ol-name:focus-visible, .map-title:focus-visible, .map-desc:focus-visible { outline: 2px solid #e6e6e6; outline-offset: 2px; }
+/* On a phone the toast sits under a panel's head (its arrows), not on it. */
+@media (max-width: 640px) { .toast { top: 200px; } }

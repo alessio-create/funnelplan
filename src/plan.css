@@ -186,7 +186,7 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 @media (max-width: 720px) {
   /* The simulation bar on a phone: play, the numbers, fit; pinching zooms, so the zoom buttons wait for a wider screen. */
   .simwrap .studio.simbar { row-gap: 6px; padding-right: 10px; }
-  .simwrap .studio.simbar > .ghost.icon:last-child { position: static; order: 1; margin-left: auto; } /* in the row, so no line gives up room to it */
+  .simwrap .studio.simbar > .ghost.icon:last-child { position: relative; order: 1; margin-left: auto; } /* in the row, so no line gives up room to it; relative, so its 40px tap area (styles.css) is its own, not the whole bar */
   .simwrap .simbar .sim-read { order: 2; flex-wrap: wrap; gap: 2px 14px; white-space: normal; }
   .simwrap .simbar .sim-plan { flex: 1 1 0; }
   .simbar .tool:not(.sim-info):not([aria-label='Fit']) { display: none; }
