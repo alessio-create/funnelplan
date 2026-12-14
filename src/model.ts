@@ -1,4 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
+import { platformOf } from './platforms.ts';
 
 // Touchpoint kinds. Icons live in nodes.tsx so this file stays free of React.
 export const KIND_KEYS = [
@@ -41,6 +42,7 @@ export type Color = keyof typeof COLORS;
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 // lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
 // a message or a call, true says its people are contacts already: a list the person owns.
+// posts: on a channel (an ad, social, content), the posts of its editorial calendar, each on the day it goes out.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
@@ -48,7 +50,7 @@ export type StepData = {
   sections?: Section[]; page?: PageRef; fires?: string[];
   label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
-  reach?: Reach; lead?: boolean;
+  reach?: Reach; lead?: boolean; posts?: Post[];
 };
 /**
  * How a step brings people in by itself, over the plan's window. budget: money spent on it. cpm: cost per 1,000 views;
@@ -57,6 +59,94 @@ export type StepData = {
  * An empty field uses the published benchmark (src/benchmarks.ts), where there is one.
  */
 export type Reach = { budget?: number; cpm?: number; cpc?: number; posts?: number; views?: number; followers?: number };
+// ---------- Channels and their editorial calendar ----------
+export const POST_FORMATS = ['reel', 'carousel', 'image', 'text', 'video', 'story', 'thread', 'article', 'ad'] as const;
+export type PostFormat = (typeof POST_FORMATS)[number];
+export const POST_STATUSES = ['idea', 'draft', 'ready', 'out'] as const;
+export type PostStatus = (typeof POST_STATUSES)[number];
+/**
+ * One post on a channel's calendar. date: the day it goes out, yyyy-mm-dd. title: the hook or working title.
+ * status: unset means an idea. body: the caption or script. url: where it lives once it is out (https only).
+ */
+export type Post = { id: string; date: string; title: string; format?: PostFormat; status?: PostStatus; body?: string; url?: string };
+/** Whether a channel is paid for or earned: an ad is paid, social and content are organic. Derived, never stored; no other step has a calendar. */
+export const trafficOf = (k: Kind): 'Paid' | 'Organic' | undefined => (k === 'ad' ? 'Paid' : k === 'social' || k === 'content' ? 'Organic' : undefined);
+/** A channel's name: its platform's ("Instagram", "Meta") when it has one, else the step's own label. */
+export const channelName = (d: { label: string; note?: string; platform?: string }) => platformOf(d)?.name ?? d.label;
+/** The person's own label where it says more than the channel's name or the kind's ("Instagram reels", not "Instagram" or "Social"); else empty. */
+export const ownLabel = (d: Pick<StepData, 'label' | 'kind' | 'note' | 'platform'>) => {
+  const own = d.label.trim().toLowerCase();
+  return own && own !== channelName(d).trim().toLowerCase() && own !== d.kind ? d.label.trim() : '';
+};
+/**
+ * A channel step is named by its channel. A label that says more ("Instagram reels") moves to the description when that is
+ * empty, and the platform it named stays picked; with a description already there the label is left as it is.
+ * Applying it again changes nothing, and nothing is ever thrown away.
+ */
+export function asChannel(d: StepData): StepData {
+  const p = trafficOf(d.kind) ? platformOf(d) : undefined;
+  if (!p || d.note?.trim() || !ownLabel(d)) return d;
+  return { ...d, label: p.name, note: d.label.trim(), platform: p.id };
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** A day as yyyy-mm-dd, in the person's own time zone. */
+export const isoDay = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+export const dateOf = (day: string) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d); };
+/** A real day between 2000 and 2199 written yyyy-mm-dd, else undefined: 2026-02-30 is no day. */
+export const validDay = (v: unknown) => (typeof v === 'string' && /^2[01]\d\d-\d\d-\d\d$/.test(v) && isoDay(dateOf(v)) === v ? v : undefined);
+export const addDays = (day: string, n: number) => { const d = dateOf(day); d.setDate(d.getDate() + n); return isoDay(d); };
+/** The plan's window as days: its first (the plan's start, else today) and its last. */
+export function planWindow(plan: Pick<Plan, 'start' | 'days'> = {}, today = isoDay(new Date())) {
+  const start = plan.start ?? today;
+  return { start, last: addDays(start, (plan.days ?? 30) - 1) };
+}
+/** The posts of a calendar that go out inside the plan's window: the ones the forecast counts. */
+export function postsInWindow(d: { posts?: Post[] }, plan?: Pick<Plan, 'start' | 'days'>, today?: string): Post[] {
+  if (!d.posts?.length) return [];
+  const w = planWindow(plan, today);
+  return d.posts.filter((p) => p.date >= w.start && p.date <= w.last);
+}
+/**
+ * Posts from outside: a real day or the post is dropped; the title cut at 140 characters, the body at 5,000; a format
+ * and a status only from the lists (an idea is stored as no status); a live address only over https; 400 posts at most.
+ */
+export function cleanPosts(v: unknown): Post[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const ids = new Set<string>();
+  const list = v.map(obj).filter((p) => validDay(p.date)).slice(0, 400).map((p, i) => {
+    let id = pageId(p.id) || `p${i + 1}`;
+    while (ids.has(id)) id = `${id}x`.slice(-40);
+    ids.add(id);
+    return compact({
+      id, date: p.date as string, title: str(p.title, 140),
+      format: (POST_FORMATS as readonly unknown[]).includes(p.format) ? (p.format as PostFormat) : undefined,
+      status: p.status !== 'idea' && (POST_STATUSES as readonly unknown[]).includes(p.status) ? (p.status as PostStatus) : undefined,
+      body: str(p.body, 5000) || undefined, url: httpsUrl(p.url),
+    });
+  });
+  return list.length ? list : undefined;
+}
+/**
+ * Posts laid on a calendar: one whose id the calendar already has changes that post (only the fields given), every
+ * other one is added. A post with no real day is skipped, and so is one past the 400th. For Claude's plan (Keep all)
+ * and the MCP server.
+ */
+export function mergePosts(have: Post[] = [], incoming: unknown[]): { posts: Post[]; added: number; updated: number; skipped: number } {
+  const posts = [...have];
+  let added = 0, updated = 0, skipped = 0;
+  for (const raw of incoming.map(obj)) {
+    const at = posts.findIndex((p) => p.id === raw.id);
+    const given = Object.fromEntries(Object.entries(raw).filter(([, x]) => x !== undefined));
+    const fresh = !pageId(raw.id) || (at < 0 && posts.some((p) => p.id === raw.id));
+    const [post] = cleanPosts([at >= 0 ? { ...posts[at], ...given } : { ...given, id: fresh ? crypto.randomUUID().slice(0, 8) : raw.id }]) ?? [];
+    if (!post || (at < 0 && posts.length >= 400)) skipped++;
+    else if (at >= 0) { posts[at] = post; updated++; }
+    else { posts.push(post); added++; }
+  }
+  return { posts, added, updated, skipped };
+}
+
 /** Pieces that are built as pages on the site, so they have sections and go into the build prompt. */
 export const hasSections = (k: Kind) => k === 'page' || k === 'form';
 
@@ -246,9 +336,10 @@ export type MapDoc = { version: 1; name: string; description?: string; goal?: st
 /**
  * The plan around the map. audience: who it is for. niche: picks the benchmark column. days: the window budgets and posts
  * are planned over (30 when unset). currency: how money is shown; nothing is converted. target: how many people should
- * reach the goal in the window. strategy: the strategy text, typed or drafted by Claude.
+ * reach the goal in the window. strategy: the strategy text, typed or drafted by Claude. start: the first day of the
+ * window, yyyy-mm-dd; unset means today.
  */
-export type Plan = { audience?: string; niche?: Niche; days?: number; currency?: Currency; target?: number; strategy?: string };
+export type Plan = { audience?: string; niche?: Niche; days?: number; currency?: Currency; target?: number; strategy?: string; start?: string };
 export const CURRENCIES = ['€', '$', '£'] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
@@ -309,7 +400,7 @@ const plan = (v: unknown): Plan | undefined => {
   return orNone({
     audience: str(p.audience, 600) || undefined, niche: (NICHES as readonly unknown[]).includes(p.niche) ? (p.niche as Niche) : undefined,
     days: whole(p.days, 1, 365), currency: (CURRENCIES as readonly unknown[]).includes(p.currency) ? (p.currency as Currency) : undefined,
-    target: within(p.target, 0, 1e9), strategy: str(p.strategy, 8000) || undefined,
+    target: within(p.target, 0, 1e9), strategy: str(p.strategy, 8000) || undefined, start: validDay(p.start),
   });
 };
 const platform = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : undefined);
@@ -474,15 +565,15 @@ function cleanNode(raw: unknown): AppNode | null {
     case 'step':
       return {
         id, type: 'step', position,
-        data: compact({
+        data: asChannel(compact({
           label: str(d.label), kind: kind(d.kind), color: color(d.color),
           sections: sectionList(d.sections), page: pageRef(d.page), fires: lines(d.fires, 8, 80),
           note: str(d.note) || undefined, body: str(d.body, 20000) || undefined, fields: fields(d.fields), emoji: str(d.emoji, 8) || undefined,
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
-          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined,
-        }),
+          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts),
+        })),
       };
     case 'decision':
       return { id, type: 'decision', position, data: compact({ label: str(d.label), rate: unit(d.rate) }) };
