@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -144,21 +144,24 @@ export default function PlanView(p: Props) {
             </label>
             <label><span>Topic</span><input value={p.topic} placeholder="What it is about" onChange={(e) => p.onTopic(e.target.value)} /></label>
             <label><span>Audience</span><input value={plan.audience ?? ''} placeholder="Who it is for" onChange={(e) => set({ audience: e.target.value || undefined })} /></label>
-            <label className="c6"><span>Niche</span>
+            <label className="c4"><span>Niche</span>
               <select value={niche} onChange={(e) => set({ niche: e.target.value as Niche })}>
                 {NICHES.map((n) => <option key={n} value={n}>{NICHE_NAMES[n]}</option>)}
               </select>
             </label>
+            <label className="c3"><span>Window starts</span>
+              <input type="date" min="2000-01-01" max="2199-12-31" value={plan.start ?? ''} title="Empty: the window opens today" onChange={(e) => set({ start: validDay(e.target.value) })} />
+            </label>
             <label className="c3"><span>Window (days)</span>
               <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />
             </label>
-            <label className="c3"><span>Currency</span>
+            <label className="c2"><span>Currency</span>
               <select value={cur} onChange={(e) => set({ currency: e.target.value as Currency })}>
                 {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>
           </div>
-          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted.</p>
+          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted. The window is what the forecast covers: with no first day it opens today, and the posts on a channel's calendar inside it are the ones counted.</p>
         </section>
 
         <section aria-label="Channels">

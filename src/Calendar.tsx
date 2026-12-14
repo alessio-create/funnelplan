@@ -182,7 +182,8 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const el = e.target as HTMLElement;
-    if (paused || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select')) return; // a field keeps its keys; Esc there only leaves the field
+    // A key the app already used (Esc closing its shortcuts list) is not for the calendar. A field keeps its keys; Esc there only leaves the field.
+    if (e.defaultPrevented || paused || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select')) return;
     if (e.key === 'Escape') { if (confirm) setConfirm(null); else if (dayList) setDayList(null); else if (sel) setSel(null); else onBack(); return; }
     if (confirm || dayList) return;
     const by = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
@@ -255,7 +256,8 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
   const listed = dayList ? byDay.get(dayList) ?? [] : [];
 
   return (
-    <div className={`cal-board${all ? ' all' : ''}`}>
+    // nokey: the map's canvas stays mounted underneath, and React Flow leaves alone the keys pressed inside an element of this class.
+    <div className={`cal-board nokey${all ? ' all' : ''}`}>
       <div className="cal-main">
         <div className="cal-scroll">
         <header className="cal-head">

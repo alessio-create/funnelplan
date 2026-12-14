@@ -70,6 +70,7 @@ type View = (typeof VIEWS)[number][0];
 const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
 const PANEL_TABS = [['flow', 'Flow'], ['sim', 'Simulation'], ['style', 'Style']] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
+const DELETE_KEYS = ['Backspace', 'Delete'];
 const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
 const PANEL = 380; // the side panel width (.detail in styles.css)
 /** Fits leave room for the floating bar at the bottom, measured, so it never covers a card. */
@@ -569,7 +570,8 @@ function Editor() {
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
     if (mod && k === 'd') { e.preventDefault(); duplicate(); return; }
     if (mod || e.altKey) return;
-    if (cal) { if (e.key === 'Escape' && keysOpen) setKeysOpen(false); return; } // the calendar has its own keys; the map's would act behind it
+    // The calendar has its own keys (the map's would act behind it). An Esc that closes the shortcuts list is marked as used, so it does not also close the calendar.
+    if (cal) { if (e.key === 'Escape' && keysOpen) { e.preventDefault(); setKeysOpen(false); } return; }
     if (site) {
       if (e.key === 'Escape') { if (keysOpen) setKeysOpen(false); else if (site.picker) setSite({ ...site, picker: false }); else if (site.page) setSite({ ...site, page: null }); else closeSite(); return; }
       if (e.key === '/') { e.preventDefault(); siteAsk.current?.focus(); return; }
@@ -1065,7 +1067,7 @@ function Editor() {
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
                 zoomOnScroll={false}
-                connectionMode={ConnectionMode.Loose} deleteKeyCode={['Backspace', 'Delete']}
+                connectionMode={ConnectionMode.Loose} deleteKeyCode={cal ? null : DELETE_KEYS /* in a calendar Delete is for a post, never for the card selected behind it */}
                 forceColorMode="dark" minZoom={0.1} maxZoom={2}
                 snapToGrid snapGrid={[10, 10]} proOptions={{ hideAttribution: true }}
               >

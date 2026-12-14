@@ -9,6 +9,7 @@ import {
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
 import { NICHES, compact, type Niche } from '../src/model.ts';
+import { POST_FORMATS, POST_STATUSES, channelName, mergePosts, trafficOf, type PostFormat, type PostStatus } from '../src/model.ts';
 import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
@@ -29,6 +30,26 @@ const sectionSpec = z.object({
   subhead: z.string().optional().describe('The line under the headline'),
   copy: z.string().optional().describe('The body words of the block'),
 });
+// One post on a channel's calendar. Every field is optional here so a post can be changed by its id alone; a new one needs its day and title.
+const postSpec = z.object({
+  id: z.string().optional().describe('The id get_map shows in [brackets], to change that post; leave it out for a new post'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('The day it goes out, yyyy-mm-dd; needed for a new post'),
+  title: z.string().max(140).optional().describe('The hook or working title'),
+  format: z.enum(POST_FORMATS as unknown as [PostFormat, ...PostFormat[]]).optional(),
+  status: z.enum(POST_STATUSES as unknown as [PostStatus, ...PostStatus[]]).optional().describe('idea (when left out), draft, ready, or out once it is published: only when the person said so'),
+  body: z.string().max(5000).optional().describe('The caption or the script'),
+  url: z.string().url().optional().describe('Where the post lives once it is out (https)'),
+});
+/** Posts laid on a channel's calendar, or why not: only an ad, social or content step has one, and nothing is saved when a post has no real day. */
+function layPosts(doc: MapDoc, id: string, posts: z.infer<typeof postSpec>[], replace: boolean) {
+  const n = doc.nodes.find((x) => x.id === id);
+  if (n?.type !== 'step') return `No card with id "${id}". Call get_map for the ids.`;
+  if (!trafficOf(n.data.kind)) return `"${n.data.label}" is a ${n.data.kind} step: only a channel (an ad, social or content step) has a calendar.`;
+  const out = mergePosts(replace ? [] : n.data.posts, posts);
+  if (out.skipped) return `${out.skipped} of the posts had no real day (yyyy-mm-dd), or went past the 400 a calendar holds: nothing was changed.`;
+  n.data.posts = out.posts.length ? out.posts : undefined;
+  return out;
+}
 
 function describe(doc: MapDoc) {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -42,7 +63,7 @@ function describe(doc: MapDoc) {
     // Every page of a site is a card: say whose home this is, or which site it belongs to.
     const site = sitePages(doc.nodes, id);
     const where = site.length < 2 ? '' : site[0].node.id === id ? `, home of a website of ${site.length} pages (get_site)` : `, a page of the website "${site[0].node.data.label}" [${site[0].node.id}]`;
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${trafficOf(d.kind) ? `, a channel (${trafficOf(d.kind)!.toLowerCase()}) with ${d.posts?.length ?? 0} posts on its calendar` : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
@@ -72,7 +93,7 @@ const place = (doc: MapDoc, after?: string) => {
 const planText = (doc: MapDoc) => `Plan:\n${planLines(doc, { brief: false }).lines.join('\n')}${doc.plan?.strategy ? `\n\nStrategy:\n${doc.plan.strategy}` : ''}`;
 
 server.registerTool('get_map', {
-  description: 'Read the Sitemap Studio map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow. Then its plan: the target, audience and niche, each channel (ads, posts, lists) with its budget or posts, views, clicks and forecast row (people who reach the goal, cost per result), the totals against the target, the rate and days of every other step, and the strategy. Each number says whether it is the person\'s own, a published benchmark or an example assumption.',
+  description: 'Read the Sitemap Studio map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow. Then its plan: the target, audience and niche, each channel (ads, posts, lists) with its budget or posts, views, clicks and forecast row (people who reach the goal, cost per result), the totals against the target, the editorial calendar (each channel\'s posts dated inside the plan\'s window, with their ids: the ones the forecast counts), the rate and days of every other step, and the strategy. Each number says whether it is the person\'s own, a published benchmark or an example assumption.',
   inputSchema: z.object({}),
 }, async () => { const { doc } = readStore(); return text(`${describe(doc)}\n\n${planText(doc)}`); });
 
@@ -103,7 +124,7 @@ server.registerTool('set_brief', {
 server.registerTool('add_step', {
   description: 'Add a card (a touchpoint) to the map. Give `after` to place it right after an existing piece and connect them.',
   inputSchema: z.object({
-    label: z.string().min(1).describe('Short title, 2 to 5 words'),
+    label: z.string().min(1).describe('Short title, 2 to 5 words. An ad, social or content step is a channel, never a single post: its label is the channel\'s name alone ("Instagram", "Meta", "Google Ads") with its platform set, and its posts go on its calendar (plan_posts)'),
     kind: kinds.describe('Touchpoint type'),
     description: z.string().optional().describe('One sentence on what happens here'),
     platform: z.enum(platformIds as [string, ...string[]]).optional().describe('The channel or tool it happens on, if any'),
@@ -138,7 +159,7 @@ server.registerTool('add_decision', {
 }));
 
 server.registerTool('update_step', {
-  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, whether people leave their contact there (lead), or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
+  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, whether people leave their contact there (lead), its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches), or a channel\'s whole calendar (posts: it replaces every post; to add some or change one, use plan_posts). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
   inputSchema: z.object({
     id: z.string(), label: z.string().optional(), description: z.string().optional(), kind: kinds.optional(),
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
@@ -152,19 +173,35 @@ server.registerTool('update_step', {
       budget: z.number().min(0).optional().describe('Money spent on this step in the window'),
       cpm: z.number().positive().optional().describe('Cost per 1,000 views; leave it out to use the published figure for the platform'),
       cpc: z.number().positive().optional().describe('Cost per click, for channels bought by the click (search)'),
-      posts: z.number().int().min(0).optional().describe('Pieces published in the window'),
+      posts: z.number().int().min(0).optional().describe('Pieces published in the window. Leave it out when the channel has posts on its calendar: the ones dated inside the window are counted; a number here wins over them'),
       views: z.number().min(0).optional().describe('Views per post; with no posts, the people reached once (a list, an audience)'),
       followers: z.number().min(0).optional().describe('Followers of the account: it picks the published views per post'),
     }).optional().describe('For an ad, posts, content, an email, a message, a community or a call: the numbers it brings people in with. The numbers given replace the ones there; {} removes them all. Never put a number the person did not give you: an empty one uses a published benchmark where there is one'),
+    posts: z.array(postSpec).max(400).optional().describe('For a channel (an ad, social or content step): its whole editorial calendar, replacing the posts there; [] removes them all. Each new post needs its date and title'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, lead, reach }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, lead, reach, posts }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
+  if (kind) n.data.kind = kind; // first: whether the step has a calendar depends on it
+  if (posts) { const laid = layPosts(doc, id, posts, true); if (typeof laid === 'string') return laid; }
   Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(lead !== undefined && { lead }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
+}));
+
+server.registerTool('plan_posts', {
+  description: 'Lay posts on the editorial calendar of a channel (an ad, social or content step): each on the day it goes out, with its hook as the title, a format, and when written its caption or script. A post with an id the calendar already has (get_map shows them in [brackets]) is changed, only in the fields given: its day, its status, its text. Every other post is added. The posts dated inside the plan\'s window are the ones the forecast counts. Never invent a result or a number in a post, and mark one "out" only when the person said it was published.',
+  inputSchema: z.object({
+    step: z.string().describe('Id of the channel step, from get_map'),
+    posts: z.array(postSpec).min(1).max(400),
+  }),
+}, async ({ step, posts }) => edit((doc) => {
+  const laid = layPosts(doc, step, posts, false);
+  if (typeof laid === 'string') return laid;
+  const n = doc.nodes.find((x) => x.id === step)!;
+  return { doc, note: `${laid.added} post${laid.added === 1 ? '' : 's'} added and ${laid.updated} changed on the calendar of "${channelName(n.data as StepData)}": ${laid.posts.length} in all.\n\n${planText(doc)}` };
 }));
 
 server.registerTool('write_content', {

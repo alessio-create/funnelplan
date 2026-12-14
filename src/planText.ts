@@ -1,4 +1,4 @@
-import { capturesLead, type Currency, type MapDoc, type Niche } from './model.ts';
+import { capturesLead, channelName, planWindow, postsInWindow, trafficOf, type Currency, type MapDoc, type Niche, type Post, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
@@ -16,6 +16,26 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
   if (x.from !== 'benchmark' || !x.bench) return 'example assumption';
   const b = x.bench;
   return `published: ${b.source.short}${asked !== 'all' && b.niche === 'all' && !b.category ? ', all industries' : ''}${b.flag ? `, ${b.flag}` : ''}`;
+}
+
+/** A post in one line: its day, format, title, status when it is past an idea, and its id (to change it by). */
+export const postLine = (p: Post, id = true) => `${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.replace(/\s+/g, ' ').trim() || '(no title yet)'}${p.status ? ` (${p.status})` : ''}${id ? ` [${p.id}]` : ''}`;
+
+/**
+ * The editorial calendar in plain lines: every channel that has posts, with the ones dated inside the plan's window
+ * (the ones the forecast counts) and how many it has in all. Empty when no channel has a post. For Claude: get_map and
+ * the strategy draft.
+ */
+export function calendarLines(doc: MapDoc, today?: string): string[] {
+  const win = planWindow(doc.plan, today);
+  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind) && !!n.data.posts?.length);
+  if (!channels.length) return [];
+  const out = ['', `Editorial calendar, the posts inside the window (${win.start} to ${win.last}):`];
+  for (const n of channels) {
+    const inside = postsInWindow(n.data, doc.plan, today).sort((a, b) => a.date.localeCompare(b.date));
+    out.push(`- ${channelName(n.data)} (${trafficOf(n.data.kind)!.toLowerCase()}) [${n.id}]: ${inside.length} inside the window, ${n.data.posts!.length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
+  }
+  return out;
 }
 
 /**
@@ -73,6 +93,8 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
       ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`
       : 'Leads: 0. No step captures a contact yet (a form, a booking, a payment or a thank-you page).');
   }
+
+  lines.push(...calendarLines(doc));
 
   const taken = new Set(channels.map((n) => n.id));
   const rest = doc.nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && !taken.has(n.id) && !(n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal')));

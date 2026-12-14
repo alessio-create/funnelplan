@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, monthDays, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
   type AppNode, type Kind, type MapDoc, type Post, type StepData, type StepNode,
@@ -9,7 +14,9 @@ import { forecast, reachOf, simulate } from './sim.ts';
 import { planLines } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { TEMPLATES } from './templates.ts';
-import { mapRequest, parsePost, postRequest, postsRequest, toDoc, toPosts } from './studio.ts';
+import { mapRequest, parsePost, postRequest, postsRequest, strategyRequest, toDoc, toPosts } from './studio.ts';
+import { toPrompt } from './prompt.ts';
+import { feedOrder } from './flow.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'pink', ...data } });
 const dataOf = (doc: ReturnType<typeof sanitize>, id: string) => doc.nodes.find((n) => n.id === id)!.data as StepData;
@@ -259,4 +266,77 @@ test('planning posts: Claude gets the window, the target and what is already the
   assert.ok(out.every((p) => /^[\w-]{8}$/.test(p.id)) && out[0].id !== out[1].id, 'each gets an id of its own');
   assert.deepEqual(toPosts({ text: 'Here it is: {"posts":[{"date":"2026-12-07","title":"From the text","format":"story"}]} Done.' }, win).map((p) => p.title), ['From the text']);
   assert.deepEqual(toPosts({ text: 'no schedule here' }, win), []);
+});
+
+// ---------- The calendar for Claude outside the app: the plan in words, Copy as prompt, the MCP server ----------
+test('the plan in words lists each channel\'s posts inside the window, with their ids', () => {
+  const text = planLines(CAL).lines.join('\n');
+  assert.match(text, /\n\nEditorial calendar, the posts inside the window \(2026-12-01 to 2026-12-30\):\n- Instagram \(organic\) \[ig\]: 2 inside the window, 3 on its calendar in all\n {2}- 2026-12-10 carousel: Three clauses every contract needs \[a\]\n {2}- 2026-12-16 reel: \(no title yet\) \[b\]\n/);
+  assert.doesNotMatch(text, /Far away/, 'a post outside the window is counted, not listed');
+  assert.match(strategyRequest(CAL).prompt, /Editorial calendar, the posts inside the window/, 'the strategy draft sees the rhythm');
+  assert.doesNotMatch(planLines({ ...CAL, nodes: CAL.nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { label: 'Instagram' }) : n)) }).lines.join('\n'), /Editorial calendar/, 'no post anywhere: no calendar section');
+});
+
+test('Copy as prompt lists, per channel, its posts with their dates', () => {
+  const doc: MapDoc = { ...CAL, nodes: [...CAL.nodes, node('meta', 'ad', { label: 'Meta', posts: [{ id: 'm', date: '2026-12-02', title: 'Creative A', format: 'ad', status: 'out' }] })] };
+  const p = toPrompt(doc, feedOrder(doc.nodes, doc.edges))!;
+  assert.match(p, /- Instagram \(social on Instagram\): Reels that teach one clause at a time\n {2}Its posts, by the day they go out \(organic traffic\):\n {2}- 2026-12-10 carousel: Three clauses every contract needs\n {2}- 2026-12-16 reel: \(no title yet\)\n {2}- 2027-02-01: Far away\n/);
+  assert.match(p, /- Meta \(ad on Meta\)\n {2}Its posts, by the day they go out \(paid traffic\):\n {2}- 2026-12-02 ad: Creative A \(out\)\n/);
+});
+
+test('MCP: plan_posts adds posts to a channel and changes one by its id; update_step replaces the calendar; get_map lists it', async () => {
+  // The server only ever reads and writes the folder it is given here: a fresh one.
+  const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-test-'));
+  writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: 1, by: 'app', doc: CAL }));
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/mcp.ts', import.meta.url))], { env: { ...process.env, SITEMAP_STUDIO_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const waiting = new Map<number, (r: { result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] } }) => void>();
+  let buf = '';
+  child.stdout.setEncoding('utf8').on('data', (d: string) => {
+    buf += d;
+    for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) { const m = JSON.parse(buf.slice(0, i)); waiting.get(m.id)?.(m); }
+  });
+  let seq = 0;
+  const rpc = (method: string, params: object) => new Promise<{ content: { text: string }[]; isError?: boolean; tools?: { name: string }[] }>((ok) => {
+    const id = ++seq;
+    waiting.set(id, (m) => ok(m.result!));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+  const call = async (name: string, args: object) => { const r = await rpc('tools/call', { name, arguments: args }); return { text: r.content[0].text, error: !!r.isError }; };
+  const stored = () => (sanitize(JSON.parse(readFileSync(join(home, 'map.json'), 'utf8')).doc).nodes.find((n) => n.id === 'ig')!.data as StepData).posts ?? [];
+  try {
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    assert.ok((await rpc('tools/list', {})).tools!.some((t) => t.name === 'plan_posts'));
+
+    const added = await call('plan_posts', { step: 'ig', posts: [
+      { date: '2026-12-18', title: 'How a first call works', format: 'reel' },
+      { id: 'b', title: 'Five mistakes in a non-compete clause', status: 'draft' },
+    ] });
+    assert.equal(added.error, false, added.text);
+    assert.match(added.text, /^1 post added and 1 changed on the calendar of "Instagram": 4 in all\./);
+    assert.match(added.text, /Editorial calendar, the posts inside the window \(2026-12-01 to 2026-12-30\):\n- Instagram \(organic\) \[ig\]: 3 inside the window, 4 on its calendar in all/);
+    const posts = stored();
+    assert.deepEqual(posts.find((p) => p.id === 'b'), { id: 'b', date: '2026-12-16', title: 'Five mistakes in a non-compete clause', format: 'reel', status: 'draft' }, 'changed by its id, only in the fields given');
+    assert.deepEqual(posts.find((p) => p.title === 'How a first call works')?.date, '2026-12-18');
+    assert.equal(posts.length, 4);
+
+    const map = await call('get_map', {});
+    assert.match(map.text, /social on Instagram: Instagram \(Reels that teach one clause at a time\), no content yet, a channel \(organic\) with 4 posts on its calendar/);
+    assert.match(map.text, / {2}- 2026-12-16 reel: Five mistakes in a non-compete clause \(draft\) \[b\]\n {2}- 2026-12-18 reel: How a first call works \[/);
+
+    // Nothing half done: a post with no real day changes nothing; a step that is no channel has no calendar.
+    const bad = await call('plan_posts', { step: 'ig', posts: [{ date: '2026-12-20', title: 'Fine' }, { date: '2026-02-30', title: 'No such day' }] });
+    assert.deepEqual([bad.error, stored().length], [true, 4], bad.text);
+    assert.match(bad.text, /1 of the posts had no real day/);
+    assert.match((await call('plan_posts', { step: 'lp', posts: [{ date: '2026-12-20', title: 'On a page' }] })).text, /only a channel \(an ad, social or content step\) has a calendar/);
+
+    const replaced = await call('update_step', { id: 'ig', posts: [{ date: '2026-12-03', title: 'Only this one', format: 'story' }] });
+    assert.equal(replaced.error, false, replaced.text);
+    assert.deepEqual(stored().map(({ id: _, ...p }) => p), [{ date: '2026-12-03', title: 'Only this one', format: 'story' }], 'update_step replaces the whole calendar');
+    await call('update_step', { id: 'ig', posts: [] });
+    assert.deepEqual(stored(), [], '[] removes every post');
+  } finally {
+    child.kill();
+    rmSync(home, { recursive: true, force: true });
+  }
 });

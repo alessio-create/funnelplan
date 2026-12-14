@@ -14,6 +14,10 @@
 /* In the Plan the number of posts says where it comes from, and that line opens the calendar. */
 .rf .rf-sub .mark.link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .rf .rf-sub .mark.link:hover { color: var(--text); }
+/* The Plan's window has a first day, beside its length. */
+.plan .plan-fields .c2 { grid-column: span 2; }
+.plan .plan-fields input[type='date'] { color-scheme: dark; }
+@media (max-width: 720px) { .plan .plan-fields .c2 { grid-column: span 6; } }
 /* In a channel's panel and its Feed card: the way into its calendar. */
 .se .se-cal { align-self: flex-start; color: var(--text); border-color: var(--line); }
 .se .se-cal .num { margin-left: 4px; color: var(--muted); }
