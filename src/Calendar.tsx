@@ -5,10 +5,10 @@ import {
 } from 'lucide-react';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
-  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
+  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, hasCalendar, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type MapDoc, type Plan, type Post, type PostFormat, type PostStatus, type StepData, type StepNode,
 } from './model.ts';
-import { reachMode, reachOf, sourceOf } from './sim.ts';
+import { reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
 import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
@@ -37,8 +37,10 @@ type Item = { p: Post; n: StepNode; ghost?: boolean };
 type Sel = { step: string; id: string };
 
 type Props = {
-  /** The channel the calendar was opened from: new posts go on it. */
+  /** The organic channel the calendar was opened from: new posts go on it. */
   step: string;
+  /** It opens on every organic channel at once (from an Organic frame on the map). */
+  all?: boolean;
   nodes: AppNode[]; edges: AppEdge[];
   plan: Plan; onPlan: (p: Plan) => void;
   onData: (id: string, patch: Partial<StepData>) => void;
@@ -58,17 +60,18 @@ type Props = {
 };
 
 /**
- * The editorial calendar of a channel: its posts on their days, a month at a time, with the plan's window tinted.
+ * The editorial calendar of an organic channel: its posts on their days, a month at a time, with the plan's window tinted.
  * It reads and writes the posts on the channel's own card through the editor's card updates, so undo, redo and the
- * shared map cover it. "All channels" lays every channel's posts on the one calendar.
+ * shared map cover it. "All organic" lays every organic channel's posts on the one calendar. A paid channel is never
+ * here: it has a budget in the Plan, and posts a map saved on one are not shown or counted.
  */
-export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys, doc, claude }: Props) {
+export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys, doc, claude }: Props) {
   const x = useContext(EditorContext)!;
-  const channels = useMemo(() => nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind)), [nodes]);
+  const channels = useMemo(() => nodes.filter((n): n is StepNode => n.type === 'step' && hasCalendar(n.data.kind)), [nodes]);
   const node = channels.find((n) => n.id === step)!;
   const today = isoDay(new Date());
   const win = planWindow(plan, today);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(openOnAll && channels.length > 1); // with one organic channel, "all" is that channel
   const [month, setMonth] = useState(() => monthOf(win.start <= today && today <= win.last ? today : win.start));
   // The day the keyboard is on: arrows move it, N adds a post there.
   const [focus, setFocus] = useState(() => (monthOf(today) === month ? today : win.start));
@@ -217,11 +220,11 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     const src = sourceOf(n, nodes, edges, niche, plan);
     return { posts: postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
   }).reduce((a, b) => ({ posts: a.posts + b.posts, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, views: 0, clicks: 0 });
-  const typed = !all && reachMode(node.data.kind) === 'posts' ? node.data.reach?.posts : undefined;
+  const typed = all ? undefined : node.data.reach?.posts;
   const says = [
     `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window`,
     typed !== undefined && `the Plan counts ${typed}, typed there`,
-    sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}${!all && reachMode(node.data.kind) === 'ad' ? ' from its budget' : ''}`,
+    sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}`,
   ].filter(Boolean).join(' · ');
 
   const chip = (it: Item, more = false) => {
@@ -265,7 +268,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to {from}</button>
             <span className="cal-name" style={{ '--a': COLORS[node.data.color] } as CSSProperties}>
               {!all && <KindChip kind={node.data.kind} emoji={node.data.emoji} size={14} />}
-              <b>{all ? 'All channels' : channelName(node.data) || 'Untitled'}</b>
+              <b>{all ? 'All organic channels' : channelName(node.data) || 'Untitled'}</b>
               <span className="kind">{all ? `${channels.length} channel${channels.length === 1 ? '' : 's'}` : `${trafficOf(node.data.kind)} · ${KINDS[node.data.kind].name}`}</span>
             </span>
             <span className="cal-stats" role="status">{says}</span>
@@ -279,7 +282,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             </div>
             <div className="seg" role="tablist" aria-label="Which posts the calendar shows">
               <button role="tab" aria-selected={!all} className={all ? '' : 'on'} onClick={() => { setAll(false); if (sel && sel.step !== node.id) setSel(null); }}>This channel</button>
-              <button role="tab" aria-selected={all} className={all ? 'on' : ''} onClick={() => setAll(true)}>All channels</button>
+              <button role="tab" aria-selected={all} className={all ? 'on' : ''} title="Every organic channel on the one calendar. A paid channel has a budget in the Plan, not posts." onClick={() => setAll(true)}>All organic</button>
             </div>
             <span className="spacer" />
             <div className="cal-win" title="The plan's window: the posts dated inside it are the ones the forecast counts">
@@ -295,7 +298,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
         </header>
 
         <div className="cal-weekdays" aria-hidden="true">{WEEKDAYS.map((d) => <span key={d}>{d}</span>)}</div>
-        <div className="cal-grid" role="grid" aria-label={`${monthName(month)}, ${all ? 'all channels' : channelName(node.data)}`} ref={grid}>
+        <div className="cal-grid" role="grid" aria-label={`${monthName(month)}, ${all ? 'all organic channels' : channelName(node.data)}`} ref={grid}>
           {Array.from({ length: days.length / 7 }, (_, w) => (
             <div key={w} role="row" className="cal-week">
               {days.slice(w * 7, w * 7 + 7).map((day) => {
@@ -344,8 +347,9 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             </div>
           ) : (
           <FloatBar label="Calendar tools">
-            <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}`}>
-              <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}<kbd>N</kbd></span>
+            {/* With every organic channel on screen, a new post still goes on one: the tip says which. */}
+            <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}${all ? `, on ${channelName(node.data)}` : ''}`}>
+              <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}{all ? `, on ${channelName(node.data)}` : ''}<kbd>N</kbd></span>
             </button>
             <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
               <Sparkles size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>

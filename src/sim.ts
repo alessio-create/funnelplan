@@ -1,4 +1,4 @@
-import { answerOf, capturesLead, isThankYou, needsLead, postsInWindow, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
+import { answerOf, capturesLead, isThankYou, needsLead, postsInWindow, postsOf, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
 import { bench, type Bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 
@@ -109,12 +109,13 @@ const field = (own: number | undefined, b: Bench | undefined): Field => (own !==
  *   paid: budget / CPM x 1,000; or, bought by the click (search), clicks = budget / CPC and views = clicks / rate;
  *   organic: posts x views per post; with no posts, `views` alone (people reached once).
  * The posts are the number the person typed; with none typed, the posts on the channel's calendar dated inside the
- * plan's window (`win`). calendar: how many those are. An ad is planned by its budget: its calendar adds no views.
+ * plan's window (`win`). calendar: how many those are. An ad is planned by its budget: it has no calendar, and posts
+ * a map saved on one add no views.
  * Clicks = views x the step's rate. byClick: the cost in use is a CPC. Each number says where it comes from.
  */
 export function reachOf(n: StepNode, niche: Niche = 'all', win?: Window) {
   const r = n.data.reach ?? {};
-  const calendar = reachMode(n.data.kind) === 'posts' ? postsInWindow(n.data, win).length : 0;
+  const calendar = postsInWindow(n.data, win).length;
   const posts = r.posts ?? calendar;
   const platform = platformOf(n.data)?.id;
   const rate = rateOf(n, niche);
@@ -215,7 +216,7 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   const clicks = new Map<string, number>();
   const sources: { id: string; share: number[] }[] = [];
   for (const n of pieces) {
-    if (n.type !== 'step' || (!n.data.reach && !n.data.posts?.length) || !REACH_KINDS.includes(n.data.kind)) continue;
+    if (n.type !== 'step' || (!n.data.reach && !postsOf(n.data).length) || !REACH_KINDS.includes(n.data.kind)) continue;
     const s = source(g, n, niche, { start, days });
     if (!(s.views > 0)) continue;
     seen.set(n.id, s.views);

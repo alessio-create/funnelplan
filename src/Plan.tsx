@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, hasCalendar, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -24,13 +24,15 @@ type Props = {
   onAdd: (node: StepNode, edge?: AppEdge) => void;
   /** Show a step on the Map, with its panel. */
   onOpen: (id: string) => void;
+  /** The rows to show and mark: the paid channels whose budget was asked for on the Map. at: when, so asking again marks again. */
+  mark?: { ids: string[]; at: number } | null;
   /** Claude: ready() says why not when it cannot run; busy while any request is out. */
   claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
   doc: () => MapDoc;
   onError: (message: string) => void;
 };
 
-// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (its posts go on its calendar).
+// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (an organic one's posts go on its calendar).
 // label: the new step's title; a channel with no platform starts with its kind's name, as one added from the bar does.
 const CHANNELS: { label: string; kind: Kind; platform?: string }[] = [
   { label: 'Meta', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn', kind: 'ad', platform: 'linkedin' },
@@ -86,6 +88,17 @@ export default function PlanView(p: Props) {
     el.querySelector('input')?.focus({ preventScroll: true });
     setFresh(null);
   }, [fresh, nodes]);
+  // Rows asked for from the Map (a paid card, a Paid frame): the first comes into view with the cursor in its budget, and each is marked for a moment.
+  const [marked, setMarked] = useState<string[]>([]);
+  useEffect(() => {
+    if (!p.mark) return;
+    const el = document.getElementById(`plan-row-${p.mark.ids[0]}`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.querySelector('input')?.focus({ preventScroll: true });
+    setMarked(p.mark.ids);
+    const t = setTimeout(() => setMarked([]), 1800);
+    return () => clearTimeout(t);
+  }, [p.mark]);
   const add = (i: number) => {
     const c = CHANNELS[i];
     if (!c) return;
@@ -172,11 +185,11 @@ export default function PlanView(p: Props) {
               const row = f.rows.find((r) => r.id === n.id);
               const says = cardText(n.data);
               return (
-                <li key={n.id} id={`plan-row-${n.id}`} className="plan-row" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
+                <li key={n.id} id={`plan-row-${n.id}`} className={`plan-row${marked.includes(n.id) ? ' marked' : ''}`} style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
                     <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
-                    {trafficOf(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
                     <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>

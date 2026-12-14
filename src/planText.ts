@@ -1,4 +1,4 @@
-import { capturesLead, channelName, planWindow, postsInWindow, trafficOf, type Currency, type MapDoc, type Niche, type Post, type StepNode } from './model.ts';
+import { capturesLead, channelName, planWindow, postsInWindow, postsOf, type Currency, type MapDoc, type Niche, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
@@ -8,6 +8,9 @@ export const count = (n: number) => (n >= 100 ? Math.round(n) : +n.toFixed(1)).t
 /** Money as shown: the plan's currency sign, whole from 100 up. Nothing is converted. */
 export const money = (n: number, c: Currency = '€') => `${c}${n >= 100 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 export const pct = (v: number) => `${+(v * 100).toFixed(2)}%`;
+/** A paid channel's budget in a few words, for its card: "€1,500 over 30 days". Only a number the person typed: empty when there is none. */
+export const budgetLine = (d: Pick<StepData, 'reach'>, plan: Pick<Plan, 'currency' | 'days'> = {}) =>
+  (d.reach?.budget === undefined ? '' : `${money(d.reach.budget, plan.currency)} over ${plan.days ?? 30} days`);
 
 /** Where a number comes from, in words. */
 export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): string {
@@ -22,18 +25,18 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
 export const postLine = (p: Post, id = true) => `${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.replace(/\s+/g, ' ').trim() || '(no title yet)'}${p.status ? ` (${p.status})` : ''}${id ? ` [${p.id}]` : ''}`;
 
 /**
- * The editorial calendar in plain lines: every channel that has posts, with the ones dated inside the plan's window
+ * The editorial calendar in plain lines: every organic channel that has posts, with the ones dated inside the plan's window
  * (the ones the forecast counts) and how many it has in all. Empty when no channel has a post. For Claude: get_map and
  * the strategy draft.
  */
 export function calendarLines(doc: MapDoc, today?: string): string[] {
   const win = planWindow(doc.plan, today);
-  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind) && !!n.data.posts?.length);
+  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && postsOf(n.data).length > 0);
   if (!channels.length) return [];
   const out = ['', `Editorial calendar, the posts inside the window (${win.start} to ${win.last}):`];
   for (const n of channels) {
     const inside = postsInWindow(n.data, doc.plan, today).sort((a, b) => a.date.localeCompare(b.date));
-    out.push(`- ${channelName(n.data)} (${trafficOf(n.data.kind)!.toLowerCase()}) [${n.id}]: ${inside.length} inside the window, ${n.data.posts!.length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
+    out.push(`- ${channelName(n.data)} (organic) [${n.id}]: ${inside.length} inside the window, ${postsOf(n.data).length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
   }
   return out;
 }

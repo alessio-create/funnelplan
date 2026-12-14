@@ -16,7 +16,7 @@ import {
   COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
-import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
+import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
 import { LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
@@ -24,7 +24,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addPage, arrange, channelBoxes, feedOrder, freeSpot, nextEmail, planSite, siteBoxes, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -42,7 +42,7 @@ import Overview, { Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Simulation tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
-import { capturesLead, postsInWindow, trafficOf } from './model.ts';
+import { capturesLead, hasCalendar, postsInWindow, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
@@ -67,7 +67,7 @@ const SHORTCUTS: [string, string][] = [
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
-  ['← → ↑ ↓', 'In a calendar (Enter or a double-click on a channel card opens it): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
+  ['← → ↑ ↓', 'In a calendar (Enter or a double-click on an organic channel card opens it; on a paid one they open its budget in the Plan): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
 ];
 // The four ways to look at a map: one switch in the middle of the top bar.
 const VIEWS = [['plan', 'Plan', Target, 'P'], ['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
@@ -561,14 +561,19 @@ function Editor() {
     else setTimeout(() => focus(id), 60);
   };
   /*
-   * The editorial calendar of a channel (an ad, social, content): it lies over the view it was opened from, so Back shows
+   * The editorial calendar of an organic channel (social, content): it lies over the view it was opened from, so Back shows
    * that view again. It edits the posts on the channel's card through the same updates, so undo and the shared map cover it.
+   * all: it opens on every organic channel at once (an Organic frame's "Open calendar"). A paid channel has no calendar.
    */
-  const [cal, setCal] = useState<string | null>(null);
-  const calStep = cal ? nodes.find((n) => n.id === cal && n.type === 'step' && trafficOf(n.data.kind)) : undefined;
+  const [cal, setCal] = useState<{ step: string; all: boolean } | null>(null);
+  const calStep = cal ? nodes.find((n) => n.id === cal.step && n.type === 'step' && hasCalendar(n.data.kind)) : undefined;
   useEffect(() => { if (cal && !calStep) setCal(null); }, [cal, calStep]);
   useEffect(() => setCal(null), [view]);
-  const openCalendar = useCallback((id: string) => { onPeekLeave(); setCal(id); }, []);
+  const openCalendar = useCallback((id: string, all = false) => { onPeekLeave(); setCal({ step: id, all }); }, []);
+  // A paid channel opens its budget: the Plan, on its row (a Paid frame: on its rows), marked there for a moment.
+  const [budget, setBudget] = useState<{ ids: string[]; at: number } | null>(null);
+  useEffect(() => { if (view !== 'plan') setBudget(null); }, [view]);
+  const openBudget = useCallback((ids: string[]) => { onPeekLeave(); setView('plan'); setBudget({ ids, at: Date.now() }); }, []);
   /** A page added on the site board is a card on the map, under its parent; a library kind arrives with its sections in the site's industry words. */
   const addSitePage = (parentId: string, kind?: string) => {
     const ns = live.current.nodes;
@@ -610,7 +615,8 @@ function Editor() {
     setEdges(next.edges);
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
-  const cardActions = useMemo(() => ({ addNextEmail, openSite, openCalendar }), [addNextEmail, openSite, openCalendar]);
+  const cardActions = useMemo(() => ({ addNextEmail, openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days } }),
+    [addNextEmail, openSite, openCalendar, openBudget, plan.currency, plan.days]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
@@ -750,7 +756,7 @@ function Editor() {
       return; // the journey's shortcuts would act on the map behind the board
     }
     if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && hasSections(node.data.kind) && !el.closest('button, a')) return openSite(node.id);
-    if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && trafficOf(node.data.kind) && !el.closest('button, a')) return openCalendar(node.id);
+    if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && trafficOf(node.data.kind) && !el.closest('button, a')) return hasCalendar(node.data.kind) ? openCalendar(node.id) : openBudget([node.id]);
     if (e.key === 'Enter' && view === 'map' && node && (node.type === 'decision' || node.type === 'lane' || node.type === 'note') && !el.closest('button, a')) { e.preventDefault(); return setEditing(node.id); }
     // Escape clears the selection; with nothing selected it closes the panel held open for the chat.
     if (e.key === 'Escape') { setKeysOpen(false); if (keysOpen || selectedNodes.length || selectedEdges.length) select(null); else setSide(null); return; }
@@ -1303,7 +1309,8 @@ function Editor() {
                 }}
                 onNodeDoubleClick={(_, n) => {
                   if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id);
-                  else if (n.type === 'step' && trafficOf(n.data.kind)) openCalendar(n.id);
+                  else if (n.type === 'step' && hasCalendar(n.data.kind)) openCalendar(n.id);
+                  else if (n.type === 'step' && trafficOf(n.data.kind)) openBudget([n.id]);
                   else if (n.type !== 'step') setEditing(n.id);
                 }}
                 panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
@@ -1317,7 +1324,7 @@ function Editor() {
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
-                <SiteOutlines nodes={nodes} onOpen={openSite} />
+                <Outlines nodes={nodes} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
                 {display.minimap && (
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)"
                     nodeColor={(n) => (n.type === 'step' || n.type === 'lane' ? COLORS[(n.data as { color: Color }).color] : 'var(--muted)')} />
@@ -1446,12 +1453,12 @@ function Editor() {
             <PlanView name={name} description={description} goal={goal} topic={topic} onName={setName} onDescription={setDescription} onGoal={setGoal} onTopic={setTopic}
               plan={plan} onPlan={setPlan} nodes={nodes} edges={edges} order={order} onData={patchData} doc={doc} onError={flash}
               onAdd={(n, e) => { setNodes((ns) => [...ns, n]); if (e) setEdges((es) => [...es, e]); }}
-              onOpen={(id) => { setView('map'); setTimeout(() => focus(id), 60); }}
+              onOpen={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} mark={budget}
               claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }} />
           )}
 
           {cal && calStep && (
-            <CalendarBoard step={calStep.id} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
+            <CalendarBoard step={calStep.id} all={cal.all} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
               from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash} doc={doc}
               claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
@@ -1660,14 +1667,15 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
     taken.push(box);
     names.push({ id: n.id, left, top, label, color: COLORS[n.data.color] });
   }
-  // A site's name floats the same way, just above its outline (its own tab is too small to read from here).
-  for (const s of siteBoxes(nodes)) {
+  // A frame's name floats the same way (its own tab is too small to read from here): a site's name just above its frame;
+  // "Organic" and "Paid" on their frame's top edge, where the tab is, since channel frames are often stacked and the room above one is the card of the next.
+  for (const s of [...siteBoxes(nodes).map((b) => ({ ...b, up: 26 })), ...channelBoxes(nodes).map((b) => ({ ...b, name: b.traffic, up: 12 }))]) {
     const left = s.x * zoom + x + 6;
-    const top = s.y * zoom + y - 26;
+    const top = s.y * zoom + y - s.up;
     const box = { l: left, t: top, r: left + Math.min(240, s.name.length * 7.4 + 26), b: top + 24 };
     if (taken.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
     taken.push(box);
-    names.push({ id: `site-${s.id}`, left, top, label: s.name, color: COLORS.gray });
+    names.push({ id: `frame-${s.id}`, left, top, label: s.name, color: COLORS.gray });
   }
   return (
     <div className="group-names" aria-hidden="true">

@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasCalendar, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -92,22 +92,45 @@ export function layout(items: (string | Sized)[], edges: { source: string; targe
 }
 
 /**
+ * The channels that are laid out side by side, as `layout` groups: the same traffic (paid, or organic), and either joined
+ * by an arrow or sharing the step before them or the step after them. Every channel is in a group, alone if need be, so
+ * each gets the room its frame and tab take.
+ */
+export function trafficGroups(pieces: { id: string; kind?: Kind | 'decision' }[], edges: { source: string; target: string; dashed?: boolean }[]): Record<string, string> {
+  const traffic = new Map(pieces.flatMap((p) => { const t = p.kind && p.kind !== 'decision' ? trafficOf(p.kind) : undefined; return t ? [[p.id, t] as const] : []; }));
+  const head = new Map([...traffic.keys()].map((id) => [id, id]));
+  const find = (id: string) => { while (head.get(id) !== id) id = head.get(id)!; return id; };
+  const join = (a: string, b: string) => { if (traffic.has(a) && traffic.get(a) === traffic.get(b)) head.set(find(a), find(b)); };
+  const plain = edges.filter((e) => !e.dashed);
+  for (const e of plain) join(e.source, e.target);
+  for (const [side, other] of [['source', 'target'], ['target', 'source']] as const) {
+    const sets = new Map<string, string[]>();
+    for (const e of plain) sets.set(e[side], [...(sets.get(e[side]) ?? []), e[other]]);
+    // ponytail: every pair around a shared step, fine for the handful of channels a map has.
+    for (const ids of sets.values()) for (const a of ids) for (const b of ids) join(a, b);
+  }
+  return Object.fromEntries([...traffic].map(([id, t]) => [id, `${t} ${find(id)}`]));
+}
+
+/**
  * Re-arrange a whole map left to right or top to bottom. Steps and decisions move;
  * arrows switch to the matching sides; lanes and notes stay where they are.
  * A site stays together: a page no arrow reaches is ranked after the page it hangs from, and the site's pages get a
  * box of their own that no other card is laid into (so its outline holds its pages and nothing else).
+ * Channels of the same traffic that feed the same step stay together the same way (`trafficGroups`), for their frame.
  */
 export function arrange(nodes: AppNode[], edges: AppEdge[], dir: Direction): { nodes: AppNode[]; edges: AppEdge[] } {
   const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
-  const sites: Record<string, string> = {};
+  const arrows = edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed }));
+  const groups = trafficGroups(pieces.map((n) => ({ id: n.id, kind: n.type === 'step' ? n.data.kind : undefined })), arrows);
   for (const l of treeLinks(nodes)) {
     const home = (nodes.find((n) => n.id === l.target) as StepNode).data.page!.site!;
-    sites[home] = sites[l.target] = home;
+    groups[home] = groups[l.target] = home;
   }
   const pos = layout(
     pieces.map((n) => ({ id: n.id, w: sizeOf(n).w, h: sizeOf(n).h })),
-    [...edges.map((e) => ({ source: e.source, target: e.target, dashed: !!e.data?.dashed })), ...treeLinks(nodes, edges)],
-    dir, sites,
+    [...arrows, ...treeLinks(nodes, edges)],
+    dir, groups,
   );
   const [out, inn, loopOut, loopIn] = dir === 'LR' ? ['r', 'l', 'b', 'b'] : ['b', 't', 'r', 'r'];
   return {
@@ -130,8 +153,8 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
  * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
  * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
  * sections 41, a home's standard pages 30, "Leads in" and what fires (one row for both) 32, the status chips 34, the
- * latest comment 56; a channel's posts line 32; the start card 50. A channel shows its own label as its description
- * when it has none.
+ * latest comment 56; an organic channel's posts line 32, and the same for a paid channel's budget once one is typed;
+ * the start card 50. A channel shows its own label as its description when it has none.
  * Too small an estimate made cards overlap.
  */
 export function estimateHeight(n: AppNode): number {
@@ -144,7 +167,7 @@ export function estimateHeight(n: AppNode): number {
   const desc = d.note || (channel ? ownLabel(d) : '');
   let h = 66 + (lines(channel ? channelName(d) : d.label, 22, 3) - 1) * 18;
   if (desc) h += 10 + lines(desc, 40, 3) * 19;
-  if (channel) h += 32;
+  if (hasCalendar(d.kind) || (channel && d.reach?.budget !== undefined)) h += 32;
   if (d.sections?.length && hasSections(d.kind)) h += 41;
   if (d.site?.standard?.length && hasSections(d.kind)) h += 30;
   if (d.fires?.length || capturesLead(n)) h += 32;
@@ -157,6 +180,79 @@ export const sizeOf = (n: AppNode) => ({
   w: n.measured?.width ?? n.width ?? (n.type === 'decision' ? 132 : CARD.w),
   h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
+
+// ---------- Frames: the box around a site's pages, and around the organic and the paid channels ----------
+export type Box = { x: number; y: number; w: number; h: number };
+/**
+ * How far a frame stands out from its cards: 14px, and 26px above them. Its tab sits on that top edge, 12px over it
+ * (TAB_UP), so an arrow that comes into a card from above shows its whole arrowhead under the tab.
+ */
+const PAD = 14, HEAD = 26;
+export const TAB_UP = 12;
+const rectOf = (n: AppNode): Box => ({ ...n.position, ...sizeOf(n) });
+const around = (rects: Box[]): Box => {
+  const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+};
+const frame = (cards: AppNode[]): Box => { const b = around(cards.map(rectOf)); return { x: b.x - PAD, y: b.y - HEAD, w: b.w + 2 * PAD, h: b.h + HEAD + PAD }; };
+const touches = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const within = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+
+/** Each site of more than one page as a frame around its cards: the home's id and title, and how many pages. */
+export function siteBoxes(nodes: AppNode[]) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sites = new Map<string, AppNode[]>();
+  for (const l of treeLinks(nodes)) {
+    const home = (byId.get(l.target) as StepNode).data.page!.site!;
+    sites.set(home, [...(sites.get(home) ?? [byId.get(home)!]), byId.get(l.target)!]);
+  }
+  return [...sites].map(([id, cards]) => ({
+    id, pages: cards.length, name: (byId.get(id) as StepNode).data.label.replace(/\s+/g, ' ') || 'Untitled site', ...frame(cards),
+  }));
+}
+
+/** Two channel cards share a frame only when they are neighbours: no further apart than a card is wide. */
+const NEAR = CARD.w;
+/**
+ * The organic channels and the paid ones as frames around their cards, where the cards already are: no card is ever
+ * moved for a frame. Cards of the same traffic share a frame when they are neighbours and the frame around them, tab
+ * included, holds nothing else: no other step or decision, no channel of the other traffic, and no edge of a site's
+ * frame (lanes and notes may lie under it). So a paid card between two organic ones makes three frames, and a card
+ * alone still gets its own. ids: its channels in reading order (top to bottom, then left to right).
+ */
+export function channelBoxes(nodes: AppNode[]) {
+  const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
+  const sites = siteBoxes(nodes);
+  const gap = (a: Box, b: Box) => Math.max(a.x - b.x - b.w, b.x - a.x - a.w, a.y - b.y - b.h, b.y - a.y - a.h);
+  return (['Organic', 'Paid'] as const).flatMap((traffic) => {
+    let sets: AppNode[][] = pieces.filter((n) => n.type === 'step' && trafficOf(n.data.kind) === traffic).map((n) => [n]);
+    const tabbed = (set: AppNode[]) => { const box = frame(set); return { ...box, y: box.y - TAB_UP, h: box.h + TAB_UP }; };
+    /** The set with every other set of its traffic that its frame would lie on: they are in it too. */
+    const grown = (set: AppNode[]): AppNode[] => {
+      const more = sets.filter((s) => !set.includes(s[0]) && s.some((n) => touches(tabbed(set), rectOf(n)))).flat();
+      return more.length ? grown([...set, ...more]) : set;
+    };
+    const whole = (set: AppNode[]) => pieces.every((n) => set.includes(n) || !touches(tabbed(set), rectOf(n))) && sites.every((s) => !touches(tabbed(set), s) || within(frame(set), s));
+    // The two nearest sets that make a whole frame become one, until none do.
+    // ponytail: every pair is tried again after each join, fine for the handful of channels a map has.
+    for (;;) {
+      let best: { at: number; set: AppNode[] } | undefined;
+      for (let a = 0; a < sets.length; a++) for (let b = a + 1; b < sets.length; b++) {
+        const at = gap(around(sets[a].map(rectOf)), around(sets[b].map(rectOf)));
+        if (at > NEAR || (best && at >= best.at)) continue;
+        const set = grown([...sets[a], ...sets[b]]);
+        if (whole(set)) best = { at, set };
+      }
+      if (!best) break;
+      const joined = best.set;
+      sets = [...sets.filter((s) => !joined.includes(s[0])), joined];
+    }
+    return sets.map((set) => {
+      const ids = [...set].sort((m, n) => m.position.y - n.position.y || m.position.x - n.position.x).map((n) => n.id);
+      return { id: `${traffic}-${ids[0]}`, traffic, ids, ...frame(set) };
+    });
+  });
+}
 
 /**
  * Push apart cards that sit on top of each other (maps saved with older card sizes,

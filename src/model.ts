@@ -42,7 +42,7 @@ export type Color = keyof typeof COLORS;
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 // lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
 // a message or a call, true says its people are contacts already: a list the person owns.
-// posts: on a channel (an ad, social, content), the posts of its editorial calendar, each on the day it goes out.
+// posts: on an organic channel (social, content), the posts of its editorial calendar, each on the day it goes out.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
@@ -69,8 +69,15 @@ export type PostStatus = (typeof POST_STATUSES)[number];
  * status: unset means an idea. body: the caption or script. url: where it lives once it is out (https only).
  */
 export type Post = { id: string; date: string; title: string; format?: PostFormat; status?: PostStatus; body?: string; url?: string };
-/** Whether a channel is paid for or earned: an ad is paid, social and content are organic. Derived, never stored; no other step has a calendar. */
+/** Whether a channel is paid for or earned: an ad is paid, social and content are organic. Derived, never stored. */
 export const trafficOf = (k: Kind): 'Paid' | 'Organic' | undefined => (k === 'ad' ? 'Paid' : k === 'social' || k === 'content' ? 'Organic' : undefined);
+/** Posts and their calendar belong to the organic channels. A paid channel has a budget in the Plan; no other step has either. */
+export const hasCalendar = (k: Kind) => trafficOf(k) === 'Organic';
+/**
+ * The posts a step shows and counts: an organic channel's. Posts saved on any other step (an ad, from when ads had a
+ * calendar) stay in the file and come back if the step is made organic again; nothing reads them meanwhile.
+ */
+export const postsOf = (d: Pick<StepData, 'kind' | 'posts'>): Post[] => (hasCalendar(d.kind) ? d.posts ?? [] : []);
 /** A channel's name: its platform's ("Instagram", "Meta") when it has one, else the step's own label. */
 export const channelName = (d: { label: string; note?: string; platform?: string }) => platformOf(d)?.name ?? d.label;
 /** The person's own label where it says more than the channel's name or the kind's ("Instagram reels", not "Instagram" or "Social"); else empty. */
@@ -102,10 +109,9 @@ export function planWindow(plan: Pick<Plan, 'start' | 'days'> = {}, today = isoD
   return { start, last: addDays(start, (plan.days ?? 30) - 1) };
 }
 /** The posts of a calendar that go out inside the plan's window: the ones the forecast counts. */
-export function postsInWindow(d: { posts?: Post[] }, plan?: Pick<Plan, 'start' | 'days'>, today?: string): Post[] {
-  if (!d.posts?.length) return [];
+export function postsInWindow(d: Pick<StepData, 'kind' | 'posts'>, plan?: Pick<Plan, 'start' | 'days'>, today?: string): Post[] {
   const w = planWindow(plan, today);
-  return d.posts.filter((p) => p.date >= w.start && p.date <= w.last);
+  return postsOf(d).filter((p) => p.date >= w.start && p.date <= w.last);
 }
 /** The days a month's grid shows, from the first of the month given: whole weeks, Monday first, the days of the months around it included. */
 export function monthDays(first: string): string[] {

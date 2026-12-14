@@ -708,15 +708,22 @@ textarea::-webkit-resizer { background: transparent; }
 .card-lead { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--raise); border: 1px solid #2a2a2a; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); white-space: nowrap; }
 .no-status .card-signals { display: none; }
 .se-todo.se-fires ol { padding-left: 0; list-style: none; }
-/* A site on the journey map: a quiet solid outline behind its page cards (a lane is dashed: drawn by hand), with its name on the top edge. */
+/*
+ * A frame on the journey map: a quiet solid outline behind a site's page cards, or behind the organic or the paid channels
+ * (a lane is dashed: drawn by hand), with a tab on its top edge. The tab lies over the lines (the layer of their labels)
+ * and under the cards; where it stands is set on it (nodes.tsx: 14px in from the frame's left, 12px over its top edge).
+ */
 .react-flow__viewport-portal { z-index: -1; pointer-events: none; }
 .site-outline { position: absolute; top: 0; left: 0; border-radius: 18px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.02); pointer-events: none; }
-.site-outline-tab { position: absolute; top: -12px; left: 14px; max-width: calc(100% - 28px); display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line-strong); font-size: 12px; font-weight: 600; pointer-events: auto; }
+.site-outline-tab { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line-strong); font-size: 12px; font-weight: 600; pointer-events: auto; }
 .site-outline-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-outline-tab .num { flex: none; margin: 0; font-weight: 500; color: var(--muted); }
 .site-outline-tab button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border: 0; border-radius: 5px; background: var(--hover); color: var(--text); font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .site-outline-tab button:hover { background: #2e2e2e; }
 .canvas.zoomed-out .site-outline-tab { visibility: hidden; } /* below 50% its name floats at a readable size, like a lane's */
+/* The organic channels and the paid ones wear the same frame with no fill: a site is a thing of its own, this is a grouping. Their traffic is in the mono caps of a card's kind line. */
+.site-outline.traffic { background: none; }
+.site-outline-tab.traffic .site-outline-name { font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; }
 /* Tree lines: which page of a site hangs from which. Dotted and dimmer than an arrow, with no arrowhead; never picked. */
 .react-flow__edge.tree { pointer-events: none; }
 .react-flow__edge.tree .react-flow__edge-path { stroke: #6a6a6a; stroke-width: 2.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
