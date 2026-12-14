@@ -69,7 +69,9 @@ test('arranged, every starter template gets whole frames: none over a card that 
   for (const t of TEMPLATES) for (const dir of ['shipped', 'LR', 'TB'] as const) {
     const doc = sanitize(JSON.parse(JSON.stringify(t.build())));
     const nodes = dir === 'shipped' ? doc.nodes : arrange(doc.nodes, doc.edges, dir).nodes;
-    assert.deepEqual(untangle(nodes), nodes, `${t.id}/${dir}: cards touch`);
+    // Arranging leaves lanes where they were (flow.ts: arrange), so only the cards are held to "nothing touches".
+    const cardsOnly = (ns: typeof nodes) => ns.filter((n) => n.type !== 'lane');
+    assert.deepEqual(cardsOnly(untangle(nodes)), cardsOnly(nodes), `${t.id}/${dir}: cards touch`);
     const cards = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => ({ id: n.id, ...n.position, ...sizeOf(n) }));
     const all = [...channelBoxes(nodes), ...siteBoxes(nodes).map((s) => ({ ...s, ids: [] as string[] }))];
     // The tab: 24px high, 12px over the frame's top edge, 14px in from its left, at most the frame's width less 28.

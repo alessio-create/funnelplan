@@ -1,4 +1,4 @@
-import type { Color, DecisionNode, Kind, MapDoc, NoteNode, StepNode } from './model.ts';
+import type { Color, DecisionNode, Kind, LaneNode, MapDoc, NoteNode, StepNode } from './model.ts';
 import { compact, makeEdge, toSections } from './model.ts';
 
 // A channel (an ad, social, content) is named by its channel: "Meta", "Google Ads", "Instagram". An organic one's posts go on its calendar.
@@ -105,35 +105,48 @@ function launchFlow(): MapDoc {
   };
 }
 
+/*
+ * The launch plan as a journey, read left to right: one lane for each phase, and in it the steps that phase runs. What
+ * a phase must achieve is the description of the step that achieves it, and the tasks of a step are its "how to do it"
+ * (NOTES, HOW and SECTIONS below). The two email sequences of the launch are one sequence for the simulation: who
+ * clicks an email goes to the application page, who clicks none gets the next one, down to the not-purchasers sequence.
+ */
 function launchPlan(): MapDoc {
-  const rows: [string, Kind][] = [
-    ['Goals', 'goal'], ['Organic social', 'social'], ['Paid social', 'ad'], ['Email sequences', 'email'],
-    ['Webinars / lives', 'call'], ['Google', 'content'], ['Community', 'community'],
-  ];
-  const cols: [string, string[]][] = [
-    ['Pre-launch · 4 weeks\nClosed → sign up to the waiting list', [
-      '1. Build buzz and anticipation\n2. Get leads\n3. Position the program as valuable',
-      '1. Editorial calendar\n2. Editorial plan', '1. Meta ads', '1. Welcome sequence', '—', '—', '—',
-    ]],
-    ['Launch · 8 weeks\nOpening → apply now', [
-      '1. Convert warm leads into paying clients\n2. Build urgency through pricing\n3. Build scarcity through limited seats',
-      '1. Editorial calendar\n2. Editorial plan', '1. Meta ads',
-      '1. Big announcement sequence\n2. Last touch (reminders) sequence', '—', '—', '—',
-    ]],
-    ['Post-launch · 4 weeks\nClosing → stay updated for the next opening', [
-      '1. Onboard the buyers\n2. Nurture those who did not buy',
-      '1. Editorial calendar\n2. Editorial plan', '1. Meta ads',
-      '1. Purchasers sequence (course flow, instructions, access details)\n2. Not-purchasers sequence (temporary wait-list opening)',
-      '—', '—',
-      '1. Encourage new members to introduce themselves, share their goal and get to know other members',
-    ]],
-  ];
-  const nodes = [
-    ...cols.map(([label], c) => note(`c${c}`, 260 + c * 480, 10, label, 410)),
-    ...rows.map(([label, kind], r) => s(`r${r}`, 0, 100 + r * 150, label, kind, 'gray')),
-    ...cols.flatMap(([, cells], c) => cells.map((text, r) => note(`n${c}-${r}`, 260 + c * 480, 100 + r * 150, text, 410))),
-  ];
-  return { version: 1, name: 'Launch plan in 3 phases', description: 'What each channel does before, during and after the launch window.', nodes, edges: [] };
+  const phase = (id: string, x: number, width: number, label: string): LaneNode =>
+    ({ id, type: 'lane', position: { x: X(x), y: 0 }, zIndex: -1, width: X(width), height: Y(460), data: { label, color: 'gray' } });
+  const top = 80, low = 280;
+  return {
+    version: 1,
+    name: 'Launch plan in 3 phases',
+    description: 'A launch read left to right: what each phase must achieve, and what each channel does before, during and after the launch window.',
+    nodes: [
+      phase('pre', 240, 696, 'Pre-launch · 4 weeks'),
+      phase('launch', 1020, 936, 'Launch · 8 weeks'),
+      phase('post', 2040, 696, 'Post-launch · 4 weeks'),
+      s('st', 0, 222, 'Start', 'start', 'green'),
+      s('os', 260, top, 'Organic social', 'social', 'pink'),
+      s('meta', 260, low, 'Meta', 'ad', 'blue'),
+      s('wl', 500, top, 'Waiting-list page', 'form', 'yellow'),
+      s('ws', 740, top, 'Welcome sequence', 'email', 'blue'),
+      s('ba', 1040, top, 'Big announcement sequence', 'email', 'blue'),
+      s('ap', 1280, top, 'Application page', 'form', 'yellow'),
+      s('lt', 1280, low, 'Last touch (reminders) sequence', 'email', 'blue'),
+      s('pay', 1520, top, 'Payment', 'payment', 'green'),
+      s('won', 1760, top, 'Paying clients', 'goal', 'red'),
+      s('ps', 2060, top, 'Purchasers sequence', 'email', 'blue'),
+      s('com', 2300, top, 'Community', 'community', 'pink'),
+      s('in', 2540, top, 'Buyers onboarded', 'goal', 'red'),
+      s('np', 2060, low, 'Not-purchasers sequence', 'email', 'blue'),
+      s('nx', 2300, low, 'Next-opening page', 'form', 'yellow'),
+      note('side', 0, 320, 'Webinars / lives (live sessions and webinars) and Google (traffic from search) have no task in any phase yet. Add a card in the phase where you plan one.', 120),
+    ],
+    edges: [
+      e('st', 'os'), e('st', 'meta'), e('os', 'wl'), e('meta', 'wl'), e('wl', 'ws'), e('ws', 'ba'),
+      e('ba', 'ap'), e('ba', 'lt', { sh: 'b', th: 'l' }), e('lt', 'ap', { sh: 't', th: 'b' }), e('ap', 'pay'), e('pay', 'won'),
+      e('won', 'ps'), e('ps', 'com'), e('com', 'in'),
+      e('lt', 'np'), e('np', 'nx'), e('nx', 'wl', { sh: 'b', th: 'b', label: 'Next opening', dashed: true }),
+    ],
+  };
 }
 
 function touchpointMap(): MapDoc {
@@ -242,13 +255,18 @@ const NOTES: Record<string, Record<string, string>> = {
     "po": "Pays to secure a seat before launch"
   },
   "plan": {
-    "r0": "What each phase must achieve",
-    "r1": "Posts that need no budget",
-    "r2": "Ads with a budget behind them",
-    "r3": "Emails sent in order",
-    "r4": "Live sessions and webinars",
-    "r5": "Traffic from search",
-    "r6": "Where members talk"
+    "os": "Posts that need no budget. Build buzz and anticipation",
+    "meta": "Paid social: Meta ads with a budget behind them",
+    "wl": "Closed → sign up to the waiting list. Get leads",
+    "ws": "Emails sent in order. Position the program as valuable",
+    "ba": "Build urgency through pricing",
+    "ap": "Opening → apply now",
+    "lt": "Build scarcity through limited seats",
+    "pay": "Convert warm leads into paying clients",
+    "ps": "Onboard the buyers",
+    "com": "Where members talk",
+    "np": "Nurture those who did not buy",
+    "nx": "Closing → stay updated for the next opening"
   },
   "touch": {
     "st": "A stranger who has never heard of you",
@@ -281,11 +299,26 @@ const SECTIONS: Record<string, Record<string, string[]>> = {
     lp1: ['Hero with the promise', 'What you get', 'Who it is for', 'How the waiting list works', 'FAQ', 'Join the waiting list'],
     qp: ['Intro', 'Questions', 'Thank you and next step'],
   },
+  plan: {
+    wl: ['Hero with the promise', 'What you get', 'How the waiting list works', 'Sign up to the waiting list'],
+    ap: ['Hero with the offer', 'What you get', 'Pricing', 'Seats left', 'FAQ', 'Application form'],
+    nx: ['Applications are closed', 'When it opens again', 'Sign up for the next opening'],
+  },
   touch: {
     bp: ['Headline and intro', 'The answer', 'An example', 'Next step: the free resource'],
     ws: ['Hero', 'The problem', 'How it works', 'Results', 'About', 'Book a call'],
     oi: ['Headline', 'What is inside the resource', 'Form', 'Privacy note'],
     ty: ['Confirmation', 'What to prepare', 'What happens on the call', 'Add it to your calendar'],
+  },
+};
+// How to carry a step out: its tasks, in order.
+const HOW: Record<string, Record<string, string[]>> = {
+  plan: {
+    os: ['Editorial calendar', 'Editorial plan', 'Keep both going in all three phases'],
+    meta: ['Meta ads, in all three phases'],
+    ps: ['Course flow', 'Instructions', 'Access details'],
+    np: ['Temporary wait-list opening'],
+    com: ['Encourage new members to introduce themselves, share their goal and get to know other members'],
   },
 };
 // Outreach to a list the person already owns (a target list, their connections): its people are contacts from the start.
@@ -295,10 +328,11 @@ const described = (id: string, build: () => MapDoc) => (): MapDoc => {
   const notes = NOTES[id] ?? {};
   const sections = SECTIONS[id] ?? {};
   const lists = OWN_LISTS[id] ?? [];
+  const how = HOW[id] ?? {};
   return {
     ...doc,
     nodes: doc.nodes.map((n) => (n.type === 'step' && (notes[n.id] || sections[n.id])
-      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { sections: toSections(sections[n.id].map((title) => ({ title }))) }), ...(lists.includes(n.id) && { lead: true }) } } : n)),
+      ? { ...n, data: { ...n.data, ...(notes[n.id] && { note: notes[n.id] }), ...(sections[n.id] && { sections: toSections(sections[n.id].map((title) => ({ title }))) }), ...(lists.includes(n.id) && { lead: true }), ...(how[n.id] && { todo: how[n.id] }) } } : n)),
   };
 };
 

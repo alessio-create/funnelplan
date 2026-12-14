@@ -40,6 +40,16 @@ test('loops end, the same seed gives the same result, and counts grow over time'
   assert.equal(late.converted, a.converted);
 });
 
+test('the launch plan is a journey: three lanes, arrows, three notes at most, and its simulation reaches the goal', () => {
+  const doc = TEMPLATES.find((t) => t.id === 'plan')!.build();
+  assert.equal(doc.nodes.filter((n) => n.type === 'lane').length, 3);
+  assert.ok(doc.nodes.filter((n) => n.type === 'note').length <= 3);
+  // The numbers the Simulate view opens with: 10,000 people, 30 days.
+  const r = simulate(doc.nodes, doc.edges, { people: 10000, days: 30 });
+  assert.ok(r.converted > 0, 'nobody reached the goal');
+  assert.ok(r.visits.get('won')! > 0 && r.leads > 0);
+});
+
 test('the biggest drop names the piece most people leave at', () => {
   const step = (id: string, kind: 'start' | 'page' | 'goal', rate?: number): AppNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'blue', rate } });
   const nodes = [step('s', 'start', 1), step('leaky', 'page', 0.1), step('g', 'goal')];

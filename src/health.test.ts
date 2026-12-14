@@ -5,18 +5,19 @@ import { checkMap } from './health.ts';
 import { TEMPLATES } from './templates.ts';
 
 test('journey templates have no structural problems', () => {
-  for (const id of ['system', 'flow', 'touch', 'delivery']) {
-    const doc = TEMPLATES.find((t) => t.id === id)!.build();
+  for (const { id, build } of TEMPLATES) {
+    const doc = build();
     const h = checkMap(doc.nodes, doc.edges);
     const serious = h.issues.filter((i) => i.level !== 'low');
     assert.deepEqual(serious.map((i) => i.title), [], `${id} has: ${serious.map((i) => i.title).join(', ')}`);
     assert.ok((h.score ?? 0) >= 90, `${id} scored ${h.score}`);
+    assert.equal(h.path, true, `${id}: no entry reaches a goal`);
   }
 });
 
 test('a board without arrows is not scored', () => {
   const doc = TEMPLATES.find((t) => t.id === 'plan')!.build();
-  assert.equal(checkMap(doc.nodes, doc.edges).score, null);
+  assert.equal(checkMap(doc.nodes, []).score, null);
 });
 
 test('a broken map names every problem and the pieces involved', () => {
@@ -47,5 +48,5 @@ test('content is counted apart from structure, and a goal must be reachable to s
   assert.equal(empty.score, full.score, 'writing content never changes the structure score');
   assert.equal(empty.path, true);
   const board = TEMPLATES.find((t) => t.id === 'plan')!.build();
-  assert.equal(checkMap(board.nodes, board.edges).path, false);
+  assert.equal(checkMap(board.nodes, []).path, false);
 });

@@ -40,19 +40,25 @@
  * The list scrolls inside the menu, so the name above it and "New map" below it stay in view: the menu is a column, and
  * this section is the one that gives way when the window is short. Eight rows show at most; a ninth peeks, to say there are more.
  */
-.map-menu .pop-panel { display: flex; flex-direction: column; }
+/*
+ * The menu ends 12px above the floating bar (46px high, 20px from the bottom), whatever the window's height. When its
+ * second level ("New map") is taller than that, the menu itself scrolls, with the same soft edge as the list.
+ */
+.map-menu .pop-panel { display: flex; flex-direction: column; max-height: calc(100dvh - 130px); }
 .map-menu .pop-section { flex: none; }
-.map-menu .pop-section.map-maps { flex: 0 1 auto; min-height: 150px; }
+/* The section is as tall as its rows: with one map, "New map" comes right under it. It never shrinks under one row. */
+.map-menu .pop-section.map-maps { flex: 0 1 auto; min-height: 92px; }
 .map-menu .map-maps > .pop-label, .map-menu .map-maps > .map-search { flex: none; }
-/* A soft edge shows at the top or the bottom while there are more rows that way (the two covers scroll with the rows). */
-.map-menu .map-list {
-  display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 0; max-height: 432px; overflow-y: auto;
+/* A soft edge shows at the top or the bottom while there is more that way (the two covers scroll with the content). */
+.map-menu .map-list, .map-menu .pop-panel {
   background:
     linear-gradient(var(--surface), var(--surface)) top / 100% 14px no-repeat local,
     linear-gradient(var(--surface), var(--surface)) bottom / 100% 14px no-repeat local,
     linear-gradient(rgba(255, 255, 255, 0.07), transparent) top / 100% 14px no-repeat scroll,
     linear-gradient(transparent, rgba(255, 255, 255, 0.07)) bottom / 100% 14px no-repeat scroll;
 }
+.map-menu .pop-panel { background-color: var(--surface); }
+.map-menu .map-list { display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 0; max-height: 432px; overflow-y: auto; }
 .map-menu .map-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: none; padding-right: 6px; border-radius: 10px; }
 .map-menu .map-row:hover, .map-menu .map-row:focus-within { background: var(--hover); }
 .map-menu .map-row.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }

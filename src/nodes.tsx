@@ -171,7 +171,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           </div>
           <div className="card-kind">{says.kind}</div>
         </div>
-        {n !== undefined && <span className="num tag">{pad(n)}</span>}
+        {n !== undefined && <span className="num tag" title="Its place in the order people meet the pieces, counting from the start">{pad(n)}</span>}
       </div>
       {says.desc && <div className="card-desc">{says.desc}</div>}
       {hasSections(data.kind) && data.sections?.length ? <div className="card-sections">{data.sections.map((s) => s.title).join(' · ')}</div> : null}
@@ -227,7 +227,7 @@ export const Decision = memo(function Decision({ id, data, selected }: NodeProps
       <SimBadge id={id} />
       <div className="diamond" />
       <div className="decision-label">
-        {n !== undefined && <span className="num">{pad(n)}</span>}
+        {n !== undefined && <span className="num" title="Its place in the order people meet the pieces, counting from the start">{pad(n)}</span>}
         {ip.editing === id
           ? <InlineText className="decision-edit" value={data.label} label="Question" onChange={(label) => ip.patch(id, { label })} onDone={() => ip.edit(null)} />
           : <span className="decision-text">{data.label || '?'}</span>}
