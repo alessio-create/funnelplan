@@ -82,7 +82,7 @@ export default function Overview({ name, description, goal, topic, health, nodes
           <h3>What to fix</h3>
           {!issues.length && <p className="d-empty">Nothing to fix. The journey holds together.</p>}
           {issues.map((i) => (
-            <div key={i.title} className={`issue ${i.level}`}>
+            <div key={`${i.title} ${i.ids[0] ?? ''}`} className={`issue ${i.level}`}>
               <div className="issue-title"><span className="dot" />{i.title}<span className="sev">{i.content ? 'Content' : SEVERITY[i.level]}</span></div>
               <p>{i.why}</p>
               {i.ids.length > 0 && (
