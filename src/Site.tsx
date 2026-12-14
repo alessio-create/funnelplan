@@ -314,8 +314,8 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
               <label>Live address
                 <input type="url" value={page.url ?? ''} placeholder="https://… the page, once it is online"
                   onChange={(e) => { const url = e.target.value.trim() || undefined; if (card) onData(card.id, { url }); else setStd(page.id, { url }); }} />
-                {page.url && /^https?:\/\/\S{3,}/.test(page.url) && <PagePreview url={page.url} />}
               </label>
+              {page.url && /^https?:\/\/\S{3,}/.test(page.url) && <PagePreview url={page.url} />}
             </section>
             <section>
               <h3>Sections <span className="muted">{page.sections.length || ''}</span></h3>

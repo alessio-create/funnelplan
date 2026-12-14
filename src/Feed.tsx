@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, Check, Map as MapIcon, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, ExternalLink, Map as MapIcon, Maximize2, X } from 'lucide-react';
 import { COLORS, answerOf, type AppEdge, type AppNode, type LaneNode } from './model.ts';
 import { KINDS, KindChip, pad } from './nodes.tsx';
 import { platformOf } from './platforms.ts';
@@ -105,12 +105,55 @@ export default function Feed({ nodes, edges, order, header, mini, onData, onOpen
   );
 }
 
-/** The live page, inside the app. Some sites refuse to be shown in another page: then "Open" is the way. */
+const SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-forms';
+const PAGE_W = 1280; // the desktop page the miniature is a picture of, laid out at 1280 x 800
+
+/**
+ * The live page, inside the app: a miniature of the whole desktop page (laid out at 1280 x 800, scaled to the width it
+ * is given, never scrolled or clicked into), and "Bigger": the same page at real size in a dialog, as a desktop or as a
+ * phone. Some sites refuse to be shown in another page: then "Open" is the way.
+ */
 export function PagePreview({ url }: { url: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [scale, setScale] = useState(0);
+  const [big, setBig] = useState<'desktop' | 'phone' | null>(null);
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(([e]) => setScale(e.contentRect.width / PAGE_W));
+    ro.observe(frame.current!);
+    return () => ro.disconnect();
+  }, []);
+  // A dialog of the browser's own: Escape closes it and the focus goes back to the button that opened it.
+  const open = () => { setBig(innerWidth < 640 ? 'phone' : 'desktop'); dialog.current?.showModal(); };
   return (
     <div className="page-preview">
-      <iframe src={url} title={`Preview of ${url}`} loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-forms" referrerPolicy="no-referrer" />
-      <p className="d-empty">Blank? That site refuses to be shown inside another page: use Open.</p>
+      <div className="pp-frame" ref={frame}>
+        <iframe src={url} title={`Preview of ${url}`} loading="lazy" sandbox={SANDBOX} referrerPolicy="no-referrer" scrolling="no" tabIndex={-1}
+          style={{ transform: `scale(${scale})` }} />
+        <button type="button" className="pp-open" aria-label="Show the page bigger" title="Show it bigger" onClick={open} />
+      </div>
+      <div className="pp-foot">
+        <p className="d-empty">Blank? That site refuses to be shown inside another page: use Open.</p>
+        <button type="button" className="ghost small" onClick={open}><Maximize2 size={13} /> Bigger</button>
+      </div>
+      <dialog ref={dialog} className="pp-big" aria-label={`The page ${url}`} onClose={() => setBig(null)} onKeyDown={(e) => e.stopPropagation()}
+        onClick={(e) => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
+        {big && <>
+          <div className="pp-bar">
+            <span className="pp-url">{url}</span>
+            <div className="tabs" role="tablist" aria-label="Screen">
+              {(['desktop', 'phone'] as const).map((m) => (
+                <button key={m} type="button" role="tab" aria-selected={big === m} className={big === m ? 'on' : ''} onClick={() => setBig(m)}>{m === 'desktop' ? 'Desktop' : 'Phone'}</button>
+              ))}
+            </div>
+            <a className="ghost small" href={url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in a new tab</a>
+            <button type="button" className="ghost icon" aria-label="Close the page" autoFocus onClick={() => dialog.current?.close()}><X size={16} /></button>
+          </div>
+          <div className={`pp-stage ${big}`}>
+            <iframe src={url} title={`${url}, ${big} size`} sandbox={SANDBOX} referrerPolicy="no-referrer" />
+          </div>
+        </>}
+      </dialog>
     </div>
   );
 }
