@@ -232,7 +232,7 @@ const firstLine = (text?: string) => text?.split('\n').map((l) => l.trim()).find
  * written. what: the name of those words. An empty text: nothing is written yet, and the card shows the description alone.
  */
 export function cardHook(d: StepData, today = isoDay(new Date())): { what: string; text: string; day?: string } {
-  const next = postsOf(d).filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const next = postsOf(d).filter((p) => p.date >= today && p.title.trim()).sort((a, b) => a.date.localeCompare(b.date))[0];
   if (next?.title.trim()) return { what: 'Next post', text: next.title.trim(), day: dayLabel(next.date) };
   const named = d.kind === 'ad' ? d.fields?.headline : d.kind === 'email' ? d.fields?.subject : undefined;
   if (named?.trim()) return { what: d.kind === 'ad' ? 'Headline' : 'Subject', text: named.trim() };

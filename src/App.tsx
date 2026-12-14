@@ -1037,10 +1037,13 @@ function Editor() {
     patchData(id, patch);
   }, [patchData]);
 
-  const toWrite = () => order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && stepState(n.data, plan)?.is === 'todo' && !isWritten(n.data); });
+  const toWrite = () => order.filter((id) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' && !hasCalendar(n.data.kind) && stepState(n.data, plan)?.is === 'todo' && !isWritten(n.data); });
+  /** What Write all cannot do: organic channels with no post in the plan's window. Their posts are planned on their calendar. */
+  const noPosts = () => nodes.filter((n) => n.type === 'step' && hasCalendar(n.data.kind) && stepState(n.data, plan)?.is === 'todo').length;
+  const nothingToWrite = () => { const c = noPosts(); return !order.length ? 'No steps yet: add some first.' : c ? `Every step has its words. ${c === 1 ? 'One channel has' : `${c} channels have`} no post in the plan yet: plan ${c === 1 ? 'it' : 'them'} on ${c === 1 ? 'its' : 'their'} calendar.` : 'Every step already has content.'; };
   const writeAll = async () => {
     const todo = toWrite();
-    if (!todo.length) return flash(order.length ? 'Every step already has content.' : 'No steps yet: add some first.');
+    if (!todo.length) return flash(nothingToWrite(), 6000);
     if (needKey()) return; // the Feed has asked first, in its own words
     for (const id of todo) {
       setActive(id); // the step being written is the open one
@@ -1195,7 +1198,7 @@ function Editor() {
     const todo = toWrite();
     const id = uid();
     const off = claude && !claude.connected;
-    const none = !todo.length ? (order.length ? 'Every step already has content.' : 'No steps yet: add some first.') : '';
+    const none = !todo.length ? nothingToWrite() : '';
     setTurns((ts) => [...ts, { id: uid(), role: 'you', text: 'Write every empty step', at: Date.now() },
       { id, role: 'claude', at: Date.now(), ...(off ? { state: 'error', text: 'Claude Code is not set up on this computer: install it, sign in with "claude", then reload.' } : none ? { state: 'done', text: none } : { state: 'working', text: '' }) }]);
     if (off || none) return;

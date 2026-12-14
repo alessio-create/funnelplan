@@ -376,11 +376,15 @@ test('MCP: plan_posts adds posts to an organic channel and changes one by its id
     // A paid channel has a budget, not a calendar: both ways in are refused in a plain sentence, and what the file holds is left alone.
     assert.match(map.text, /ad on Meta: Meta, no content yet, a channel \(paid\): a budget, no calendar/);
     assert.doesNotMatch(map.text, /Creative A/, 'posts saved on a paid card are not offered');
-    for (const refused of [await call('plan_posts', { step: 'meta', posts: [{ date: '2026-12-20', title: 'An ad creative' }] }), await call('update_step', { id: 'meta', posts: [] })]) {
+    for (const refused of [await call('plan_posts', { step: 'meta', posts: [{ date: '2026-12-20', title: 'An ad creative' }] }), await call('update_step', { id: 'meta', posts: [{ date: '2026-12-20', title: 'An ad creative' }] })]) {
       assert.equal(refused.error, true);
       assert.match(refused.text, /^"Meta" is a paid channel \(an ad step\): it has a budget, not a calendar, so nothing was changed\. Set its budget with update_step \(reach\.budget\); posts go on an organic channel \(a social or content step\)\./);
     }
     assert.deepEqual(stored('meta'), [META_POST], 'kept, not shown');
+    // What an old map left on a paid card can be cleared, and only that: an empty replace.
+    const cleared = await call('update_step', { id: 'meta', posts: [] });
+    assert.notEqual(cleared.error, true, cleared.text);
+    assert.deepEqual(stored('meta'), [], 'an empty replace clears the leftovers');
 
     const replaced = await call('update_step', { id: 'ig', posts: [{ date: '2026-12-03', title: 'Only this one', format: 'story' }] });
     assert.equal(replaced.error, false, replaced.text);

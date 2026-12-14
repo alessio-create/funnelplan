@@ -60,6 +60,9 @@ test('numbers read the same everywhere', () => {
   assert.deepEqual([count(20283.98), count(391.48), count(41.8), count(3.72), count(1.4), count(0.72), count(0.04), count(0), count(100)], ['20,284', '391', '42', '4', '1', '0.7', '0.04', '0', '100']);
   // Target 40, forecast 5.5: shown as 6, so short by 34 (the three numbers add up); 39.6 shows as 40 and is on track.
   assert.deepEqual([shortBy(40, 5.5), shortBy(40, 39.6), shortBy(40, 0.4), shortBy(40, 52)], [34, 0, 39.6, 0]);
+  // Under one person the forecast shows one figure: the shortfall is taken from that figure, so the line adds up.
+  assert.deepEqual([count(0.96), shortBy(1, 0.96)], ['1', 0], 'shown as 1: on track, not short by 0.04');
+  assert.deepEqual([count(0.44), shortBy(5, 0.44)], ['0.4', 4.6], '0.4 + 4.6 = 5');
   assert.deepEqual([money(31.757), money(400), money(1500, '$'), money(0.6, '£')], ['€31.76', '€400', '$1,500', '£0.60']);
   assert.deepEqual([pct(0.0193), pct(0.066), pct(0.5), pct(0.003)], ['1.93%', '6.6%', '50%', '0.3%']);
 });

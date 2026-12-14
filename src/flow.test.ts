@@ -494,3 +494,10 @@ test('a lane title is never under a card: it slides along the top strip, then si
   const two = laneTitleShift(lane, 'Launch\n8 weeks', [{ x: 90, y: 128, w: 264, h: 120 }]);
   assert.ok(two.x > 0, 'a two-line title is taller: a card just under the first line is in its way');
 });
+
+test('a card\'s hook is the next post that has a title: an untitled one in between does not hide it', async () => {
+  const { cardHook } = await import('./model.ts');
+  const d = { label: 'Instagram', kind: 'social' as const, color: 'pink' as const, posts: [
+    { id: 'a', date: '2026-12-15', title: '' }, { id: 'b', date: '2026-12-17', title: 'The clause' }, { id: 'c', date: '2026-12-10', title: 'Old one' }] };
+  assert.deepEqual(cardHook(d, '2026-12-14'), { what: 'Next post', text: 'The clause', day: 'Thu 17' });
+});

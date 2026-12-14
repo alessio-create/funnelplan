@@ -45,6 +45,8 @@ const postSpec = z.object({
 function layPosts(doc: MapDoc, id: string, posts: z.infer<typeof postSpec>[], replace: boolean) {
   const n = doc.nodes.find((x) => x.id === id);
   if (n?.type !== 'step') return `No card with id "${id}". Call get_map for the ids.`;
+  // Posts left on a paid card from before ads lost their calendar: an empty replace clears them, nothing else is allowed.
+  if (replace && !posts.length && !hasCalendar(n.data.kind)) { n.data.posts = undefined; return mergePosts([], []); }
   if (trafficOf(n.data.kind) === 'Paid') return `"${channelName(n.data)}" is a paid channel (an ad step): it has a budget, not a calendar, so nothing was changed. Set its budget with update_step (reach.budget); posts go on an organic channel (a social or content step).`;
   if (!hasCalendar(n.data.kind)) return `"${n.data.label}" is a ${n.data.kind} step: only an organic channel (a social or content step) has a calendar.`;
   const out = mergePosts(replace ? [] : n.data.posts, posts);

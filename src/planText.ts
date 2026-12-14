@@ -6,7 +6,9 @@ import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate
 /** People and views: whole from 1 up (nobody is half a person), one figure under 1 (0.4 is a forecast, not a head count). */
 export const count = (n: number) => (n >= 1 ? Math.round(n) : +n.toPrecision(1)).toLocaleString('en-US');
 /** How far a forecast is under its target, in the people as count() shows them: the three numbers on screen add up. 0 = on track. */
-export const shortBy = (target: number, reached: number) => Math.max(0, target - (reached >= 1 ? Math.round(reached) : reached));
+export const shortBy = (target: number, reached: number) => Math.max(0, +(target - +count(reached).replace(/,/g, '')).toFixed(1));
+/** A shortfall as shortBy gives it: whole when the forecast is, else with the one decimal that makes the line add up. */
+export const shortText = (short: number) => short.toLocaleString('en-US');
 /**
  * What would close the gap to the target, worked out only from numbers already in the plan, with every rate as it is:
  * the budget at the paid channels' own cost per result, and the clicks at the share of clicks that reaches the goal today.
@@ -111,7 +113,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   }
   if (f.rows.length) {
     lines.push(`Totals: views ${count(f.total.views)}; clicks ${count(f.total.clicks)}; reach the goal ${count(f.total.reached)}; cost ${money(f.total.cost, cur)}${f.total.perResult === null ? '' : `; cost per result ${money(f.total.perResult, cur)}`}`);
-    if (f.target !== null) { const short = shortBy(f.target, f.total.reached); lines.push(`Against the target of ${count(f.target)}: ${short ? `short by ${count(short)}` : 'on track'}`); }
+    if (f.target !== null) { const short = shortBy(f.target, f.total.reached); lines.push(`Against the target of ${count(f.target)}: ${short ? `short by ${shortText(short)}` : 'on track'}`); }
     const at = doc.nodes.filter((n) => capturesLead(n)).map((n) => (n.data as { label: string }).label);
     lines.push(at.length
       ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`

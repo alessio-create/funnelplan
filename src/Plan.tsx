@@ -7,7 +7,7 @@ import {
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
-import { count, gapLine, money, shortBy } from './planText.ts';
+import { count, gapLine, money, shortBy, shortText } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
@@ -146,7 +146,7 @@ export default function PlanView(p: Props) {
   // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
   const short = f.target === null ? 0 : shortBy(f.target, total.reached);
   const verdict = f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
-    : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {count(short)}</span> : <span className="ok">on track</span>}</>;
+    : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {shortText(short)}</span> : <span className="ok">on track</span>}</>;
   const gap = gapLine(f, cur);
   // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
   const weak = [
