@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { capturesLead, makeEdge, needsLead, sanitize, type AppEdge, type AppNode, type Kind, type StepData, type StepNode } from './model.ts';
+import { capturesLead, makeEdge, needsLead, sanitize, type AppEdge, type AppNode, type Kind, type MapDoc, type StepData, type StepNode } from './model.ts';
+import { estimateHeight, feedOrder } from './flow.ts';
+import { planLines } from './planText.ts';
+import { toPrompt } from './prompt.ts';
 import { checkMap } from './health.ts';
 import { biggestDrop, forecast, simulate, visitsAt, type Journey, type SimResult } from './sim.ts';
 import { TEMPLATES } from './templates.ts';
@@ -207,4 +210,27 @@ test('simulation: a map with no email, message or call gives the numbers it gave
   assert.deepEqual([digest(people), people.entered, people.converted], ['e5f4c1c091f4375b', 3000, 3]);
   assert.deepEqual([digest(plan), plan.entered, plan.converted], ['66e9ed7e7a666cd3', 359, 17]);
   assert.ok(plan.leads > plan.converted, 'and it now counts the people who sent the form');
+});
+
+// ---------- For Claude and for the builder: the plan in words, the build prompt, a card's height ----------
+test('the plan in words counts the leads and says where they are captured; the build prompt names those steps', () => {
+  const doc = (nodes: AppNode[]): MapDoc => ({ version: 1, name: 'Sitemap Studio launch', nodes, edges: HIS_ARROWS() });
+  const text = planLines(doc(HIS_SIM())).lines.join('\n');
+  assert.ok(text.includes('\nLeads (people who leave their contact: only they can get an email, a message or a call): 20 in 30 days. Captured at: Starter kit sign-up.'), text);
+  const none = planLines(doc(HIS_SIM().map((n) => (n.id === 'form' && n.type === 'step' ? { ...n, data: { ...n.data, lead: false } } : n)))).lines.join('\n');
+  assert.ok(none.includes('\nLeads: 0. No step captures a contact yet (a form, a booking, a payment or a thank-you page).'), none);
+  const prompt = toPrompt(doc(HIS()), feedOrder(HIS(), HIS_ARROWS()))!;
+  assert.ok(prompt.includes('\n- People leave their contact at: Starter kit sign-up. Save it there: the emails, messages and calls of this journey only go to the people who did.\n'), prompt);
+  const noForm = HIS().filter((n) => n.id !== 'form');
+  assert.equal(toPrompt({ ...doc(noForm), edges: [] }, noForm.map((n) => n.id))!.includes('leave their contact'), false, 'nothing to say where nobody does');
+});
+
+test('a card\'s height: "Leads in" shares the row of what fires, so the two together add one row', () => {
+  const plain = estimateHeight(step('p', 'page'));
+  const fires = estimateHeight(step('p', 'page', { fires: ['CRM: save the contact'] }));
+  assert.equal(estimateHeight(step('p', 'page', { lead: true })), fires);
+  assert.equal(estimateHeight(step('p', 'page', { lead: true, fires: ['CRM: save the contact'] })), fires);
+  assert.equal(estimateHeight(step('f', 'form')), fires);
+  assert.equal(estimateHeight(step('f', 'form', { lead: false })), plain);
+  assert.equal(estimateHeight(step('e', 'email', { lead: true })), estimateHeight(step('e', 'email')), 'an email shows no chip');
 });
