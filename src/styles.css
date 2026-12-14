@@ -49,7 +49,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .primary:hover:not(:disabled) { opacity: 0.88; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); }
 .seg button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
-.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg button.on { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); } /* flat: the active segment is a fill and a hairline ring, never a drop shadow */
 
 .main { flex: 1; position: relative; display: flex; min-height: 0; }
 .canvas { flex: 1; position: relative; }
@@ -64,7 +64,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .card-top { display: flex; align-items: center; gap: 7px; }
 .chip {
-  width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 7px;
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 8px;
   background: color-mix(in oklab, var(--a, #888) var(--tint), var(--surface)); color: color-mix(in oklab, var(--a, #888) var(--tint-text), var(--text));
   border: 0; padding: 0;
 }
@@ -89,7 +89,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .lane.selected { border-style: solid; border-color: var(--a); }
 .lane-label {
-  display: inline-block; padding: 3px 9px; border-radius: 7px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; white-space: pre-line; line-height: 1.5;
+  display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; white-space: pre-line; line-height: 1.5;
 }
 
 
@@ -141,7 +141,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .detail section { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .detail h3 { margin: 0; display: flex; justify-content: space-between; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-family: 'JetBrains Mono Variable', monospace; }
 .d-body, .detail input:not([type='checkbox']), .detail select {
-  border: 1px solid var(--line); border-radius: 9px; background: var(--raise); padding: 9px 11px; font-size: 13.5px; line-height: 1.55; resize: vertical;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 9px 11px; font-size: 13.5px; line-height: 1.55; resize: vertical;
 }
 .d-body:focus, .detail input:focus { border-color: var(--line-strong); }
 .detail section > .ghost { align-self: flex-start; }
@@ -224,7 +224,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 }
 .decision .sim-badge { top: 6px; right: 6px; --a: #e9b949; }
 .sim-badge.zero { background: var(--raise); color: var(--faint); border: 1px solid var(--line); box-shadow: none; }
-.sim-badge.goal:not(.zero) { background: #3fbf7f; color: #062312; box-shadow: 0 0 0 4px color-mix(in oklab, #3fbf7f 25%, transparent); }
+.sim-badge.goal:not(.zero) { background: #3fbf7f; color: var(--bg); box-shadow: 0 0 0 4px color-mix(in oklab, #3fbf7f 25%, transparent); }
 .sim-dot {
   position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 5;
   background: var(--a); box-shadow: 0 0 0 2px color-mix(in oklab, var(--a) 30%, transparent), 0 0 12px var(--a);
@@ -250,18 +250,18 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 /* Top bar: the map (left), the views (center), the output (right). */
 .bar {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; height: 54px; padding: 0 14px;
-  border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #121212, var(--bg));
+  border-bottom: 1px solid var(--line); background: var(--bg); /* flat, as every surface is */
 }
 .bar-left, .bar-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .bar-right { justify-content: flex-end; }
-.brand { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+.brand { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
 .crumb { color: var(--muted); font-size: 18px; font-weight: 300; margin: 0 2px; }
 .map-name { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
 /* A long name gives way to what stands beside it (the health pill on a phone): it ends in an ellipsis, it never runs under it. */
 .bar-left .pop { min-width: 0; }
 .bar-left .pop-trigger { max-width: 100%; }
 .bar-left .pop-trigger svg { flex: none; }
-.seg.views { padding: 3px; border-radius: 11px; }
+.seg.views { padding: 3px; border-radius: 10px; }
 .seg.views button { height: 30px; padding: 0 14px; }
 .seg.views button.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
@@ -294,24 +294,24 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 
 /* Floating bar buttons */
 .tool {
-  position: relative; width: 36px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px;
+  position: relative; width: 36px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px;
   background: none; color: var(--muted); transition: background 0.12s, color 0.12s;
 }
 .tool:hover:not(:disabled), .tool.on { color: var(--a, var(--text)); background: color-mix(in oklab, var(--a, #ffffff) 12%, transparent); }
 .tool:disabled { opacity: 0.28; }
 .tool .tip {
   position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translate(-50%, 4px); opacity: 0; pointer-events: none; white-space: nowrap;
-  display: flex; align-items: center; gap: 8px; padding: 6px 7px 6px 10px; border-radius: 9px; font-size: 12.5px; color: var(--text);
+  display: flex; align-items: center; gap: 8px; padding: 6px 7px 6px 10px; border-radius: 8px; font-size: 12.5px; color: var(--text);
   background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); transition: opacity 0.12s, transform 0.12s;
 }
 .tool:hover .tip { opacity: 1; transform: translate(-50%, 0); }
 .tool .tip kbd { height: 20px; min-width: 20px; font-size: 10.5px; }
 
-/* Cards: a duotone chip, a clear title, and a status row that always says where the piece is. */
+/* Kind chips in the Feed, the panel and the arrows list: flat, as on a card (a 16% tint, the icon at 85% of the accent). */
 .card .chip, .feed .chip, .detail .chip, .conn .chip {
-  border: 1px solid color-mix(in oklab, var(--a, #888) 38%, transparent);
-  background: linear-gradient(145deg, color-mix(in oklab, var(--a, #888) 30%, var(--surface)), color-mix(in oklab, var(--a, #888) 9%, var(--surface)));
-  color: color-mix(in oklab, var(--a, #888) 75%, white);
+  border: 0;
+  background: color-mix(in oklab, var(--a, #888) 16%, var(--surface));
+  color: color-mix(in oklab, var(--a, #888) 85%, white);
 }
 .card-top { margin-bottom: 9px; }
 .status { display: inline-flex; align-items: center; gap: 5px; font: 500 10.5px 'JetBrains Mono Variable', monospace; color: var(--faint); }
@@ -343,7 +343,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .no-desc .card-desc { display: none; }
 
 .health-pill {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px;
   border: 1px solid color-mix(in oklab, var(--a) 35%, var(--line)); background: color-mix(in oklab, var(--a) 10%, transparent); color: var(--text);
 }
 .health-pill svg { color: var(--a); }
@@ -357,7 +357,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .switch { appearance: none; flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--line-strong); position: relative; cursor: pointer; transition: background 0.15s; }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: transform 0.15s; }
 .switch:checked { background: #3fbf7f; }
-.switch:checked::after { transform: translateX(14px); background: #06180d; }
+.switch:checked::after { transform: translateX(14px); background: var(--bg); }
 
 .ov-name { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.015em; }
 .score { position: relative; align-items: center; gap: 16px; border-radius: 14px; }
@@ -379,11 +379,11 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   background: var(--surface); border: 1px solid var(--line-strong);
   animation: peek-in 0.14s ease-out;
 }
-.peek .chip { border: 1px solid color-mix(in oklab, var(--a) 38%, transparent); background: linear-gradient(145deg, color-mix(in oklab, var(--a) 30%, var(--surface)), color-mix(in oklab, var(--a) 9%, var(--surface))); color: color-mix(in oklab, var(--a) 75%, white); }
+.peek .chip { border: 0; background: color-mix(in oklab, var(--a) 16%, var(--surface)); color: color-mix(in oklab, var(--a) 85%, white); }
 .peek-title { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; margin-bottom: 4px; }
 .peek-desc { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
-.peek-body { font-size: 12.5px; line-height: 1.55; white-space: pre-line; padding: 9px 10px; border-radius: 9px; background: var(--raise); border: 1px solid var(--line); max-height: 150px; overflow: hidden; }
-.peek-empty { font-size: 12px; color: var(--muted); padding: 8px 10px; border-radius: 9px; border: 1px dashed var(--line-strong); }
+.peek-body { font-size: 12.5px; line-height: 1.55; white-space: pre-line; padding: 9px 10px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); max-height: 150px; overflow: hidden; }
+.peek-empty { font-size: 12px; color: var(--muted); padding: 8px 10px; border-radius: 10px; border: 1px dashed var(--line-strong); }
 .peek-flow { margin-top: 9px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .peek-flow span { display: inline-block; width: 38px; font: 500 10.5px 'JetBrains Mono Variable', monospace; text-transform: uppercase; color: var(--faint); }
 .peek-why { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--faint); }
@@ -418,7 +418,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .card.done .chip.check { background: var(--a); }
 .card-title { letter-spacing: -0.005em; }
 .card-desc { color: var(--muted); }
-.card-meta { align-items: center; font: 500 10px 'JetBrains Mono Variable', monospace; color: var(--faint); }
+.card-meta { align-items: center; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--faint); }
 .card-meta .num { margin: 0; color: var(--faint); }
 .card-meta .status { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .card-meta .status + .status { margin-left: 8px; }
@@ -513,7 +513,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 
 
 /* Claude switch: connected through Claude Code on this computer */
-.claude-toggle { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 8px 0 10px; border-radius: 9px; border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.claude-toggle { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); cursor: pointer; }
 .claude-toggle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .claude-toggle.on { color: var(--text); }
 .claude-toggle.on .dot { background: #4ade80; box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18); }
@@ -539,7 +539,7 @@ textarea::-webkit-resizer { background: transparent; }
 
 /* Latest comment, on the card itself. */
 .card-comment { margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); font-size: 12px; line-height: 1.45; color: var(--text); }
-.card-comment .avatar { width: 18px; height: 18px; flex: none; font-size: 10px; }
+.card-comment .avatar { width: 18px; height: 18px; flex: none; font-size: 11px; }
 .card-comment-text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-comment-more { flex: none; font: 500 10.5px 'JetBrains Mono Variable', monospace; color: var(--muted); }
 
@@ -576,7 +576,7 @@ input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its 
 
 /* Keyboard way to draw an arrow. */
 .connect-to { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--muted); }
-.connect-to select { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--raise); padding: 0 8px; font-size: 13px; color: var(--text); }
+.connect-to select { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 0 8px; font-size: 13px; color: var(--text); }
 .connect-to select:focus-visible { border-color: var(--line-strong); }
 /* The pill names both numbers when the bar has room; on smaller screens it says "100 · 0/26 written". */
 .health-pill .pill-word { display: none; }
@@ -713,7 +713,7 @@ input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its 
 
 /* ================= The brief, the live page, the instructions ================= */
 .pop-brief { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
-.pop-brief input { height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; }
+.pop-brief input { height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; }
 .pop-brief input:focus { border-color: var(--line-strong); }
 .brief { margin: 10px 0 0; display: grid; gap: 6px; }
 .brief div { display: grid; grid-template-columns: 52px 1fr; gap: 8px; font-size: 13px; }
@@ -818,7 +818,7 @@ dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
 .std-card b { font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .std-card small { font: 500 11px/1.2 'JetBrains Mono Variable', monospace; color: var(--muted); }
 /* A chip to pick with, on the library start. */
-.tray-chip { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font: 500 11.5px 'JetBrains Mono Variable', monospace; color: var(--text); white-space: nowrap; }
+.tray-chip { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--raise); font: 500 11.5px 'JetBrains Mono Variable', monospace; color: var(--text); white-space: nowrap; }
 .tray-chip:hover { background: var(--hover); }
 .tray-chip.on { border-color: #d6d6d6; }
 
@@ -891,7 +891,7 @@ dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
 
 /* The start panel never pushes its buttons out of view: they stay at its foot while the choices scroll; a long industry note opens on demand. */
 .lib-start { max-height: calc(100% - 150px); overflow-y: auto; }
-.lib-go { position: sticky; bottom: 0; margin-bottom: -20px; padding-bottom: 20px; background: var(--surface); }
+.lib-go { position: sticky; bottom: 0; background: var(--surface); box-shadow: 0 20px 0 var(--surface); } /* the flat 20px under it covers the box's own padding, so nothing scrolls by below the buttons */
 .lib-start { scroll-padding-bottom: 150px; } /* a choice reached with Tab scrolls clear of that foot */
 details.lib-note summary { cursor: pointer; list-style: none; }
 details.lib-note summary::-webkit-details-marker { display: none; }
@@ -909,7 +909,7 @@ details.lib-note p { margin: 6px 0 0; }
 .se-field .num { font-size: 11px; color: var(--muted); }
 .se-field .num.over { color: #e9b949; }
 .se-field input, .se-claude input, .se-todo input, .se-live input, .se-page-tools select, .se .sec-fields input, .se .sec-fields select {
-  width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
+  width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise);
   font-size: 13.5px; color: var(--text);
 }
 .se-field input:focus, .se-claude input:focus, .se-todo input:focus, .se-live input:focus, .se .sec-fields input:focus { border-color: var(--line-strong); }
@@ -925,12 +925,12 @@ details.lib-note p { margin: 6px 0 0; }
 .se-preview { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); }
 .se-preview-head { display: flex; align-items: center; gap: 7px; min-height: 26px; font-size: 12px; color: var(--muted); }
 .se-preview-head svg { color: var(--text); flex: none; }
-.se-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); }
+.se-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); }
 .se-choice p { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; align-self: stretch; }
 .se-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Emails: the one before, read-only, and the sequence strip. */
-.se-prev { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 11px; border-radius: 9px; border: 1px dashed var(--line-strong); background: none; text-align: left; min-width: 0; }
+.se-prev { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 11px; border-radius: 10px; border: 1px dashed var(--line-strong); background: none; text-align: left; min-width: 0; }
 .se-prev .num { font-size: 11px; color: var(--muted); }
 .se-prev b { font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .se-prev span:last-child { font-size: 12.5px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
@@ -977,7 +977,7 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-top { display: flex; align-items: flex-start; gap: 6px; }
 .ol-top .ghost { margin-top: -3px; }
 .ol-top .ghost { flex: none; white-space: nowrap; }
-.ol-filter { padding: 2px; border-radius: 9px; }
+.ol-filter { padding: 2px; border-radius: 8px; }
 .ol-filter button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 .ol-filter .num { margin: 0; color: inherit; }
 .ol-head .chat-confirm { padding: 2px 0; }
@@ -1158,7 +1158,7 @@ details.lib-note p { margin: 6px 0 0; }
 .step-tile { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 6px 0 7px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 13px; text-align: left; }
 .step-tile:hover, .step-tile:focus-visible { background: var(--hover); }
 .step-tile > span:not(.chip) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.step-tile .chip { width: 24px; height: 24px; border-radius: 7px; border: 0; background: color-mix(in oklab, var(--a) 15%, var(--surface)); color: color-mix(in oklab, var(--a) 85%, white); }
+.step-tile .chip { width: 24px; height: 24px; border-radius: 8px; border: 0; background: color-mix(in oklab, var(--a) 15%, var(--surface)); color: color-mix(in oklab, var(--a) 85%, white); }
 .step-tile kbd { height: 20px; min-width: 20px; font-size: 10.5px; color: var(--muted); }
 /* Phones: one round button that opens the bar. */
 @media (max-width: 640px) {
@@ -1186,7 +1186,7 @@ details.lib-note p { margin: 6px 0 0; }
 .item-bar .swatches button { width: 18px; height: 18px; }
 .note-swatches button { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
 .ib-rate { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 2px 0 8px; font-size: 12px; color: var(--muted); }
-.ib-rate input { width: 48px; height: 24px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--raise); font: 500 12px 'JetBrains Mono Variable', monospace; color: var(--text); }
+.ib-rate input { width: 48px; height: 24px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font: 500 12px 'JetBrains Mono Variable', monospace; color: var(--text); }
 .ib-rate input:focus { border-color: var(--line-strong); }
 .ib-rate input::placeholder { color: var(--muted); }
 .item-bar .d-nav { margin: 0; }
@@ -1211,7 +1211,7 @@ details.lib-note p { margin: 6px 0 0; }
 .sticky-by { position: absolute; left: 16px; bottom: 12px; font-size: 11px; line-height: 1; pointer-events: none; } /* in the note's full ink: at 55% it read 2.65:1 */
 
 /* "Ask Claude" on the map and the site board: a pill at the bottom right that opens the chat in the right panel. */
-.studio.docked { left: auto; right: 20px; bottom: 20px; transform: none; width: auto; max-width: calc(100% - 40px); height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 23px; }
+.studio.docked { left: auto; right: 20px; bottom: 20px; transform: none; width: auto; max-width: calc(100% - 40px); height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 999px; }
 .main.has-detail .studio.docked { left: auto; right: 400px; width: auto; max-width: calc(100% - 420px); }
 .studio.folded { cursor: pointer; }
 .studio.folded:hover { border-color: #4a4a4a; }
