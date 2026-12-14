@@ -7,7 +7,7 @@
 .ed { --ink: var(--rest); }
 [data-lines] .react-flow__edge.lit .ed, [data-lines] .ed.hot { --ink: var(--c); }
 [data-lines] .react-flow__edge.selected .ed { --ink: #e6e6e6; }
-[data-lines] .react-flow__edge .ed .ed-line { stroke: var(--ink); stroke-width: var(--w); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.12s, stroke-width 0.12s, opacity 0.12s; }
+[data-lines] .react-flow__edge .ed .ed-line { stroke: var(--ink); stroke-width: var(--w); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.12s, stroke-width 0.12s, stroke-opacity 0.12s; }
 [data-lines] .react-flow__edge.lit .ed .ed-line, [data-lines] .react-flow__edge .ed.hot .ed-line, [data-lines] .react-flow__edge.selected .ed .ed-line { stroke-width: var(--w-on); }
 /* The halo: a wider stroke in the canvas colour under each line, so at a crossing the upper line reads as passing over. */
 .ed-halo { fill: none; stroke: var(--bg); stroke-width: calc(var(--w) + 5px); stroke-linejoin: round; pointer-events: none; }
@@ -37,8 +37,9 @@
 /* curves: a gradient from the colour of the card it leaves to the colour of the card it reaches, soft at rest. */
 [data-lines='curves'] .ed { --rest: var(--c2); --w: 2px; --w-on: 2.4px; --w-far: 2.8px; }
 [data-lines='curves'] .react-flow__edge.lit .ed, [data-lines='curves'] .ed.hot { --ink: var(--c2); }
-[data-lines='curves'] .ed .ed-line, [data-lines='curves'] .ed .ed-head { opacity: 0.5; }
-[data-lines='curves'] .react-flow__edge.lit .ed :is(.ed-line, .ed-head), [data-lines='curves'] .ed.hot :is(.ed-line, .ed-head), [data-lines='curves'] .react-flow__edge.selected .ed :is(.ed-line, .ed-head) { opacity: 1; }
+[data-lines='curves'] .ed .ed-line { stroke-opacity: 0.5; }
+[data-lines='curves'] .ed .ed-head { fill-opacity: 0.5; }
+[data-lines='curves'] .react-flow__edge.lit .ed :is(.ed-line, .ed-head), [data-lines='curves'] .ed.hot :is(.ed-line, .ed-head), [data-lines='curves'] .react-flow__edge.selected .ed :is(.ed-line, .ed-head) { stroke-opacity: 1; fill-opacity: 1; }
 /* A lit curve shows slow dashes moving the way it goes. */
 .ed-flow { display: none; fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 5 17; pointer-events: none; }
 [data-lines='curves'] .react-flow__edge.lit .ed-flow { display: inline; animation: ed-flow 1.5s linear infinite; }

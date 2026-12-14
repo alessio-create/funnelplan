@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type CSSProperties } from 'react';
-import { EdgeLabelRenderer, EdgeText, Position, type Edge, type EdgeProps } from '@xyflow/react';
+import { EdgeLabelRenderer, EdgeText, Position, useInternalNode, type Edge, type EdgeProps } from '@xyflow/react';
 import { COLORS, answerOf, type AppEdge, type AppNode } from './model.ts';
 import { sizeOf } from './flow.ts';
 import { direct, makeRouter, reach, trace, type Box, type Pt, type Route, type Side } from './routes.ts';
@@ -30,14 +30,14 @@ const LOOK: Look = asked in LOOKS ? (asked as Look) : 'wires';
 document.documentElement.dataset.lines = LOOK; // edges.css styles each look from here
 const route = makeRouter(LOOKS[LOOK]);
 
-type Data = { dashed: boolean; tree?: boolean; full?: string; route?: Route; from?: Box; to?: Box; c1?: string; c2?: string };
+type Data = { dashed: boolean; tree?: boolean; full?: string; route?: Route; c1?: string; c2?: string };
 const SIDE: Record<Position, Side> = { [Position.Top]: 't', [Position.Right]: 'r', [Position.Bottom]: 'b', [Position.Left]: 'l' };
 const side = (handle: string | null | undefined): Side => (handle === 'r' || handle === 'b' || handle === 'l' ? handle : 't'); // no handle named: React Flow takes the first, the top
 const TONE = { yes: COLORS.green, no: COLORS.red } as const;
 
 /**
  * The map's arrows and tree lines as React Flow draws them: each with its route (all worked out together, so they make
- * room for each other), the two cards it joins and their colours. An answer (Yes, No) takes its own colour.
+ * room for each other) and the colours of the two cards it joins. An answer (Yes, No) takes its own colour.
  */
 export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?: string } })[]) {
   const boxes = new Map<string, Box & { color: string }>();
@@ -54,14 +54,25 @@ export function withRoutes(nodes: AppNode[], edges: (AppEdge & { data?: { full?:
     const [from, to] = [boxes.get(e.source), boxes.get(e.target)];
     const answer = answerOf(e.data?.full);
     const tone = answer ? TONE[answer] : undefined;
-    const data: Data = { dashed: !!e.data?.dashed, ...e.data, tree: e.className === 'tree' || undefined, route: routes.get(e.id), from, to, c1: tone ?? from?.color, c2: tone ?? to?.color };
+    const data: Data = { dashed: !!e.data?.dashed, ...e.data, tree: e.className === 'tree' || undefined, route: routes.get(e.id), c1: tone ?? from?.color, c2: tone ?? to?.color };
     return { ...e, type: 'route', style: undefined, markerEnd: undefined, data };
   });
 }
 
-const RouteEdge = memo(function RouteEdge({ id, data, label, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, interactionWidth = 20 }: EdgeProps<Edge<Data>>) {
+/** A card a pointed-at line joins, lit: a ring around it (around the diamond, for a decision). */
+function Lit({ id }: { id: string }) {
+  const n = useInternalNode(id);
+  if (!n) return null;
+  const { x, y } = n.internals.positionAbsolute;
+  return <div className={`ed-lit${n.type === 'decision' ? ' diamond' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, width: n.measured.width, height: n.measured.height }} />;
+}
+
+/** Nothing of it changed: the same route (the router hands back the same object), the same words, state and colours. */
+const same = (a: object = {}, b: object = {}) => Object.keys({ ...a, ...b }).every((k) => k === 'data' || (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+
+const RouteEdge = memo(function RouteEdge({ id, source, target, data, label, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, interactionWidth = 20 }: EdgeProps<Edge<Data>>) {
   const [hot, setHot] = useState(false);
-  const { tree, dashed, full, from, to, c1 = '#8b8b8b', c2 = c1 } = data ?? { dashed: false };
+  const { tree, dashed, full, c1 = '#8b8b8b', c2 = c1 } = data ?? { dashed: false };
   // A board that hands over no route (the site board) gets the plain one between its two handles.
   const r = useMemo(() => data?.route ?? direct({ x: sourceX, y: sourceY }, SIDE[sourcePosition], { x: targetX, y: targetY }, SIDE[targetPosition]),
     [data?.route, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
@@ -104,13 +115,9 @@ const RouteEdge = memo(function RouteEdge({ id, data, label, sourceX, sourceY, t
           labelBgStyle={tone ? { fill: 'var(--surface)', stroke: `${TONE[tone]}80` } : { fill: 'var(--surface)' }} />
       ) : null}
       {/* Pointing at a line lights the two cards it joins. */}
-      {hot && from && to && (
-        <EdgeLabelRenderer>
-          {[from, to].map((k, i) => <div key={i} className={`ed-lit${k.diamond ? ' diamond' : ''}`} style={{ transform: `translate(${k.x}px, ${k.y}px)`, width: k.w, height: k.h }} />)}
-        </EdgeLabelRenderer>
-      )}
+      {hot && <EdgeLabelRenderer><Lit id={source} /><Lit id={target} /></EdgeLabelRenderer>}
     </g>
   );
-});
+}, (a, b) => same(a, b) && same(a.data, b.data));
 
 export const edgeTypes = { route: RouteEdge };
