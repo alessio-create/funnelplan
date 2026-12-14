@@ -5,14 +5,14 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import {
-  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, capturesLead, hasSections, makeEdge, needsLead, sitePages, toSections, unhook, wordsOf,
+  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, capturesLead, foldNote, hasSections, makeEdge, needsLead, sitePages, toSections, unhook, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
 import { NICHES, compact, newMapId, type Niche } from '../src/model.ts';
 import { isBlank } from '../src/mapLibrary.ts';
 import { POST_FORMATS, POST_STATUSES, channelName, hasCalendar, mergePosts, postsOf, trafficOf, type PostFormat, type PostStatus } from '../src/model.ts';
 import { planLines } from '../src/planText.ts';
-import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
+import { arrange, feedOrder, folded, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
@@ -68,8 +68,9 @@ function describe(doc: MapDoc) {
     return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${hasCalendar(d.kind) ? `, a channel (organic) with ${postsOf(d).length} posts on its calendar` : trafficOf(d.kind) ? ', a channel (paid): a budget, no calendar' : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
+  const fold = foldNote(doc.nodes, doc.edges); // a folded site draws only its main pages in the app: said, so nobody takes the others for missing
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
-  return `Map: ${doc.name}${doc.description ? `\n${doc.description}` : ''}${doc.goal ? `\nGoal: ${doc.goal}` : ''}${doc.topic ? `\nTopic: ${doc.topic}` : ''}\n\nPieces in the order people meet them:\n${lines.join('\n') || '(empty)'}\n\nArrows:\n${arrows.join('\n') || '(none)'}`;
+  return `Map: ${doc.name}${doc.description ? `\n${doc.description}` : ''}${doc.goal ? `\nGoal: ${doc.goal}` : ''}${doc.topic ? `\nTopic: ${doc.topic}` : ''}\n\nPieces in the order people meet them:\n${lines.join('\n') || '(empty)'}\n\nArrows:\n${arrows.join('\n') || '(none)'}${fold ? `\n\n${fold}` : ''}`;
 }
 
 /** Read, change and save the shared map in one go. */
@@ -79,7 +80,7 @@ function edit(change: (doc: MapDoc) => string | MapDoc | { doc: MapDoc; note: st
   if (typeof out === 'string') return fail(out);
   const next = 'doc' in out && 'note' in out ? out.doc : (out as MapDoc);
   const note = 'note' in out ? out.note : 'Done.';
-  next.nodes = untangle(next.nodes);
+  next.nodes = untangle(folded(next.nodes, next.edges)); // a page a folded site keeps off the map pushes no card aside (the mark is not saved)
   writeStore(next, 'claude');
   return text(`${note}\n\n${describe(next)}`);
 }
@@ -283,7 +284,7 @@ server.registerTool('arrange', {
   description: 'Lay the whole map out again, left to right (horizontal) or top to bottom (vertical).',
   inputSchema: z.object({ direction: z.enum(['horizontal', 'vertical']) }),
 }, async ({ direction }) => edit((doc) => {
-  const out = arrange(doc.nodes, doc.edges, direction === 'horizontal' ? 'LR' : 'TB');
+  const out = arrange(folded(doc.nodes, doc.edges), doc.edges, direction === 'horizontal' ? 'LR' : 'TB'); // as in the app: the cards that show
   return { doc: { ...doc, nodes: out.nodes, edges: out.edges }, note: `Arranged ${direction}ly.` };
 }));
 

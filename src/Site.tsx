@@ -1,12 +1,13 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Background, BackgroundVariant, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
+import { Background, BackgroundVariant, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, Keyboard, ListPlus, Maximize2, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { PanelTabs, type PanelTab } from './Chat.tsx';
 import {
   COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, compact, sitePages, treeLinks,
-  type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode,
+  type AppEdge, type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode,
 } from './model.ts';
+import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { KINDS, KindChip } from './nodes.tsx';
 import { edgeTypes } from './Edge.tsx';
 import { layout } from './flow.ts';
@@ -141,6 +142,8 @@ const pageTypes = { sitePage: PageCard, stdPage: StdCard, stdDivider: Divider };
  */
 type Props = {
   nodes: AppNode[];
+  /** The map's arrows: a page one of them touches always stays on the map (KeepOnMap). */
+  edges: AppEdge[];
   view: SiteView;
   setView: (v: SiteView) => void;
   onData: (id: string, patch: Partial<StepData>) => void;
@@ -153,6 +156,8 @@ type Props = {
   from?: string;
   /** Claude is at work: the library start steps aside. */
   busy: boolean;
+  /** The small map, bottom right, as on the journey map: the same Display switch shows it on both. */
+  minimap: boolean;
   /** The right panel's tab, as on the journey map: Page (the page picked) or Claude (the same chat). null: it opens only for a page. */
   side: PanelTab | null;
   onSide: (t: PanelTab | null) => void;
@@ -168,7 +173,7 @@ export function SiteBoard(props: Props) {
   return <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 }
 
-function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, from = 'the Map', busy, side, onSide, chat, pill, undo, redo, onKeys }: Props) {
+function Board({ nodes: cards, edges: arrows, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, from = 'the Map', busy, minimap, side, onSide, chat, pill, undo, redo, onKeys }: Props) {
   // The site's page cards, home first; a page card on its own is a site of one.
   const tree = sitePages(cards, view.step).map((t) => t.node);
   const home = tree[0];
@@ -182,6 +187,9 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     project: PROJECT_IDS.find((x) => x === site.project) ?? 'website', industry: INDUSTRY_IDS.find((x) => x === site.industry) ?? 'general' });
   const [skipStart, setSkipStart] = useState(false);
   const rf = useReactFlow();
+  // The board zooms and pans as the journey map does, from the same code (smoothZoom.ts): the eased wheel and pinch, the limits, the buttons that pan, the keys.
+  const canvas = useRef<HTMLDivElement>(null);
+  useSmoothZoom(canvas, rf, true);
 
   const { nodes, edges } = useMemo(() => {
     const links = treeLinks(cards).filter((l) => tree.some((n) => n.id === l.target));
@@ -268,6 +276,17 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     return () => clearTimeout(t);
   }, [view.page]);
 
+  const zoomKeys = useRef<(e: KeyboardEvent) => void>(() => {});
+  zoomKeys.current = (e) => {
+    if (view.picker || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return;
+    zoomKey(e, rf, () => fitBoard(300));
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => zoomKeys.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   // The page open in the panel: a page card of the site, or one of its standard pages.
   const card = tree.find((n) => n.id === view.page);
   const std = card ? undefined : standard.find((p) => p.id === view.page);
@@ -312,13 +331,14 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
 
   return (
     <div className="site-board">
-      <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
+      <div className="site-canvas" ref={canvas} onPointerDownCapture={blurOnBoard}>
         <CardActions.Provider value={cardActions}>
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} edgeTypes={edgeTypes} onInit={() => fitBoard(0, false)}
           onNodeClick={(_, n) => { if (n.type !== 'stdDivider') setView({ ...view, page: n.id }); }} onPaneClick={() => setView({ ...view, page: null })}
-          nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
-          forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>
+          nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null} panOnDrag={HAND_PAN}
+          forceColorMode="dark" {...BOARD_ZOOM} proOptions={{ hideAttribution: true }}>
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
+          {minimap && <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeColor={(n) => (n.type === 'stdDivider' ? 'transparent' : n.type === 'sitePage' ? COLORS[(n.data as PageData).d.color] : 'var(--muted)')} />}
           <Panel position="bottom-center" className="floatdock">
             <FloatBar label="Site tools">
               <button className="tool fb-step" onClick={() => setView({ ...view, picker: 'page' })} aria-label={`Add a page under ${parentPage.data.label}`}>
@@ -391,6 +411,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
               ))}
               <button className="ghost" disabled={page.sections.length >= 40} onClick={() => setView({ ...view, picker: true })}><ListPlus size={14} /> Add a section</button>
             </section>
+            {card && <KeepOnMap node={card} nodes={cards} edges={arrows} onData={onData} />}
             {card && <Fires data={card.data} open onChange={(fires) => onData(card.id, { fires })} />}
           </div>
           <div className="d-foot">
@@ -477,6 +498,25 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A page's own switch, in its panel on the map and on the site board: "Keep on the map when the site is folded".
+ * On and locked, with the reason, for the page a folded site always shows: its entry page, and a page an arrow touches.
+ * A page on its own has no site to fold, and no switch.
+ */
+export function KeepOnMap({ node, nodes, edges, onData }: { node: StepNode; nodes: AppNode[]; edges: { source: string; target: string }[]; onData: (id: string, patch: Partial<StepData>) => void }) {
+  const site = sitePages(nodes, node.id);
+  if (site.length < 2) return null;
+  const always = site[0].node.id === node.id ? 'Always on: the entry page of a site stays.'
+    : edges.some((e) => e.source === node.id || e.target === node.id) ? 'Always on: an arrow touches this page, so it is part of the journey.' : '';
+  return (
+    <label className={`pop-toggle keep-on-map${always ? ' locked' : ''}`}>
+      <span className="pop-text"><b>Keep on the map when the site is folded</b><small>{always || 'Folded, a site shows its entry page, the pages an arrow touches and the pages kept here.'}</small></span>
+      <input type="checkbox" className="switch" checked={!!always || !!node.data.page?.keep} disabled={!!always}
+        onChange={(e) => onData(node.id, { page: compact({ ...node.data.page, keep: e.target.checked || undefined }) })} />
+    </label>
   );
 }
 

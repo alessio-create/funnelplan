@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, ty
 import { EdgeLabelRenderer, Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, Banknote, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
-  CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
+  CircleDashed, List, ListFilter, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import './calendar.css';
@@ -285,23 +285,39 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
 
 /** A frame: a quiet box behind a set of cards, and on its top edge a tab that names it, counts its cards and holds the one way in. */
-type Frame = { id: string; box: Box; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void };
+type Frame = { id: string; box: Box; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void; fold?: { icon: LucideIcon; action: string; label: string; run: () => void } };
 const TAB_IN = 14; // the tab starts this far in from the frame's left edge, and ends as far from its right one
+const TIGHT = 380; // a frame one card wide: its tab has no room for the name next to a count and two buttons
 
 /**
  * The frames of the map. A site with more than one page: its name (its home's title), how many pages it has and a way
  * into its board. The organic channels and the paid ones, each set of neighbours in a frame of its own: the traffic, how
  * many channels, and a way into the calendar or the budget. Frames are drawn from where the cards are: nothing of them
  * is stored, picked or moved.
+ * A site with side pages (`folds`: the pages no arrow touches and nobody marked to stay) has one more button on its tab:
+ * "Main pages" folds it to its entry page and the pages of the journey, and the count then reads "3 of 9 pages";
+ * "All pages" is the way back.
  * The boxes lie under everything. The tabs lie in the layer of the arrows' labels, over the lines and under the cards:
  * a line that passes a tab goes behind it, as it does behind a label, and no card is ever covered.
  */
-export function Outlines({ nodes, onSite, onCalendar, onBudget }: {
-  nodes: AppNode[]; onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
+export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudget }: {
+  nodes: AppNode[]; folds?: { id: string; folded: boolean }[]; onFold?: (id: string, on: boolean) => void;
+  onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
 }) {
   const channels = (n: number) => `${n} channel${n === 1 ? '' : 's'}`;
   const frames: Frame[] = [
-    ...siteBoxes(nodes).map((b): Frame => ({ id: b.id, box: b, kind: 'site', name: b.name, count: `${b.pages} pages`, icon: PanelsTopLeft, action: 'Open site', label: `Open the site ${b.name}`, open: () => onSite(b.id) })),
+    ...siteBoxes(nodes).map((b): Frame => {
+      const f = folds.find((x) => x.id === b.id);
+      // One card wide, the tab keeps the count and the two buttons: the name is the title of the entry card right under it.
+      const tight = !!f && b.w < TIGHT;
+      return {
+        id: b.id, box: b, kind: 'site', name: tight ? '' : b.name, count: b.shown < b.pages ? `${b.shown} of ${b.pages}${tight ? '' : ' pages'}` : `${b.pages} pages`,
+        icon: PanelsTopLeft, action: 'Open site', label: `Open the site ${b.name}`, open: () => onSite(b.id),
+        fold: !f ? undefined : f.folded
+          ? { icon: List, action: 'All pages', label: `Show all ${b.pages} pages of ${b.name} on the map`, run: () => onFold?.(b.id, false) }
+          : { icon: ListFilter, action: 'Main pages', label: `Show only the main pages of ${b.name} on the map: its entry page, the pages an arrow touches and the ones marked to stay`, run: () => onFold?.(b.id, true) },
+      };
+    }),
     ...channelBoxes(nodes).map((b): Frame => (b.traffic === 'Organic'
       ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
       : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
@@ -312,10 +328,11 @@ export function Outlines({ nodes, onSite, onCalendar, onBudget }: {
         {frames.map((f) => <div key={f.id} className={`site-outline ${f.kind}`} style={{ transform: `translate(${f.box.x}px, ${f.box.y}px)`, width: f.box.w, height: f.box.h }} />)}
       </ViewportPortal>
       <EdgeLabelRenderer>
-        {frames.map(({ id, box, kind, name, count, icon: Icon, action, label, open }) => (
+        {frames.map(({ id, box, kind, name, count, icon: Icon, action, label, open, fold }) => (
           <div key={id} className={`site-outline-tab ${kind} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - TAB_UP}px)`, maxWidth: box.w - 2 * TAB_IN }}>
-            <span className="site-outline-name">{name}</span>
+            {name && <span className="site-outline-name">{name}</span>}
             <span className="num">{count}</span>
+            {fold && <button onClick={fold.run} aria-label={fold.label} title={fold.label}><fold.icon size={12} /> {fold.action}</button>}
             <button onClick={open} aria-label={label}><Icon size={12} /> {action}</button>
           </div>
         ))}

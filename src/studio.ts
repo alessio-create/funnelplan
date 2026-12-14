@@ -1,4 +1,4 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
@@ -707,6 +707,7 @@ export function chatRequest(doc: MapDoc, turns: ChatTurn[], message: string, abo
   const said = turns.filter((t) => t.text.trim() && (t.role === 'you' || t.state === 'done' || t.state === 'stopped')).slice(-6);
   const parts = [
     `The map:\n${mapForPrompt(doc)}`,
+    foldNote(doc.nodes, doc.edges),
     doc.plan?.audience ? `Audience: ${doc.plan.audience}` : '',
     doc.plan?.target !== undefined ? `Target: ${doc.plan.target} people reach the goal in ${doc.plan.days ?? 30} days` : '',
     ...site,

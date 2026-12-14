@@ -218,13 +218,17 @@ export type UtilityKind = (typeof UTILITY_KINDS)[number];
 export type StandardPage = { id: string; utility: UtilityKind; title: string; sections: Section[]; url?: string };
 /** The id of a standard page nobody edited yet (it is not stored): a button can already point at it. */
 export const standardId = (kind: UtilityKind) => `std-${kind}`;
-/** What a site's home carries. project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude. */
-export type Site = { project?: string; industry?: string; standard?: StandardPage[] };
+/**
+ * What a site's home carries. project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude.
+ * fold: on the map the site shows its main pages only (`siteFolds`, below).
+ */
+export type Site = { project?: string; industry?: string; standard?: StandardPage[]; fold?: boolean };
 /**
  * Where a page sits. kind: its library kind (landing, thank-you, pricing...). site: the card id of its site's home; unset
  * means this page is a home, or a page on its own. parent: the page above it in the site; unset means it hangs from the home.
+ * keep: the page stays on the map when its site is folded.
  */
-export type PageRef = { kind?: string; site?: string; parent?: string };
+export type PageRef = { kind?: string; site?: string; parent?: string; keep?: boolean };
 
 export const SECTION_NAMES: Record<SectionType, string> = {
   hero: 'Hero', features: 'Features', testimonials: 'Testimonials', cta: 'Call to action', pricing: 'Pricing', faq: 'FAQ', form: 'Form',
@@ -276,16 +280,66 @@ export function capturesLead(n: Card): boolean {
 /**
  * The site tree as pairs: the page above (its parent, else its site's home) and the page. Derived from the pages, never
  * stored as arrows. With `edges`, the pairs an arrow already joins are left out.
+ * `shown`: the tree as the map draws it. A page a folded site keeps off the map (`hidden`) has no pair, and a page that
+ * shows under one hangs from the nearest page above it that shows (the home always does), so a folded site still reads as one tree.
  */
-export function treeLinks(nodes: AppNode[], edges: { source: string; target: string }[] = []): { source: string; target: string }[] {
+export function treeLinks(nodes: AppNode[], edges: { source: string; target: string }[] = [], shown = false): { source: string; target: string }[] {
   const pages = new Map(nodes.filter(isPage).map((n) => [n.id, n]));
   const joined = new Set(edges.flatMap((e) => [`${e.source}>${e.target}`, `${e.target}>${e.source}`]));
+  const above = (n: StepNode, site: string) => { const { parent } = n.data.page!; return parent && parent !== n.id && pages.get(parent)?.data.page?.site === site ? parent : site; };
   return [...pages.values()].flatMap((n) => {
-    const { site, parent } = n.data.page ?? {};
-    if (!site || site === n.id || !pages.has(site)) return [];
-    const up = parent && parent !== n.id && pages.get(parent)?.data.page?.site === site ? parent : site;
+    const site = n.data.page?.site;
+    if (!site || site === n.id || !pages.has(site) || (shown && n.hidden)) return [];
+    let up = above(n, site);
+    // Parents that loop never reach a page that shows: then the home.
+    for (let i = 0; shown && up !== site && pages.get(up)!.hidden; i++) up = i < 60 ? above(pages.get(up)!, site) : site;
     return joined.has(`${up}>${n.id}`) ? [] : [{ source: up, target: n.id }];
   });
+}
+
+/**
+ * Folding a site. On the map a folded site keeps its main pages: its entry page, every page an arrow touches (solid or
+ * dashed, in or out: those are part of the journey) and every page marked to stay (`page.keep`). The others are its side
+ * pages: not drawn on the map, and nothing else changes. They stay on the site board, in the Feed, in the Plan, in the
+ * file and in what Claude is told.
+ * Each site of more than one page: its home's id, how many pages it has, its side pages, and whether it is folded
+ * (`site.fold` on its home). A site with no side page has nothing to fold.
+ */
+export function siteFolds(nodes: AppNode[], edges: { source: string; target: string }[]): { id: string; pages: number; side: string[]; folded: boolean }[] {
+  const pages = new Map(nodes.filter(isPage).map((n) => [n.id, n]));
+  const touched = new Set(edges.flatMap((e) => [e.source, e.target]));
+  const sites = new Map<string, { id: string; pages: number; side: string[]; folded: boolean }>();
+  for (const { target } of treeLinks(nodes)) {
+    const page = pages.get(target)!.data.page!;
+    const home = page.site!;
+    const s = sites.get(home) ?? sites.set(home, { id: home, pages: 1, side: [], folded: !!pages.get(home)!.data.site?.fold }).get(home)!;
+    s.pages++;
+    if (!page.keep && !touched.has(target)) s.side.push(target);
+  }
+  return [...sites.values()];
+}
+/**
+ * The pages off the map right now: the side pages of every folded site, but for one that is selected. Whatever leads to
+ * a page (a list, the panel's arrows, Claude) selects it, so it shows while it is the one being looked at, and the fold
+ * the person chose for the other pages stays as it is.
+ */
+export function foldedAway(nodes: AppNode[], edges: { source: string; target: string }[]): Set<string> {
+  const picked = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
+  return new Set(siteFolds(nodes, edges).flatMap((s) => (s.folded ? s.side.filter((id) => !picked.has(id)) : [])));
+}
+/**
+ * One line for whoever reads the map as text (Claude over MCP or in the chat, the build prompt): which sites are folded on
+ * the map, and that none of their pages is missing. Empty when no site is folded.
+ */
+export function foldNote(nodes: AppNode[], edges: { source: string; target: string }[]): string {
+  const label = (id: string) => (nodes.find((n) => n.id === id) as StepNode).data.label.replace(/\s+/g, ' ');
+  const list = siteFolds(nodes, edges).filter((s) => s.folded && s.side.length).map((s) => `"${label(s.id)}" shows ${s.pages - s.side.length} of its ${s.pages} pages`);
+  return list.length ? `Folded on the journey map, by the person's choice: ${list.join('; ')} (its entry page, the pages an arrow touches and the ones marked to stay). No page is missing: the others are only not drawn there, and every page is listed here.` : '';
+}
+/** A home's data with its site folded, or not. */
+export function withFold(d: StepData, on: boolean): StepData {
+  const site = compact({ ...d.site, fold: on || undefined });
+  return compact({ ...d, site: Object.keys(site).length ? site : undefined });
 }
 
 /** The pages of the site `id` belongs to: the home first, then each page under the page above it, with its depth. A page on its own is a site of one. */
@@ -479,12 +533,12 @@ export function sanitizeSite(raw: unknown): Site | undefined {
     seen.add(utility);
     return [compact({ id: pageId(p.id) || `std${i + 1}`, utility, title: str(p.title, 120), sections: sectionList(p.sections) ?? [], url: webUrl(p.url) })];
   });
-  const site = compact({ project: slug(r.project), industry: slug(r.industry), standard: standard.length ? standard : undefined });
+  const site = compact({ project: slug(r.project), industry: slug(r.industry), standard: standard.length ? standard : undefined, fold: r.fold === true ? true : undefined });
   return Object.keys(site).length ? site : undefined;
 }
 const pageRef = (v: unknown): PageRef | undefined => {
   const p = obj(v);
-  const ref = compact({ kind: str(p.kind, 40) || undefined, site: str(p.site, 100) || undefined, parent: str(p.parent, 100) || undefined });
+  const ref = compact({ kind: str(p.kind, 40) || undefined, site: str(p.site, 100) || undefined, parent: str(p.parent, 100) || undefined, keep: p.keep === true ? true : undefined });
   return Object.keys(ref).length ? ref : undefined;
 };
 
@@ -538,7 +592,8 @@ function unnest(rawNodes: unknown[]): unknown[] {
 /**
  * Page links that hold, the rest dropped. A site names a home: another page card that is itself in no site. A parent
  * is another page of the same site, and parents never loop. A button goes to a page of its own site, one of the site's
- * standard pages or an https address. Only a home keeps a library choice and standard pages.
+ * standard pages or an https address. Only a home keeps a library choice, a fold and standard pages; only a page of a
+ * site keeps its mark to stay on the map.
  */
 function linkPages(nodes: AppNode[]): AppNode[] {
   const steps = new Map(nodes.filter((n): n is StepNode => n.type === 'step').map((n) => [n.id, n]));
@@ -558,7 +613,7 @@ function linkPages(nodes: AppNode[]): AppNode[] {
     // Walk up: a parent chain that never ends (a loop) is cut, so the page hangs from the home.
     let up = parentOf.get(n.id);
     for (let i = 0; up && i <= steps.size; i++) up = parentOf.get(up);
-    const ref = compact({ kind: n.data.page.kind, site, parent: up ? undefined : parentOf.get(n.id) });
+    const ref = compact({ kind: n.data.page.kind, site, parent: up ? undefined : parentOf.get(n.id), keep: site ? n.data.page.keep : undefined });
     n.data = compact({ ...n.data, page: Object.keys(ref).length ? ref : undefined, site: site ? undefined : n.data.site });
   }
   for (const n of steps.values()) {
