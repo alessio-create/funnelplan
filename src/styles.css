@@ -1043,6 +1043,8 @@ details.lib-note p { margin: 6px 0 0; }
 .studio.docked { left: auto; right: 20px; bottom: 76px; transform: none; width: min(620px, calc(100% - 40px)); }
 .main.has-detail .studio.docked { left: auto; right: 400px; width: min(620px, calc(100% - 420px)); }
 .studio.docked.folded { bottom: 20px; width: auto; height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 23px; cursor: pointer; }
+/* The panel-open rule above sets a width with one more class: say again that a folded pill is only as wide as its words. */
+.main.has-detail .studio.docked.folded { width: auto; }
 .studio.folded:hover { border-color: #4a4a4a; }
 .studio.folded > :not(.studio-icon):not(.ask-label):not(kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; pointer-events: none; }
 .ask-label { font-size: 13.5px; font-weight: 550; white-space: nowrap; }
