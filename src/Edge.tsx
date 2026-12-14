@@ -135,15 +135,18 @@ const RouteEdge = memo(function RouteEdge({ source, target, data, label, sourceX
   const [a, z] = [pts[0], pts[n - 1]];
   const unit = (p: Pt, q: Pt) => ({ x: Math.sign(q.x - p.x), y: Math.sign(q.y - p.y) });
   const [out, into] = [unit(a, pts[1]), unit(pts[n - 2], z)];
-  // The straight line each end has to itself: its own stretch, or half of the line when it is one straight stretch.
-  const [first, last] = [span(a, pts[1]) / (n === 2 ? 2 : 1), span(pts[n - 2], z) / (n === 2 ? 2 : 1)];
-  // On a stretch too short for all of it the gap gives way first, then the arrowhead shrinks: it keeps 3px of straight line behind it.
-  const gap = Math.max(0, Math.min(set.gap, first - 0.9 - 2 * m.out, last - m.len - 3));
-  const k = Math.max(0, Math.min(far ? FAR : 1, (last - gap - 3) / m.len));
+  /*
+   * The first stretch holds the gap and the ring (its edge 0.9px from the gap), the last one the gap, the arrowhead and
+   * 3px of straight line behind it; a line that is one straight stretch holds all of it. Where a stretch is too short
+   * the gap gives way first, then the arrowhead shrinks: it never reaches back to a corner.
+   */
+  const [first, last, ringed] = [span(a, pts[1]), span(pts[n - 2], z), 0.9 + 2 * m.out];
+  const gap = Math.max(0, Math.min(set.gap, n === 2 ? (last - ringed - m.len - 3) / 2 : Math.min(first - ringed, last - m.len - 3)));
+  const k = Math.max(0, Math.min(far ? FAR : 1, (last - gap - 3 - (n === 2 ? gap + ringed : 0)) / m.len));
   const [len, half] = [m.len * k, Math.max(m.half * k, set.weight / 2 + 1.5)];
   const tip = along(z, into, -gap);
   const base = along(tip, into, -len);
-  // The line runs from the middle of its ring (the ring's edge is 0.9px from the gap) to half a px inside its arrowhead.
+  // The line runs from the middle of its ring to half a px inside its arrowhead.
   const ring = along(a, out, Math.min(gap + 0.9 + m.out, first));
   const shown = [ring, ...pts.slice(1, -1), along(base, into, 0.5)];
   let cuts = 0;

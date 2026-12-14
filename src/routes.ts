@@ -262,11 +262,12 @@ function apart(routes: { pts: Pt[]; off: Box[] }[], pitch: number): void {
     for (const set of sets.values()) {
       if (set.length < 2) continue;
       set.sort((s, t) => s.rank - t.rank || s.key - t.key || s.n - t.n || s.i - t.i);
-      // The room they share: the gap each one runs in, between what it keeps off on either side.
+      // The room they share: the gap each one runs in, between what it keeps off on either side. A line on the simple
+      // route, behind something anyway, has no gap of its own: it takes the room of the others, and still moves aside.
       let [lo, hi] = [-Infinity, Infinity];
       for (const s of set) {
-        const g = gaps(s.off, at, s.lo, s.hi).find(([g0, g1]) => g0 <= s.c && s.c <= g1) ?? [Infinity, -Infinity];
-        [lo, hi] = [Math.max(lo, g[0]), Math.min(hi, g[1])];
+        const g = gaps(s.off, at, s.lo, s.hi).find(([g0, g1]) => g0 <= s.c && s.c <= g1);
+        if (g) [lo, hi] = [Math.max(lo, g[0]), Math.min(hi, g[1])];
       }
       if (lo > hi) continue;
       const step = Math.min(pitch, (hi - lo) / (set.length - 1));
