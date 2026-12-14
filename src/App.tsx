@@ -1206,17 +1206,17 @@ function Editor() {
               claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }} />
           )}
 
-          {site && siteStep && (
-            <SiteBoard nodes={nodes} view={site} setView={setSite} onData={patchData} onBack={closeSite}
-              onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
-              onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
-              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
-          )}
-
           {cal && calStep && (
             <CalendarBoard step={calStep.id} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
               from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash} doc={doc}
               claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }}
+              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
+          )}
+
+          {site && siteStep && (
+            <SiteBoard nodes={nodes} view={site} setView={setSite} onData={patchData} onBack={closeSite}
+              onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
+              onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
