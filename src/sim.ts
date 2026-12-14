@@ -1,4 +1,4 @@
-import { answerOf, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
+import { answerOf, capturesLead, needsLead, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
 import { bench, type Bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 
@@ -71,6 +71,21 @@ export function isChannel(n: AppNode, nodes: AppNode[], edges: AppEdge[]): n is 
   if (reachMode(n.data.kind) !== 'list' || n.data.reach) return true;
   const starts = new Set(nodes.filter((x) => x.type === 'step' && x.data.kind === 'start').map((x) => x.id));
   return !edges.some((e) => e.target === n.id && e.source !== n.id && !e.data?.dashed && !starts.has(e.source));
+}
+
+/**
+ * Who can be written to. lists: the emails, messages and calls whose people are leads already, because the step is a
+ * channel of the plan (a list the person owns) or says so itself (`lead`). gated: every other email, message and call:
+ * only a lead receives it. captures: the steps where people leave their contact and become leads.
+ * One reading of the map for the health check and the simulation.
+ */
+export function leadSteps(nodes: AppNode[], edges: AppEdge[]) {
+  const lists = new Set<string>(), gated = new Set<string>(), captures = new Set<string>();
+  for (const n of nodes) {
+    if (n.type === 'step' && needsLead(n)) (n.data.lead === true || isChannel(n, nodes, edges) ? lists : gated).add(n.id);
+    else if (capturesLead(n)) captures.add(n.id);
+  }
+  return { lists, gated, captures };
 }
 
 /** A reach number in use: the person's own or the published one; undefined where neither exists. */
