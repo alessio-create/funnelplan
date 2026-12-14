@@ -1,24 +1,23 @@
 /*
- * The lines between cards (Edge.tsx). html carries data-lines: wires, curves or metro, the three looks to choose from.
- * --c is the colour of the card a line leaves (or its answer's: green for Yes, red for No), --c2 of the card it reaches.
- * --ink is what the line is drawn in right now: quiet at rest, its colour when its card is selected (.lit) or it is
- * pointed at (.hot), white when the line itself is selected.
+ * The lines between cards (Edge.tsx). --c is the colour of the card a line leaves (or its answer's: green for Yes, red
+ * for No). --ink is what the line is drawn in right now: its colour muted at rest, full when its card is selected
+ * (.lit) or it is pointed at (.hot), white when the line itself is selected.
  */
-.ed { --ink: var(--rest); }
-[data-lines] .react-flow__edge.lit .ed, [data-lines] .ed.hot { --ink: var(--c); }
-[data-lines] .react-flow__edge.selected .ed { --ink: #e6e6e6; }
-[data-lines] .react-flow__edge .ed .ed-line { stroke: var(--ink); stroke-width: var(--w); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.12s, stroke-width 0.12s, stroke-opacity 0.12s; }
-[data-lines] .react-flow__edge.lit .ed .ed-line, [data-lines] .react-flow__edge .ed.hot .ed-line, [data-lines] .react-flow__edge.selected .ed .ed-line { stroke-width: var(--w-on); }
+.ed { --ink: color-mix(in oklab, var(--c) 62%, #1a1a1a); --w: 3px; --w-on: 3.6px; }
+.react-flow__edge.lit .ed, .ed.hot { --ink: var(--c); }
+.react-flow__edge.selected .ed { --ink: #e6e6e6; }
+.react-flow__edge .ed path.ed-line { stroke: var(--ink); stroke-width: var(--w); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.12s, stroke-width 0.12s; }
+.react-flow__edge.lit .ed path.ed-line, .react-flow__edge .ed.hot path.ed-line, .react-flow__edge.selected .ed path.ed-line { stroke-width: var(--w-on); }
 /* The halo: a wider stroke in the canvas colour under each line, so at a crossing the upper line reads as passing over. */
-.ed-halo { fill: none; stroke: var(--bg); stroke-width: calc(var(--w) + 5px); stroke-linejoin: round; pointer-events: none; }
-.ed-head, .ed-dot, .ed-ring { pointer-events: none; transition: fill 0.12s, stroke 0.12s; }
-.ed-head, .ed-dot { fill: var(--ink); }
+.ed-halo { fill: none; stroke: var(--bg); stroke-width: calc(var(--w) + 3px); stroke-linejoin: round; pointer-events: none; }
+.ed-head, .ed-ring { pointer-events: none; transition: fill 0.12s, stroke 0.12s; }
+.ed-head { fill: var(--ink); }
 .ed-ring { fill: var(--bg); stroke: var(--ink); stroke-width: 2px; }
-/* A loop back is dashed, in every look. */
-[data-lines] .react-flow__edge .ed.loop .ed-line { stroke-dasharray: 6 5; stroke-linecap: butt; }
+/* A loop back is dashed. */
+.react-flow__edge .ed.loop path.ed-line { stroke-dasharray: 8 6; stroke-linecap: butt; }
 /* Zoomed out (under 50%) the arrowheads grow and the lines thicken a little, so direction still reads. */
 .canvas.zoomed-out .ed-head { transform: scale(1.7); }
-.canvas.zoomed-out .ed { --w: var(--w-far); --w-on: calc(var(--w-far) + 0.6px); }
+.canvas.zoomed-out .ed { --w: 4px; --w-on: 4.6px; }
 /* The line pointed at rises above the others (its full label too), and the two cards it joins light up. */
 .react-flow__edges svg:has(.ed.hot) { z-index: 1 !important; }
 .canvas.zoomed-out .ed.hot .react-flow__edge-textwrapper { display: inline; }
@@ -26,27 +25,6 @@
 .ed-lit.diamond { box-shadow: none; }
 .ed-lit.diamond::before { content: ''; position: absolute; inset: 18px; transform: rotate(45deg); border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; }
 /* A site's tree lines are structure, not flow: their dots stay darker than any arrow at rest. */
-[data-lines] .react-flow__edge.tree .react-flow__edge-path { stroke: #575757; }
+.react-flow__edge.tree path.react-flow__edge-path { stroke: #575757; }
 /* In Simulate the travelling dots run under the lines: nothing wider than the line may cover them. */
 .main.sim .ed-halo { display: none; }
-
-/* wires: thin and grey at rest; an answer keeps a trace of its colour. */
-[data-lines='wires'] .ed { --rest: #6b6b6b; --w: 1.5px; --w-on: 2px; --w-far: 2.2px; }
-[data-lines='wires'] .ed.yes, [data-lines='wires'] .ed.no { --rest: color-mix(in oklab, var(--c) 50%, #6b6b6b); }
-
-/* curves: a gradient from the colour of the card it leaves to the colour of the card it reaches, soft at rest. */
-[data-lines='curves'] .ed { --rest: var(--c2); --w: 2px; --w-on: 2.4px; --w-far: 2.8px; }
-[data-lines='curves'] .react-flow__edge.lit .ed, [data-lines='curves'] .ed.hot { --ink: var(--c2); }
-[data-lines='curves'] .ed .ed-line { stroke-opacity: 0.5; }
-[data-lines='curves'] .ed .ed-head { fill-opacity: 0.5; }
-[data-lines='curves'] .react-flow__edge.lit .ed :is(.ed-line, .ed-head), [data-lines='curves'] .ed.hot :is(.ed-line, .ed-head), [data-lines='curves'] .react-flow__edge.selected .ed :is(.ed-line, .ed-head) { stroke-opacity: 1; fill-opacity: 1; }
-/* A lit curve shows slow dashes moving the way it goes. */
-.ed-flow { display: none; fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 5 17; pointer-events: none; }
-[data-lines='curves'] .react-flow__edge.lit .ed-flow { display: inline; animation: ed-flow 1.5s linear infinite; }
-@keyframes ed-flow { to { stroke-dashoffset: -22; } }
-@media (prefers-reduced-motion: reduce) { .ed-flow { display: none !important; } }
-
-/* metro: each line in the colour of the card it leaves, muted at rest. */
-[data-lines='metro'] .ed { --rest: color-mix(in oklab, var(--c) 62%, #1a1a1a); --w: 3px; --w-on: 3.6px; --w-far: 4px; }
-[data-lines='metro'] .react-flow__edge .ed.loop .ed-line { stroke-dasharray: 8 6; }
-[data-lines='metro'] .ed-halo { stroke-width: calc(var(--w) + 3px); }

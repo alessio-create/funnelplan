@@ -1,6 +1,6 @@
 /*
- * The lines between cards: where each arrow leaves, where it arrives and the corners between. Pure geometry, no React.
- * One routing for every look (Edge.tsx draws wires, curves or metro lines through the same points):
+ * The lines between cards: where each arrow leaves, where it arrives and the corners between. Pure geometry, no React
+ * (Edge.tsx draws the line through these points):
  *   1. Arrows on the same side of a card each get a point of their own along it, in the order of their other ends.
  *      One arrow on a side takes the middle, unless a few px along the side make its line straight.
  *   2. A straight stub out of the source and into the target.
@@ -15,13 +15,12 @@ export type Side = 't' | 'r' | 'b' | 'l';
 export type Box = { id: string; x: number; y: number; w: number; h: number; diamond?: boolean };
 /** tree: a site's tree line: those of one page leave it from one point and share their trunk. label: the width of its label in px. */
 export type Arrow = { id: string; source: string; target: string; sourceSide: Side; targetSide: Side; tree?: boolean; label?: number };
-/** points: from port to port, corner by corner. label: the middle of the stretch the label sits on. soft: per corner, the share of its natural bend a curve may take. */
-export type Route = { points: Pt[]; label: Pt; soft: number[] };
+/** points: from port to port, corner by corner. label: the middle of the stretch the label sits on. */
+export type Route = { points: Pt[]; label: Pt };
 /** port: px between two arrows on one side of a card. pitch: px between two lines that run side by side. */
 export type Spacing = { port: number; pitch: number };
 
-export const STUB = 18; // the straight run out of a card and into one
-export const SQUARE = 12; // what a curve keeps straight where it leaves and arrives
+const STUB = 18; // the straight run out of a card and into one
 const CLEAR = 8; // a line stays this far from a card it passes
 const CORNER = 16; // ports stay this far from a card's corners
 const BEND = 50; // what a corner costs, in px of extra length
@@ -275,36 +274,6 @@ function labelAt(pts: Pt[], width: number, boxes: Box[]): Pt {
   return pts[0];
 }
 
-/** How far before and after corner i a curve may start its bend: half the stretch each side, and all but SQUARE of the first and the last. */
-export const reach = (pts: Pt[], i: number, before: number, after: number): [number, number] =>
-  [i === 1 ? Math.max(0, before - SQUARE) : before / 2, i === pts.length - 2 ? Math.max(0, after - SQUARE) : after / 2];
-
-/** Per corner, the share of that reach a curve may take: halved until the bend (which stays inside the triangle it cuts off) is 4px clear of every card. */
-function soften(pts: Pt[], boxes: Box[]): number[] {
-  // A card's extent along the direction c -> to, measured from c, 4px larger all round.
-  const span = (k: Box, c: Pt, to: Pt): [number, number] => {
-    const ax: Axis = to.x !== c.x ? 'x' : 'y';
-    const sign = Math.sign(to[ax] - c[ax]);
-    const [m0, m1] = [(k[ax] - c[ax]) * sign, (k[ax] + k[size(ax)] - c[ax]) * sign];
-    return [Math.min(m0, m1) - 4, Math.max(m0, m1) + 4];
-  };
-  return pts.slice(1, -1).map((c, n) => {
-    const [p, next] = [pts[n], pts[n + 2]];
-    const [a, b] = reach(pts, n + 1, dist(p, c), dist(c, next));
-    // Only the cards inside the widest bend can be in its way.
-    const [x0, x1, y0, y1] = [Math.min(p.x, c.x, next.x) - 4, Math.max(p.x, c.x, next.x) + 4, Math.min(p.y, c.y, next.y) - 4, Math.max(p.y, c.y, next.y) + 4];
-    const near = boxes.filter((o) => o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0);
-    let k = 1;
-    for (; k > 0.1 && near.length; k /= 2) {
-      if (!near.some((o) => {
-        const [[a0, a1], [b0, b1]] = [span(o, c, p), span(o, c, next)];
-        return a1 > 0 && b1 > 0 && Math.max(a0, 0) / (a * k || 1) + Math.max(b0, 0) / (b * k || 1) < 1;
-      })) break;
-    }
-    return k;
-  });
-}
-
 /**
  * A router that remembers. Asked again after a card moved, it works out again only the arrows that card can change (it
  * is one of their ends, it shifted their ports, or it stands in the rows and columns between their stubs), and hands
@@ -344,7 +313,7 @@ export function makeRouter(spacing: Spacing = { port: 16, pitch: 8 }) {
     const nextDrawn: typeof drawn = new Map();
     for (const { a, pts } of live) {
       const points = tidy(pts);
-      const route: Route = { points, label: labelAt(points, a.label ?? 0, list), soft: soften(points, list) };
+      const route: Route = { points, label: labelAt(points, a.label ?? 0, list) };
       const sig = JSON.stringify(route);
       const old = drawn.get(a.id);
       const kept = old?.sig === sig ? old : { sig, route };
@@ -363,22 +332,21 @@ export const routeAll = (boxes: Box[], arrows: Arrow[], spacing?: Spacing) => ma
 export function direct(from: Pt, s: Side, to: Pt, t: Side): Route {
   const end = (at: Pt, side: Side): End => ({ at, side, stub: { x: at.x + DIR[side].x * STUB, y: at.y + DIR[side].y * STUB } });
   const points = between(end(from, s), end(to, t), []);
-  return { points, label: labelAt(points, 0, []), soft: points.slice(1, -1).map(() => 1) };
+  return { points, label: labelAt(points, 0, []) };
 }
-
 /**
- * The path through a route's points. `cut` says how far before and after each corner the line leaves the straight;
- * `round` bends it through the corner (wires, curves), otherwise it cuts straight across (metro's 45 degrees).
+ * The path through a route's points. Each corner is cut straight across, at 45 degrees: `cut` says how far before and
+ * after corner i (with `before` px of line behind it and `after` px ahead) the line leaves the straight.
  */
-export function trace(pts: Pt[], cut: (i: number, before: number, after: number) => [number, number], round: boolean): string {
+export function trace(pts: Pt[], cut: (i: number, before: number, after: number) => number): string {
   const f = (v: number) => Math.round(v * 10) / 10;
   const toward = (c: Pt, to: Pt, by: number, len: number) => `${f(c.x + ((to.x - c.x) / (len || 1)) * by)},${f(c.y + ((to.y - c.y) / (len || 1)) * by)}`;
   let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [p, c, n] = [pts[i - 1], pts[i], pts[i + 1]];
     const [l1, l2] = [dist(p, c), dist(c, n)];
-    const [a, b] = cut(i, l1, l2);
-    d += ` L${toward(c, p, a, l1)} ${round ? `Q${f(c.x)},${f(c.y)} ` : 'L'}${toward(c, n, b, l2)}`;
+    const by = cut(i, l1, l2);
+    d += ` L${toward(c, p, by, l1)} L${toward(c, n, by, l2)}`;
   }
   const z = pts[pts.length - 1];
   return `${d} L${f(z.x)},${f(z.y)}`;
