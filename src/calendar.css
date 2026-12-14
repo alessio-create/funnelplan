@@ -99,7 +99,7 @@
 .cal-board .cal-chip.more { display: none; }
 .cal-board .cal-more { flex: none; align-self: flex-start; height: 16px; padding: 0 5px; border: 0; border-radius: 5px; background: none; font: 500 11px/16px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .cal-board .cal-more:hover { background: var(--hover); color: var(--text); }
-.cal-board .cal-empty { display: none; margin: 0; padding: 18px 4px; font-size: 13px; color: var(--muted); }
+.cal-board .cal-empty { display: none; margin: 0; padding: 6px 16px 18px; font-size: 13px; color: var(--muted); }
 
 /* The floating bar, as on every board. The month's last row ends above it. */
 .cal-board .cal-dock { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3; }

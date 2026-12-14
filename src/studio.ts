@@ -506,7 +506,7 @@ export function postRequest(doc: MapDoc, stepId: string, postId: string, instruc
 export function parsePost(post: Post, text: string): Partial<Post> {
   const all = text.replace(/^```\w*\n?|```\s*$/g, '').trim();
   const m = /^\**hook\**\s*:\s*(.*)(?:\n|$)/i.exec(all);
-  const hook = m?.[1].replace(/^["“]|["”]$/g, '').trim().slice(0, 140);
+  const hook = m?.[1].trim().replace(/^["“]([^"“”]*)["”]$/, '$1').trim().slice(0, 140); // quotes around the whole hook go; a quote inside it stays whole
   const body = (m ? all.slice(m[0].length) : all).trim().slice(0, 5000);
   return compact({ title: !post.title.trim() && hook ? hook : undefined, body: body || undefined });
 }
@@ -552,7 +552,7 @@ export function postsRequest(doc: MapDoc, stepId: string, today?: string): Ask {
   const typed = step.data.reach?.posts;
   const parts = [
     ...channelBrief(doc, step),
-    `The window: ${win.start} to ${win.last} (${doc.plan?.days ?? 30} days). Every date must be inside it.`,
+    `The window: ${win.start} to ${win.last} (${doc.plan?.days ?? 30} days). Every date must be inside it.${today && today > win.start && today <= win.last ? ` Today is ${today}: the days before it are gone, plan from today on.` : ''}`,
     typed !== undefined ? `The plan counts ${typed} posts for this channel in the window.` : 'The plan sets no number of posts for this channel: choose a rhythm a small team can keep.',
     have.length ? `Already on the calendar in the window:\n${have.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.trim() || '(no title yet)'}`).join('\n')}` : 'Nothing is on the calendar in the window yet.',
     `Formats to choose from: ${POST_FORMATS.join(', ')}.`,

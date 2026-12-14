@@ -235,6 +235,8 @@ test('Keep reads Claude back into the post: the hook only where there was none',
   assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: 'Mine' }, answer), { body }, 'the person\'s own title is never written over');
   assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: 'Mine' }, 'Just the caption.'), { body: 'Just the caption.' });
   assert.deepEqual(parsePost({ id: 'a', date: '2026-12-10', title: '' }, '  '), {}, 'an empty answer changes nothing');
+  // A quote inside the hook is not a wrapper (this came from the real Claude): it stays whole.
+  assert.equal(parsePost({ id: 'a', date: '2026-12-10', title: '' }, 'Hook: "Just one small change?" That message can cost you a week.\n\nText.').title, '"Just one small change?" That message can cost you a week.');
   const long = parsePost({ id: 'a', date: '2026-12-10', title: '' }, `Hook: ${'x'.repeat(300)}\n\n${'y'.repeat(6000)}`);
   assert.deepEqual([long.title!.length, long.body!.length], [140, 5000]);
 });
@@ -251,7 +253,9 @@ test('planning posts: Claude gets the window, the target and what is already the
   assert.ok(req.schema, 'the schedule comes back as data');
   const typed = { ...CAL, nodes: CAL.nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { ...(n.data as StepData), reach: { posts: 12 } }) : n)) };
   assert.match(postsRequest(typed, 'ig').prompt, /The plan counts 12 posts for this channel in the window\./);
-  assert.match(postsRequest({ ...CAL, plan: { days: 7 } }, 'ig', '2026-12-14').prompt, /The window: 2026-12-14 to 2026-12-20 \(7 days\)/, 'no start: the window opens today');
+  assert.match(postsRequest({ ...CAL, plan: { days: 7 } }, 'ig', '2026-12-14').prompt, /The window: 2026-12-14 to 2026-12-20 \(7 days\)\. Every date must be inside it\.\n/, 'no start: the window opens today');
+  assert.match(postsRequest(CAL, 'ig', '2026-12-14').prompt, /Every date must be inside it\. Today is 2026-12-14: the days before it are gone, plan from today on\./, 'part of the window is behind: Claude plans what is left');
+  assert.doesNotMatch(postsRequest(CAL, 'ig', '2027-03-01').prompt, /Today is/, 'a window in the past or the future is planned whole');
   assert.throws(() => postsRequest(CAL, 'lp'), /Pick a channel first/);
 
   const win = { start: '2026-12-01', last: '2026-12-30' };

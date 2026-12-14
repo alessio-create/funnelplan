@@ -152,8 +152,7 @@ export function mergePosts(have: Post[] = [], incoming: unknown[]): { posts: Pos
   for (const raw of incoming.map(obj)) {
     const at = posts.findIndex((p) => p.id === raw.id);
     const given = Object.fromEntries(Object.entries(raw).filter(([, x]) => x !== undefined));
-    const fresh = !pageId(raw.id) || (at < 0 && posts.some((p) => p.id === raw.id));
-    const [post] = cleanPosts([at >= 0 ? { ...posts[at], ...given } : { ...given, id: fresh ? crypto.randomUUID().slice(0, 8) : raw.id }]) ?? [];
+    const [post] = cleanPosts([at >= 0 ? { ...posts[at], ...given } : { ...given, id: pageId(raw.id) || crypto.randomUUID().slice(0, 8) }]) ?? [];
     if (!post || (at < 0 && posts.length >= 400)) skipped++;
     else if (at >= 0) { posts[at] = post; updated++; }
     else { posts.push(post); added++; }

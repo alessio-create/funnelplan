@@ -278,7 +278,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
               <button className="ghost small" onClick={() => go(monthOf(today))}>Today</button>
             </div>
             <div className="seg" role="tablist" aria-label="Which posts the calendar shows">
-              <button role="tab" aria-selected={!all} className={all ? '' : 'on'} onClick={() => setAll(false)}>This channel</button>
+              <button role="tab" aria-selected={!all} className={all ? '' : 'on'} onClick={() => { setAll(false); if (sel && sel.step !== node.id) setSel(null); }}>This channel</button>
               <button role="tab" aria-selected={all} className={all ? 'on' : ''} onClick={() => setAll(true)}>All channels</button>
             </div>
             <span className="spacer" />
@@ -320,8 +320,8 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
               })}
             </div>
           ))}
-          {!days.some((d) => inMonth(d) && byDay.has(d)) && <p className="cal-empty">No posts in {monthName(month)} yet. Add one from the bar below.</p>}
         </div>
+        {!days.some((d) => inMonth(d) && byDay.has(d)) && <p className="cal-empty">No posts in {monthName(month)} yet. Add one from the bar below.</p>}
         </div>
 
         <div className="cal-dock">
