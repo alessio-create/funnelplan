@@ -19,8 +19,9 @@
 .react-flow__edges svg:has(.ed.hot) { z-index: 1 !important; }
 .canvas.zoomed-out .ed.hot .react-flow__edge-textwrapper { display: inline; }
 .ed-lit { position: absolute; top: 0; left: 0; border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; pointer-events: none; }
-.ed-lit.diamond { box-shadow: none; }
-.ed-lit.diamond::before { content: ''; position: absolute; inset: 18px; transform: rotate(45deg); border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; }
+/* Not named .diamond: that is the decision's own shape (styles.css), and its fill and its 18px inset came along with the name. */
+.ed-lit.on-decision { box-shadow: none; }
+.ed-lit.on-decision::before { content: ''; position: absolute; inset: 18px; transform: rotate(45deg); border-radius: 12px; box-shadow: 0 0 0 1.5px #8f8f8f; }
 /*
  * A site's tree lines are structure, not flow: thinner and greyer than any arrow at rest. They follow the weight only
  * up to their own width (1.4px on the site board, dots of 2.4px on the map), so a thin setting thins them too.

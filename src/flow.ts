@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -8,9 +8,7 @@ const CARD = { w: 264, h: 140 };
 export function feedOrder(nodes: AppNode[], edges: AppEdge[]): string[] {
   const pieces = nodes.filter((n) => n.type === 'step' || n.type === 'decision');
   const byId = new Map(pieces.map((n) => [n.id, n]));
-  const xs = pieces.map((n) => n.position.x);
-  const ys = pieces.map((n) => n.position.y);
-  const wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  const wide = isWide(pieces);
   // Reading order on the canvas: left to right for wide maps, top to bottom for tall ones.
   const pos = (id: string) => {
     const p = byId.get(id)!.position;
@@ -378,11 +376,10 @@ export function planSite(nodes: AppNode[], edges: AppEdge[], at: string, plan: P
  * else the nearest free spot on rings around it, a card-and-a-gap apart. The point is the card's top-left; `h` is the
  * new card's height when it is known to be taller than most.
  */
-export function freeSpot(nodes: AppNode[], at: XY, gap = 30, h = CARD.h): XY {
-  const boxes = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => ({ ...n.position, ...sizeOf(n) }));
-  const free = (p: XY) => boxes.every((b) => p.x + CARD.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + h + gap <= b.y || b.y + b.h + gap <= p.y);
+export function freeSpot(nodes: AppNode[], at: XY, gap = 30, h = CARD.h, w = CARD.w, boxes: Solid[] = solids(nodes, true)): XY {
+  const free = (p: XY) => !blocker(boxes, p, { w, h }, gap);
   if (free(at)) return at;
-  const dx = CARD.w + gap, dy = h + gap;
+  const dx = w + gap, dy = h + gap;
   for (let ring = 1; ring <= 12; ring++) {
     const spots: XY[] = [];
     for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
@@ -393,4 +390,229 @@ export function freeSpot(nodes: AppNode[], at: XY, gap = 30, h = CARD.h): XY {
     if (hit) return hit;
   }
   return at;
+}
+
+/* ---------- Building a map by hand: the next card already connected, a card on an arrow, where an arrow was let go ---------- */
+
+export type Side = 't' | 'r' | 'b' | 'l';
+type Rect = XY & { w: number; h: number };
+/** Something a new card must keep off, and by how much when not by the usual gap. */
+type Solid = Rect & { gap?: number };
+const ALONG = 70; // between a card and the next one along the flow (66px once snapped to the grid beside a 264px card)
+const BESIDE = 40; // between two cards that follow the same card
+const STRIP = 36; // a lane's title strip (routes.ts)
+const grid = (v: number) => Math.round(v / 10) * 10;
+/** On the canvas's 10px grid, as a card that is dragged lands (a free spot found a card-and-a-gap away is not on it by itself). */
+const onGrid = (p: XY): XY => ({ x: grid(p.x), y: grid(p.y) });
+const mid = (r: Rect): XY => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const rect = (n: AppNode): Rect => ({ ...n.position, ...sizeOf(n) });
+const isPiece = (n: AppNode | undefined): n is StepNode | Extract<AppNode, { type: 'decision' }> => n?.type === 'step' || n?.type === 'decision';
+
+/** What a new card keeps off: every card and decision; unless `piecesOnly`, every sticky note (12px) and the title strip of every lane too. */
+function solids(nodes: AppNode[], piecesOnly = false): Solid[] {
+  return nodes.flatMap((n): Solid[] => (n.hidden ? [] : isPiece(n) ? [rect(n)] : piecesOnly ? [] : n.type === 'lane' ? [{ ...n.position, w: n.width ?? 0, h: STRIP, gap: 0 }] : [{ ...rect(n), gap: 12 }]));
+}
+/** The first thing a card of this size would touch at `p`. */
+function blocker(boxes: Solid[], p: XY, z: { w: number; h: number }, gap: number): Solid | undefined {
+  return boxes.find((b) => { const g = b.gap ?? gap; return !(p.x + z.w + g <= b.x || b.x + b.w + g <= p.x || p.y + z.h + g <= b.y || b.y + b.h + g <= p.y); });
+}
+
+/** A map reads left to right when its cards spread further across than down. */
+const isWide = (pieces: AppNode[]) => {
+  const xs = pieces.map((n) => n.position.x), ys = pieces.map((n) => n.position.y);
+  return Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+};
+
+/**
+ * Which way the flow runs at a card: the sides its own arrows use (a loop back does not count), else the sides the
+ * map's arrows use, else the shape of the map. With no `id`: the map as a whole.
+ */
+export function flowDir(nodes: AppNode[], edges: AppEdge[], id?: string): Direction {
+  const across = (h: string | null | undefined) => (h === 'r' || h === 'l' ? 1 : h === 't' || h === 'b' ? -1 : 0);
+  const forward = edges.filter((e) => !e.data?.dashed);
+  const own = forward.reduce((sum, e) => sum + (e.source === id ? across(e.sourceHandle) : e.target === id ? across(e.targetHandle) : 0), 0);
+  const all = own || forward.reduce((sum, e) => sum + across(e.sourceHandle), 0);
+  return all ? (all > 0 ? 'LR' : 'TB') : isWide(nodes.filter(isPiece)) ? 'LR' : 'TB';
+}
+
+/** The sides an arrow from `a` to `b` leaves and enters: the two that face each other, across when the cards are further apart that way. */
+export function facing(a: AppNode, b: AppNode): [Side, Side] {
+  const p = mid(rect(a)), q = mid(rect(b));
+  const dx = q.x - p.x, dy = q.y - p.y;
+  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? ['r', 'l'] : ['l', 'r']) : dy >= 0 ? ['b', 't'] : ['t', 'b'];
+}
+
+/** The answer a decision's next arrow gets: Yes, then No, then none. */
+export function nextAnswer(edges: AppEdge[], source: string): 'Yes' | 'No' | undefined {
+  const given = edges.filter((e) => e.source === source).map((e) => answerOf(e.label));
+  return !given.includes('yes') ? 'Yes' : !given.includes('no') ? 'No' : undefined;
+}
+
+/** A lane grows to hold a new card: the lane the card's middle is in, else the lane of the card it follows when it reaches into it. */
+function hold(nodes: AppNode[], card: AppNode, from?: AppNode): AppNode[] {
+  const lanes = nodes.filter((n): n is LaneNode => n.type === 'lane');
+  const c = rect(card);
+  const theirs = from && laneOf(from, lanes);
+  const reaches = theirs && c.x < theirs.position.x + (theirs.width ?? 0) && theirs.position.x < c.x + c.w && c.y < theirs.position.y + (theirs.height ?? 0) && theirs.position.y < c.y + c.h;
+  const lane = laneOf(card, lanes) ?? (reaches ? theirs : undefined);
+  if (!lane) return nodes;
+  const x = Math.min(lane.position.x, c.x - 20), y = Math.min(lane.position.y, c.y - 40);
+  const width = Math.max(lane.position.x + (lane.width ?? 0), c.x + c.w + 24) - x, height = Math.max(lane.position.y + (lane.height ?? 0), c.y + c.h + 24) - y;
+  return nodes.map((n) => (n === lane ? { ...lane, position: { x, y }, width, height } : n));
+}
+
+/**
+ * Where the next card after `sourceId` goes, and the sides its arrow uses. The first one out sits beside its source,
+ * in the same row (below it, on a map that runs top to bottom); when the source already leads somewhere, under the
+ * last card it leads to (beside it, top to bottom). From there it moves on, the same way, past anything it would touch.
+ */
+export function nextSpot(nodes: AppNode[], edges: AppEdge[], sourceId: string, z = { w: CARD.w, h: 100 }): { position: XY; sourceHandle: Side; targetHandle: Side } | null {
+  const src = nodes.find((n) => n.id === sourceId);
+  if (!isPiece(src)) return null;
+  const down = flowDir(nodes, edges, sourceId) === 'TB';
+  const s = rect(src);
+  // The cards it already leads to, further along the flow.
+  const kids = edges.filter((e) => e.source === sourceId && !e.data?.dashed).map((e) => nodes.find((n) => n.id === e.target))
+    .filter(isPiece).map(rect).filter((k) => (down ? k.y >= s.y + s.h : k.x >= s.x + s.w));
+  const last = kids.sort((a, b) => (down ? b.x + b.w - a.x - a.w : b.y + b.h - a.y - a.h))[0];
+  const p = down
+    ? { x: grid(last ? last.x + last.w + BESIDE : s.x + (s.w - z.w) / 2), y: grid(last ? last.y : s.y + s.h + ALONG) }
+    : { x: grid(last ? last.x : s.x + s.w + ALONG), y: grid(last ? last.y + last.h + BESIDE : s.y) };
+  const boxes = solids(nodes);
+  for (let i = 0; i < 200; i++) {
+    const hit = blocker(boxes, p, z, 30);
+    if (!hit) break;
+    if (down) p.x = Math.ceil((hit.x + hit.w + (hit.gap ?? 30)) / 10) * 10; else p.y = Math.ceil((hit.y + hit.h + (hit.gap ?? 30)) / 10) * 10;
+  }
+  return { position: p, sourceHandle: down ? 'b' : 'r', targetHandle: down ? 't' : 'l' };
+}
+
+/** `card` (its position is worked out here) added after `sourceId`, connected: a decision's arrow gets its next free answer. null when the source is no card. */
+export function addNext(nodes: AppNode[], edges: AppEdge[], sourceId: string, card: AppNode): { nodes: AppNode[]; edges: AppEdge[] } | null {
+  const spot = nextSpot(nodes, edges, sourceId, sizeOf(card));
+  const src = nodes.find((n) => n.id === sourceId);
+  if (!spot || !src) return null;
+  const placed = { ...card, position: spot.position } as AppNode;
+  return {
+    nodes: hold([...nodes, placed], placed, src),
+    edges: [...edges, makeEdge({ source: sourceId, target: card.id, sourceHandle: spot.sourceHandle, targetHandle: spot.targetHandle, label: src.type === 'decision' ? nextAnswer(edges, sourceId) : undefined })],
+  };
+}
+
+/**
+ * `card` added where an arrow dragged out of `sourceId` (from its side `handle`) was let go, at `p`: the arrow runs into
+ * the side that faces where it came from, and the card moves to the nearest free spot if it would touch something.
+ */
+export function addAt(nodes: AppNode[], edges: AppEdge[], sourceId: string, handle: string | null | undefined, p: XY, card: AppNode): { nodes: AppNode[]; edges: AppEdge[] } | null {
+  const src = nodes.find((n) => n.id === sourceId);
+  if (!isPiece(src)) return null;
+  const z = sizeOf(card);
+  const from = mid(rect(src));
+  const dx = p.x - from.x, dy = p.y - from.y;
+  const into: Side = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'l' : 'r') : dy >= 0 ? 't' : 'b';
+  const at = { x: grid(into === 'l' ? p.x : into === 'r' ? p.x - z.w : p.x - z.w / 2), y: grid(into === 't' ? p.y : into === 'b' ? p.y - z.h : p.y - z.h / 2) };
+  const placed = { ...card, position: onGrid(freeSpot(nodes, at, 30, z.h, z.w, solids(nodes))) } as AppNode;
+  return {
+    nodes: hold([...nodes, placed], placed),
+    edges: [...edges, makeEdge({ source: sourceId, target: card.id, sourceHandle: handle ?? facing(src, placed)[0], targetHandle: into, label: src.type === 'decision' ? nextAnswer(edges, sourceId) : undefined })],
+  };
+}
+
+/**
+ * `card` put on an arrow, between its two ends: source to card, card to target. The label stays on the half that leaves
+ * the source (a decision's "Yes" still leaves the decision); a loop back stays dashed on the half that goes back; a
+ * decision put there answers "Yes" towards the target.
+ * On an arrow that runs forward the card takes a place in the target's row (its column, top to bottom). When the gap
+ * between the two is too small, everything from the target on moves along by what is missing: cards, notes and lanes
+ * keep their places to each other, and a lane the cut runs through grows. Any other arrow (a loop back, two cards one
+ * above the other on a left-to-right map) gets the card at the nearest free spot to its middle, and nothing moves.
+ * null when the arrow is not there.
+ */
+export function insertOnEdge(nodes: AppNode[], edges: AppEdge[], edgeId: string, card: AppNode): { nodes: AppNode[]; edges: AppEdge[] } | null {
+  const e = edges.find((x) => x.id === edgeId);
+  const src = nodes.find((n) => n.id === e?.source), tgt = nodes.find((n) => n.id === e?.target);
+  if (!e || !isPiece(src) || !isPiece(tgt)) return null;
+  const s = rect(src), t = rect(tgt), z = sizeOf(card);
+  const [out] = facing(src, tgt);
+  const forward = out === 'r' ? t.x >= s.x + s.w : out === 'b' ? t.y >= s.y + s.h : false;
+  let placed: AppNode;
+  let sides: [Side, Side];
+  if (forward) {
+    const [a, len] = out === 'r' ? (['x', 'w'] as const) : (['y', 'h'] as const);
+    const cut = t[a];
+    const room = cut - (s[a] + s[len]);
+    const by = Math.max(0, Math.ceil((z[len] + 2 * ALONG - 10 - room) / 10) * 10); // 2 x 66px once on the grid
+    if (by) nodes = nodes.map((n) => {
+      if (n.position[a] >= cut) return { ...n, position: { ...n.position, [a]: n.position[a] + by } } as AppNode;
+      const far = n.type === 'lane' ? n.position[a] + ((a === 'x' ? n.width : n.height) ?? 0) : 0;
+      return n.type === 'lane' && far > cut ? { ...n, [a === 'x' ? 'width' : 'height']: far + by - n.position[a] } : n;
+    });
+    const along = grid(s[a] + s[len] + (room + by - z[len]) / 2);
+    const at = out === 'r' ? { x: along, y: grid(t.y) } : { x: grid(t.x + (t.w - z.w) / 2), y: along };
+    placed = { ...card, position: onGrid(freeSpot(nodes, at, 30, z.h, z.w, solids(nodes))) } as AppNode;
+    sides = out === 'r' ? ['l', 'r'] : ['t', 'b'];
+  } else {
+    const m = { x: (mid(s).x + mid(t).x) / 2, y: (mid(s).y + mid(t).y) / 2 };
+    placed = { ...card, position: onGrid(freeSpot(nodes, { x: m.x - z.w / 2, y: m.y - z.h / 2 }, 30, z.h, z.w, solids(nodes))) } as AppNode;
+    sides = [facing(src, placed)[1], facing(placed, nodes.find((n) => n.id === tgt.id)!)[0]];
+  }
+  const label = typeof e.label === 'string' ? e.label : undefined;
+  const halves = [
+    makeEdge({ id: e.id, source: e.source, target: card.id, sourceHandle: e.sourceHandle, targetHandle: sides[0], label }),
+    makeEdge({ source: card.id, target: e.target, sourceHandle: sides[1], targetHandle: e.targetHandle, dashed: e.data?.dashed, label: card.type === 'decision' ? 'Yes' : undefined }),
+  ];
+  return { nodes: hold([...nodes, placed], placed, src), edges: edges.flatMap((x) => (x === e ? halves : [x])) };
+}
+
+/**
+ * What usually comes next, by the kind of the card a new step follows: the first row of the insert menu, before every
+ * other kind. Product knowledge, kept in this one table:
+ * a channel sends people to a page (an ad also to its own lead form or a chat); a page asks for something (a form, a
+ * booking, a payment); a form answers with a thank-you page and an email, and feeds a list; an email, a message or a
+ * call moves people to the next conversation or to the booking; a booking is confirmed and then held; a payment is
+ * thanked and is often the goal; a list, a system or a task sets off the next message. Nothing usually follows a goal.
+ * An email's own next email is the menu's first entry there ("Next email in the sequence"), so it is not listed.
+ */
+export const USUALLY_NEXT: Partial<Record<Kind | 'decision', Kind[]>> = {
+  start: ['ad', 'social', 'content'],
+  ad: ['page', 'form', 'message'],
+  social: ['page', 'message', 'content'],
+  content: ['page', 'form', 'email'],
+  community: ['page', 'message', 'call'],
+  page: ['form', 'booking', 'payment'],
+  form: ['page', 'email', 'data'],
+  email: ['page', 'call', 'booking'],
+  message: ['call', 'booking', 'page'],
+  call: ['booking', 'payment', 'email'],
+  booking: ['email', 'message', 'call'],
+  payment: ['page', 'email', 'goal'],
+  data: ['email', 'message', 'system'],
+  system: ['email', 'task', 'data'],
+  task: ['call', 'email', 'message'],
+  decision: ['email', 'call', 'page'],
+};
+
+/** A point part of the way along a line drawn corner to corner: 0 its start, 1 its end. */
+function partWay(points: XY[], part: number): XY {
+  const len = (a: XY, b: XY) => Math.hypot(b.x - a.x, b.y - a.y);
+  let left = part * points.slice(1).reduce((sum, p, i) => sum + len(points[i], p), 0);
+  for (let i = 1; i < points.length; i++) {
+    const d = len(points[i - 1], points[i]);
+    if (left <= d && d > 0) return { x: points[i - 1].x + ((points[i].x - points[i - 1].x) * left) / d, y: points[i - 1].y + ((points[i].y - points[i - 1].y) * left) / d };
+    left -= d;
+  }
+  return points[points.length - 1];
+}
+
+/**
+ * Where an arrow's "+" sits: halfway along the line, or the nearest part of it (no closer to an end than a fifth of
+ * the line) that is clear of the arrow's label (`w` wide, centred on x, y). r: half the size of the "+", in the map's
+ * px: it keeps its size on screen, so it takes more of the map when zoomed out. When nothing is clear, the middle.
+ */
+export function plusSpot(points: XY[], label?: { x: number; y: number; w: number }, r = 12): XY {
+  for (let off = 0; off <= 0.3; off += 0.05) for (const part of off ? [0.5 - off, 0.5 + off] : [0.5]) {
+    const p = partWay(points, part);
+    if (!label || Math.abs(p.x - label.x) > label.w / 2 + r + 6 || Math.abs(p.y - label.y) > r + 14) return p;
+  }
+  return partWay(points, 0.5);
 }
