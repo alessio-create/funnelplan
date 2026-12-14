@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capturesLead, makeEdge, needsLead, sanitize, type AppNode, type Kind, type StepData, type StepNode } from './model.ts';
+import { createHash } from 'node:crypto';
+import { capturesLead, makeEdge, needsLead, sanitize, type AppEdge, type AppNode, type Kind, type StepData, type StepNode } from './model.ts';
 import { checkMap } from './health.ts';
+import { biggestDrop, forecast, simulate, visitsAt, type Journey, type SimResult } from './sim.ts';
 import { TEMPLATES } from './templates.ts';
 
 const step = (id: string, kind: Kind, data: Partial<StepData> = {}): StepNode =>
@@ -108,4 +110,101 @@ test('health: a thank-you page nothing leads to is a small issue', () => {
   assert.deepEqual(leadIssues([...HIS(), ty], arrows(['posts', 'site'], ['site', 'gh'], ['gh', 'g'], ['ty', 'e1'], ['e1', 'e2'], ['e2', 'g'])), [], 'whoever is on a thank-you page left their address');
   assert.equal(find(HIS_ARROWS(), [...HIS(), step('ty', 'page', { page: { kind: 'thank-you' } })]), undefined, 'a loose page is already named as not connected');
   assert.equal(find(HIS_ARROWS(), [...HIS(), ty, step('ty2', 'page', { page: { kind: 'thank-you', site: 'site' } })])?.title, 'Nothing leads to 2 thank-you pages');
+});
+
+// ---------- Simulation: his map with numbers. 10 posts x 1,000 views = 10,000 views; 2% click: 200 people. ----------
+const near = (got: number, want: number, within = 0.02) => assert.ok(Math.abs(got - want) <= Math.abs(want) * within, `got ${got}, want ${want}`);
+const RATES: Record<string, Partial<StepData>> = {
+  posts: { platform: 'instagram', rate: 0.02, reach: { posts: 10, views: 1000 } }, site: { rate: 0.5 }, gh: { rate: 1 }, form: { rate: 0.4 }, e1: { rate: 0.3 }, e2: { rate: 0.3 },
+};
+const HIS_SIM = (): AppNode[] => HIS().map((n) => (n.type === 'step' ? { ...n, data: { ...n.data, days: 0, ...RATES[n.id] } } : n));
+const lastAt = (j: Journey) => (j.hops.length ? j.hops[j.hops.length - 1].to : j.start);
+
+test('simulation: people become leads at the form; whoever did not is stopped at the email', () => {
+  // Half of the 200 go on from the site, half of those to the form, 40% send it: 20 leads. They get the emails.
+  const ok = simulate(HIS_SIM(), HIS_ARROWS(), { people: 10, days: 30 });
+  near(ok.leads, 20);
+  assert.equal(ok.journeys.some((j) => j.lead === undefined && j.hops.some((h) => h.to === 'e1')), false, 'only leads arrive at Email 1');
+  near(ok.converted, 50 + 20 * (0.3 + 0.7 * 0.3)); // the 50 who go on from GitHub, and the leads who click one of the two emails
+  // With an arrow from GitHub to Email 1, half of GitHub's 50 are sent to an email that cannot reach them: they stop there.
+  const bad = simulate(HIS_SIM(), [...HIS_ARROWS(), ...arrows(['gh', 'e1'])], { people: 10, days: 30 });
+  const stopped = bad.journeys.filter((j) => j.dropped && j.lead === undefined && lastAt(j) === 'e1');
+  near(stopped.length * bad.scale, 25);
+  near(bad.leads, 20);
+  assert.ok(bad.journeys.every((j) => j.lead !== undefined || !j.hops.some((h) => h.from === 'e1')), 'nobody who is not a lead gets past Email 1');
+  near(bad.visits.get('e2')!, 20 * 0.7); // the leads who did not click the first email, and nobody else
+  near(bad.converted, 25 + 20 * (0.3 + 0.7 * 0.3));
+  // Leads grow over the window and end at the total.
+  assert.deepEqual([visitsAt(bad, 0).leads, visitsAt(bad, 30).leads], [0, bad.leads]);
+  assert.ok(visitsAt(bad, 10).leads > 0 && visitsAt(bad, 10).leads < visitsAt(bad, 20).leads);
+  // The same seed, the same numbers.
+  assert.deepEqual(simulate(HIS_SIM(), [...HIS_ARROWS(), ...arrows(['gh', 'e1'])], { people: 10, days: 30 }), bad);
+});
+
+test('simulation: with a plain number of people, "where most people leave" names the email nobody could receive', () => {
+  const nodes = [step('s', 'start', { rate: 1, days: 0 }), step('p', 'page', { rate: 1, days: 0 }), step('e', 'email', { rate: 1, days: 0 }), step('g', 'goal')];
+  const r = simulate(nodes, arrows(['s', 'p'], ['p', 'e'], ['e', 'g']), { people: 1000, days: 365 });
+  assert.deepEqual([r.converted, r.leads, r.visits.get('e')], [0, 0, 1000]);
+  assert.deepEqual(biggestDrop(r), { id: 'e', left: 1000, reached: 1000 });
+  // A form before it: the half who send it are leads and get the email.
+  const withForm = [...nodes.slice(0, 2), step('f', 'form', { rate: 0.5, days: 0 }), ...nodes.slice(2)];
+  const fixed = simulate(withForm, arrows(['s', 'p'], ['p', 'f'], ['f', 'e'], ['e', 'g']), { people: 10000, days: 365 });
+  near(fixed.leads, 5000, 0.03);
+  assert.equal(fixed.converted, fixed.leads);
+  // A thank-you page: whoever arrives there is a lead (the form is behind them), also the ones who read no further.
+  const ty = withForm.map((n) => (n.id === 'f' ? step('f', 'page', { rate: 0.2, days: 0, page: { kind: 'thank-you' } }) : n));
+  const thanks = simulate(ty, arrows(['s', 'p'], ['p', 'f'], ['f', 'e'], ['e', 'g']), { people: 10000, days: 365 });
+  assert.equal(thanks.leads, 10000);
+  near(thanks.converted, 2000, 0.05);
+  // With no goal on the map, the step where the arrows end counts as reached: on a booking, those people are leads.
+  const noGoal = simulate([nodes[0], nodes[1], step('b', 'booking')], arrows(['s', 'p'], ['p', 'b']), { people: 500, days: 365 });
+  assert.deepEqual([noGoal.converted, noGoal.leads], [500, 500]);
+});
+
+test('simulation: a list the person owns is made of leads; they are not counted as new ones', () => {
+  const nodes = [step('news', 'email', { rate: 0.1, days: 0, reach: { views: 1000 } }), step('p', 'page', { rate: 0.5, days: 0 }), step('f', 'form', { rate: 1, days: 0 }), step('follow', 'email', { rate: 1, days: 0 }), step('g', 'goal')];
+  const r = simulate(nodes, arrows(['news', 'p'], ['p', 'f'], ['f', 'follow'], ['follow', 'g']), { people: 10, days: 30 });
+  near(r.clicks.get('news')!, 100);
+  near(r.converted, 50);
+  assert.equal(r.leads, 0, 'they were leads before the form');
+  // The same list straight into a later email: nobody is stopped.
+  const direct = simulate(nodes, arrows(['news', 'p'], ['p', 'follow'], ['follow', 'g']), { people: 10, days: 30 });
+  near(direct.converted, 50);
+  // Cold outreach that says its people are contacts: the call goes through, after a page too.
+  const cold = (lead?: boolean) => simulate([step('s', 'start', { rate: 1, days: 0 }), step('p', 'page', { rate: 1, days: 0 }), step('c', 'call', { rate: 1, days: 0, lead }), step('g', 'goal')], arrows(['s', 'p'], ['p', 'c'], ['c', 'g']), { people: 100, days: 365 });
+  assert.deepEqual([cold(true).converted, cold(true).leads, cold().converted], [100, 0, 0]);
+});
+
+test('forecast: every channel row and the totals carry the leads', () => {
+  const nodes = [...HIS_SIM(), step('meta', 'ad', { platform: 'meta', rate: 0.01, days: 0, reach: { budget: 400, cpm: 10 } })];
+  const r = simulate(nodes, [...HIS_ARROWS(), ...arrows(['meta', 'site'])], { people: 10, days: 30 });
+  const f = forecast(r, nodes);
+  assert.deepEqual(f.rows.map((x) => x.id), ['posts', 'meta']);
+  near(f.rows[0].leads, 20); // 200 clicks
+  near(f.rows[1].leads, 40); // 400 clicks
+  near(f.total.leads, 60);
+  assert.equal(Math.round(f.total.leads), r.leads);
+  assert.ok(f.rows.every((x) => x.leads > 0 && x.leads < x.clicks));
+});
+
+test('simulation: a map with no email, message or call gives the numbers it gave before leads existed', () => {
+  // The digests of these two runs on the commit before leads (0e83da0): every journey, hop and time, every count.
+  const digest = (r: SimResult) => createHash('sha256').update(JSON.stringify([
+    r.journeys.map((j) => [j.start, j.entered, j.hops.map((h) => [h.edge, h.from, h.to, h.t0, h.t1]), j.converted, j.dropped]),
+    [...r.visits], r.entered, r.converted, r.medianDays, [...r.goals], r.scale, [...r.seen], [...r.clicks],
+  ])).digest('hex').slice(0, 16);
+  const map = (reach: boolean): [AppNode[], AppEdge[]] => {
+    const nodes: AppNode[] = [
+      step('s', 'start'), step('ad', 'ad', { platform: 'meta', ...(reach && { reach: { budget: 400 } }) }), step('p', 'page', { rate: 0.3, days: 1 }),
+      { id: 'd', type: 'decision', position: { x: 0, y: 0 }, data: { label: 'Ready?', rate: 0.6 } },
+      step('f', 'form', { rate: 0.5 }), step('b', 'booking'), step('rt', 'ad', { rate: 0.2 }), step('g', 'goal'),
+    ];
+    const e = (source: string, target: string, o: { label?: string; dashed?: boolean } = {}) => makeEdge({ id: `${source}-${target}`, source, target, ...o });
+    return [nodes, [e('s', 'ad'), e('ad', 'p'), e('p', 'd'), e('d', 'f', { label: 'Yes' }), e('d', 'rt', { label: 'No' }), e('rt', 'p', { dashed: true }), e('f', 'b'), e('b', 'g')]];
+  };
+  const people = simulate(...map(false), { people: 3000, days: 45 });
+  const plan = simulate(...map(true), { people: 10, days: 30, niche: 'legal' });
+  assert.deepEqual([digest(people), people.entered, people.converted], ['e5f4c1c091f4375b', 3000, 3]);
+  assert.deepEqual([digest(plan), plan.entered, plan.converted], ['66e9ed7e7a666cd3', 359, 17]);
+  assert.ok(plan.leads > plan.converted, 'and it now counts the people who sent the form');
 });
