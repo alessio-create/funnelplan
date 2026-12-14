@@ -1622,7 +1622,7 @@ function Editor() {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
         })()}
-        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal || (phone && showSide))) && (
+        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal || (phone && (showSide || overviewOpen)))) && ( // on a phone a panel's sheet covers the map the toast is about
           <div className="toast" role="status">{toast.text}{toast.act && <button type="button" onClick={() => { toast.act!.run(); setToast({ text: '' }); }}>{toast.act.label}</button>}</div>
         )}
       </div>
