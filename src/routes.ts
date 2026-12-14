@@ -1,33 +1,45 @@
 /*
- * The lines between cards: where each arrow leaves, where it arrives and the corners between. Pure geometry, no React.
- * One routing for every look (Edge.tsx draws wires, curves or metro lines through the same points):
+ * The lines between cards: where each arrow leaves, where it arrives and the corners between. Pure geometry, no React
+ * (Edge.tsx draws the line through these points):
  *   1. Arrows on the same side of a card each get a point of their own along it, in the order of their other ends.
  *      One arrow on a side takes the middle, unless a few px along the side make its line straight.
- *   2. A straight stub out of the source and into the target.
- *   3. Between the two stubs, the cheapest right-angled way that passes behind no card: through each free gap between
- *      the cards on the way, or around the outside. A loop back is routed by the same rule, so it goes around.
+ *   2. A straight stub out of the source and into the target, long enough to hold the ring and the arrowhead.
+ *   3. Between the two stubs, the cheapest right-angled way that keeps off what is on the board: through each free gap
+ *      on the way, or around the outside. A loop back is routed by the same rule, so it goes around.
+ *        - A card, a decision or a sticky note is never crossed.
+ *        - A lane is crossed only by the lines of its own cards (a card is in a lane when its middle is). Its title
+ *          strip is not crossed even by those.
+ *      When no way keeps all of that, the rule gives way a step at a time (Route.relaxed): the line crosses the title
+ *      strip of its own lane, then a lane that is not its own, then takes the simple route whatever stands in the way.
  *   4. Lines that would lie on top of each other along a stretch are moved side by side.
  *   5. The label sits on the longest straight stretch that holds it.
  */
 export type Pt = { x: number; y: number };
 export type Side = 't' | 'r' | 'b' | 'l';
-/** A card or a decision: an end of arrows, and something no arrow may pass behind. diamond: a decision, whose edge slopes away from its tips. */
+/** A card, a decision or a sticky note: something no arrow may pass behind (and, but for a note, an end of arrows). Also the box of a lane. diamond: a decision, whose edge slopes away from its tips. */
 export type Box = { id: string; x: number; y: number; w: number; h: number; diamond?: boolean };
 /** tree: a site's tree line: those of one page leave it from one point and share their trunk. label: the width of its label in px. */
 export type Arrow = { id: string; source: string; target: string; sourceSide: Side; targetSide: Side; tree?: boolean; label?: number };
-/** points: from port to port, corner by corner. label: the middle of the stretch the label sits on. soft: per corner, the share of its natural bend a curve may take. */
-export type Route = { points: Pt[]; label: Pt; soft: number[] };
-/** port: px between two arrows on one side of a card. pitch: px between two lines that run side by side. */
-export type Spacing = { port: number; pitch: number };
+/**
+ * points: from port to port, corner by corner. label: the middle of the stretch the label sits on.
+ * relaxed: how much of the rule gave way for this line. 0: none. 1: it crosses the title strip of a lane of its own.
+ * 2: it crosses a lane that is not its own. 3: the simple route, whatever stands in the way.
+ */
+export type Route = { points: Pt[]; label: Pt; relaxed: number };
+/** port: px between two arrows on one side of a card. pitch: px between two lines that run side by side. stub: the straight run out of a card and into one. */
+export type Spacing = { port: number; pitch: number; stub: number };
+/** The spacing of a 3px line that starts at its card's edge (Edge.tsx works it out from the line settings). */
+export const SPACING: Spacing = { port: 12, pitch: 6, stub: 26 };
 
-export const STUB = 18; // the straight run out of a card and into one
-export const SQUARE = 12; // what a curve keeps straight where it leaves and arrives
-const CLEAR = 8; // a line stays this far from a card it passes
+const STUB = 18; // the stub of a line that carries no arrowhead (a site's tree line)
+const CLEAR = 8; // a line stays this far from a card, a note or a lane it passes
 const CORNER = 16; // ports stay this far from a card's corners
 const BEND = 50; // what a corner costs, in px of extra length
 const STRAIGHT = 40; // a port that has its side to itself moves up to this far from the middle to make its line straight (0: never)
-const LATE = 30; // a line turns no sooner than this before the stub of the card it goes to (the middle of a 96px gap)
+const TURN = 48; // a line turns no sooner than this before the card it goes to (the middle of a 96px gap)
+const AROUND = 10; // a line that goes around the outside passes this far beyond the clear space
 const LABEL_H = 20;
+const STRIP = 36; // a lane's title strip: its top band, where its name is (styles.css, .lane: 12px in, a label of 22px)
 
 type Axis = 'x' | 'y';
 type End = { at: Pt; stub: Pt; side: Side };
@@ -51,7 +63,7 @@ function slope(k: Box, off: number): number {
 }
 
 /** Where each arrow leaves and arrives: its point on the card's edge and the end of its stub. */
-function ends(boxes: Map<string, Box>, list: Box[], arrows: Arrow[], gap: number): Map<string, [End, End]> {
+function ends(boxes: Map<string, Box>, list: Box[], arrows: Arrow[], { port: gap, stub }: Spacing, fences: Map<string, Box[]>): Map<string, [End, End]> {
   /*
    * Who shares each side of each card, in the order of where their other ends are: so they do not cross on the way out.
    * A site's tree lines leave their page as one trunk: on that side they take one place between them.
@@ -105,14 +117,20 @@ function ends(boxes: Map<string, Box>, list: Box[], arrows: Arrow[], gap: number
       const [go, run] = [axisOf(side), other(axisOf(side))];
       const edge = anchor(k, side);
       edge[run] += off;
-      // The stub stops halfway to a card that stands right in front of it.
+      // The stub stops halfway to a card (or a lane that is not the line's own) that stands right in front of it.
       let room = Infinity;
-      for (const o of list) {
+      for (const o of [...list, ...fences.get(a.id)!]) {
         if (o === k || o[run] - CLEAR >= edge[run] || o[run] + o[size(run)] + CLEAR <= edge[run]) continue;
         const ahead = d.x + d.y > 0 ? o[go] - edge[go] : edge[go] - (o[go] + o[size(go)]);
         if (ahead >= 0) room = Math.min(room, ahead);
       }
-      const len = Math.min(STUB, room / 2);
+      // Two sides that face each other: their stubs meet halfway at the most, they never pass each other.
+      const far = from ? a.targetSide : a.sourceSide;
+      if (!(d.x + DIR[far].x) && !(d.y + DIR[far].y)) {
+        const ahead = (anchor(boxes.get(from ? a.target : a.source)!, far)[go] - edge[go]) * (d.x + d.y);
+        if (ahead > 0) room = Math.min(room, ahead);
+      }
+      const len = Math.min(a.tree ? STUB : stub, room / 2);
       const inset = k.diamond ? slope(k, off) : 0;
       return { side, at: { x: edge.x - d.x * inset, y: edge.y - d.y * inset }, stub: { x: edge.x + d.x * len, y: edge.y + d.y * len } };
     };
@@ -163,66 +181,74 @@ const cuts = (a: Pt, b: Pt, k: Box) =>
 const clear = (pts: Pt[], boxes: Box[]) => !pts.some((p, i) => i > 0 && boxes.some((k) => cuts(pts[i - 1], p, k)));
 
 /**
- * The way from one stub to the other: one corner, or a middle stretch placed in a free gap. Of the ways that pass behind
- * no card the cheapest wins; if every way is blocked, the cheapest of all (the simple route) is kept.
+ * The way from one stub to the other: one corner, or a middle stretch placed in a free gap. `levels` is what the line
+ * keeps off, from the whole rule down to the cards and notes alone: the first level that leaves a way clear gives the
+ * cheapest of its clear ways. If every way is blocked at every level, the cheapest of all (the simple route) is kept.
  */
-function between(a: End, b: End, boxes: Box[]): Pt[] {
+function between(a: End, b: End, levels: Box[][], stub: number): { pts: Pt[]; relaxed: number } {
   const [p, q] = [a.stub, b.stub];
-  const ways: Pt[][] = [];
-  for (const at of ['x', 'y'] as const) {
-    const run = other(at);
-    // Where the middle stretch may stand without doubling back on a stub.
-    let [lo, hi] = [-Infinity, Infinity];
-    for (const e of [a, b]) if (axisOf(e.side) === at) { if (DIR[e.side][at] > 0) lo = Math.max(lo, e.stub[at]); else hi = Math.min(hi, e.stub[at]); }
-    const [s0, s1] = [Math.min(p[at], q[at]), Math.max(p[at], q[at])];
-    const stands: number[] = [];
-    for (const [g0, g1] of gaps(boxes, at, p[run], q[run])) {
-      const [v0, v1] = [Math.max(g0, lo), Math.min(g1, hi)];
-      if (v0 > v1) continue;
-      /*
-       * Between the two stubs: the middle of the gap, and in a wide one no more than LATE before its end on the target's
-       * side, so a line runs straight out of its card and turns just before the card it goes to. Outside them: close by.
-       */
-      const [i0, i1] = [Math.max(v0, s0), Math.min(v1, s1)];
-      const pad = Math.min(STUB - CLEAR, (v1 - v0) / 2);
-      const mid = (i0 + i1) / 2;
-      stands.push(i0 > i1 ? (v1 < s0 ? v1 - pad : v0 + pad) : q[at] >= p[at] ? Math.max(mid, i1 - LATE) : Math.min(mid, i0 + LATE));
+  const late = Math.max(0, TURN - stub);
+  let plain: Pt[] = [];
+  for (let level = 0; level < levels.length; level++) {
+    const boxes = levels[level];
+    if (level && boxes === levels[level - 1]) continue; // nothing more gives way at this level
+    const ways: Pt[][] = [];
+    for (const at of ['x', 'y'] as const) {
+      const run = other(at);
+      // Where the middle stretch may stand without doubling back on a stub.
+      let [lo, hi] = [-Infinity, Infinity];
+      for (const e of [a, b]) if (axisOf(e.side) === at) { if (DIR[e.side][at] > 0) lo = Math.max(lo, e.stub[at]); else hi = Math.min(hi, e.stub[at]); }
+      const [s0, s1] = [Math.min(p[at], q[at]), Math.max(p[at], q[at])];
+      const stands: number[] = [];
+      for (const [g0, g1] of gaps(boxes, at, p[run], q[run])) {
+        const [v0, v1] = [Math.max(g0, lo), Math.min(g1, hi)];
+        if (v0 > v1) continue;
+        /*
+         * Between the two stubs: the middle of the gap, and in a wide one no more than TURN before the card it goes
+         * to, so a line runs straight out of its card and turns just before the next. Outside them: close by.
+         */
+        const [i0, i1] = [Math.max(v0, s0), Math.min(v1, s1)];
+        const pad = Math.min(AROUND, (v1 - v0) / 2);
+        const mid = (i0 + i1) / 2;
+        stands.push(i0 > i1 ? (v1 < s0 ? v1 - pad : v0 + pad) : q[at] >= p[at] ? Math.max(mid, i1 - late) : Math.min(mid, i0 + late));
+      }
+      // At the same cost, the gap nearest the target is kept.
+      for (const m of stands.sort((m, n) => Math.abs(m - q[at]) - Math.abs(n - q[at]))) ways.push(at === 'x' ? [{ x: m, y: p.y }, { x: m, y: q.y }] : [{ x: p.x, y: m }, { x: q.x, y: m }]);
     }
-    // At the same cost, the gap nearest the target is kept.
-    for (const m of stands.sort((m, n) => Math.abs(m - q[at]) - Math.abs(n - q[at]))) ways.push(at === 'x' ? [{ x: m, y: p.y }, { x: m, y: q.y }] : [{ x: p.x, y: m }, { x: q.x, y: m }]);
+    // Last, the two ways with a single corner: at the same cost a middle stretch in its gap is kept.
+    ways.push([{ x: q.x, y: p.y }], [{ x: p.x, y: q.y }]);
+    let best: Pt[] | undefined;
+    let [bestCost, plainCost] = [Infinity, Infinity];
+    for (const way of ways) {
+      const pts = tidy([a.at, p, ...way, q, b.at]);
+      const cost = costOf(pts);
+      if (cost < plainCost) { plain = pts; plainCost = cost; }
+      if (cost < bestCost && clear([p, ...way, q], boxes)) { best = pts; bestCost = cost; }
+    }
+    if (best) return { pts: best, relaxed: level };
   }
-  // Last, the two ways with a single corner: at the same cost a middle stretch in its gap is kept.
-  ways.push([{ x: q.x, y: p.y }], [{ x: p.x, y: q.y }]);
-  let best: Pt[] | undefined, plain: Pt[] = [];
-  let [bestCost, plainCost] = [Infinity, Infinity];
-  for (const way of ways) {
-    const pts = tidy([a.at, p, ...way, q, b.at]);
-    const cost = costOf(pts);
-    if (cost < plainCost) { plain = pts; plainCost = cost; }
-    if (cost < bestCost && clear([p, ...way, q], boxes)) { best = pts; bestCost = cost; }
-  }
-  return best ?? plain;
+  return { pts: plain, relaxed: levels.length };
 }
 
 /**
  * Lines that would lie on top of each other along a stretch move side by side, `pitch` apart, inside the gap they run in
  * (closer when the gap is narrow). The order keeps them from crossing: of the lines that pass through, the one that
  * turns back towards where it came from sooner stays outside; of U-turns, the longer goes around the shorter.
- * Only middle stretches move: the first and the last stay on their ports.
+ * Only middle stretches move: the first and the last stay on their ports. off: what each line keeps off.
  */
-function apart(routes: Pt[][], boxes: Box[], pitch: number): void {
+function apart(routes: { pts: Pt[]; off: Box[] }[], pitch: number): void {
   for (const at of ['x', 'y'] as const) {
     const run = other(at);
-    type Seg = { pts: Pt[]; i: number; c: number; lo: number; hi: number; rank: number; key: number; n: number };
+    type Seg = { pts: Pt[]; off: Box[]; i: number; c: number; lo: number; hi: number; rank: number; key: number; n: number };
     const segs: Seg[] = [];
-    routes.forEach((pts, n) => {
+    routes.forEach(({ pts, off }, n) => {
       for (let i = 1; i < pts.length - 2; i++) {
         const [a, b] = [pts[i], pts[i + 1]];
         if (a[at] !== b[at]) continue;
         const [come, go] = [pts[i - 1][at] - a[at], pts[i + 2][at] - a[at]];
         const [fwd, mid, len] = [Math.sign(b[run] - a[run]), a[run] + b[run], Math.abs(b[run] - a[run])];
         const [rank, key] = come < 0 && go > 0 ? [0, -fwd * mid] : come > 0 && go < 0 ? [0, fwd * mid] : come < 0 ? [1, len] : [-1, -len];
-        segs.push({ pts, i, c: a[at], lo: Math.min(a[run], b[run]), hi: Math.max(a[run], b[run]), rank, key, n });
+        segs.push({ pts, off, i, c: a[at], lo: Math.min(a[run], b[run]), hi: Math.max(a[run], b[run]), rank, key, n });
       }
     });
     const group = segs.map((_, i) => i);
@@ -236,11 +262,12 @@ function apart(routes: Pt[][], boxes: Box[], pitch: number): void {
     for (const set of sets.values()) {
       if (set.length < 2) continue;
       set.sort((s, t) => s.rank - t.rank || s.key - t.key || s.n - t.n || s.i - t.i);
-      // The room they share: the gap each one runs in, between the cards on either side.
+      // The room they share: the gap each one runs in, between what it keeps off on either side. A line on the simple
+      // route, behind something anyway, has no gap of its own: it takes the room of the others, and still moves aside.
       let [lo, hi] = [-Infinity, Infinity];
       for (const s of set) {
-        const g = gaps(boxes, at, s.lo, s.hi).find(([g0, g1]) => g0 <= s.c && s.c <= g1) ?? [Infinity, -Infinity];
-        [lo, hi] = [Math.max(lo, g[0]), Math.min(hi, g[1])];
+        const g = gaps(s.off, at, s.lo, s.hi).find(([g0, g1]) => g0 <= s.c && s.c <= g1);
+        if (g) [lo, hi] = [Math.max(lo, g[0]), Math.min(hi, g[1])];
       }
       if (lo > hi) continue;
       const step = Math.min(pitch, (hi - lo) / (set.length - 1));
@@ -275,76 +302,72 @@ function labelAt(pts: Pt[], width: number, boxes: Box[]): Pt {
   return pts[0];
 }
 
-/** How far before and after corner i a curve may start its bend: half the stretch each side, and all but SQUARE of the first and the last. */
-export const reach = (pts: Pt[], i: number, before: number, after: number): [number, number] =>
-  [i === 1 ? Math.max(0, before - SQUARE) : before / 2, i === pts.length - 2 ? Math.max(0, after - SQUARE) : after / 2];
-
-/** Per corner, the share of that reach a curve may take: halved until the bend (which stays inside the triangle it cuts off) is 4px clear of every card. */
-function soften(pts: Pt[], boxes: Box[]): number[] {
-  // A card's extent along the direction c -> to, measured from c, 4px larger all round.
-  const span = (k: Box, c: Pt, to: Pt): [number, number] => {
-    const ax: Axis = to.x !== c.x ? 'x' : 'y';
-    const sign = Math.sign(to[ax] - c[ax]);
-    const [m0, m1] = [(k[ax] - c[ax]) * sign, (k[ax] + k[size(ax)] - c[ax]) * sign];
-    return [Math.min(m0, m1) - 4, Math.max(m0, m1) + 4];
-  };
-  return pts.slice(1, -1).map((c, n) => {
-    const [p, next] = [pts[n], pts[n + 2]];
-    const [a, b] = reach(pts, n + 1, dist(p, c), dist(c, next));
-    // Only the cards inside the widest bend can be in its way.
-    const [x0, x1, y0, y1] = [Math.min(p.x, c.x, next.x) - 4, Math.max(p.x, c.x, next.x) + 4, Math.min(p.y, c.y, next.y) - 4, Math.max(p.y, c.y, next.y) + 4];
-    const near = boxes.filter((o) => o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0);
-    let k = 1;
-    for (; k > 0.1 && near.length; k /= 2) {
-      if (!near.some((o) => {
-        const [[a0, a1], [b0, b1]] = [span(o, c, p), span(o, c, next)];
-        return a1 > 0 && b1 > 0 && Math.max(a0, 0) / (a * k || 1) + Math.max(b0, 0) / (b * k || 1) < 1;
-      })) break;
-    }
-    return k;
-  });
-}
-
 /**
  * A router that remembers. Asked again after a card moved, it works out again only the arrows that card can change (it
  * is one of their ends, it shifted their ports, or it stands in the rows and columns between their stubs), and hands
  * back the very same Route object for every arrow whose line did not change, so nothing redraws for it.
+ * list: the cards and decisions, and the sticky notes (the end of no arrow). lanes: the box of each lane.
  */
-export function makeRouter(spacing: Spacing = { port: 16, pitch: 8 }) {
+export function makeRouter() {
   let before = new Map<string, Box>();
-  let ways = new Map<string, { sig: string; lo: Pt; hi: Pt; pts: Pt[] }>();
+  let fenced = '';
+  let ways = new Map<string, { sig: string; lo: Pt; hi: Pt; pts: Pt[]; relaxed: number }>();
   let drawn = new Map<string, { sig: string; route: Route }>();
   const same = (a: Box, b?: Box) => !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-  return (list: Box[], arrows: Arrow[]): Map<string, Route> => {
+  return (list: Box[], arrows: Arrow[], lanes: Box[] = [], spacing: Spacing = SPACING): Map<string, Route> => {
     const boxes = new Map(list.map((k) => [k.id, k]));
     // Every card that moved, changed size, came or went: where it was and where it is.
     const moved = [...list.filter((k) => !same(k, before.get(k.id))), ...[...before.values()].filter((k) => !same(k, boxes.get(k.id)))];
     before = new Map(list.map((k) => [k.id, { ...k }]));
-    const ports = ends(boxes, list, arrows, spacing.port);
-    const live: { a: Arrow; pts: Pt[] }[] = [];
+    // A lane that moved may take in or let go the cards of any line: every way is worked out again.
+    const fences = JSON.stringify(lanes.map((l) => [l.x, l.y, l.w, l.h]));
+    if (fences !== fenced) ways = new Map();
+    fenced = fences;
+    /*
+     * What each arrow keeps off, level by level: the whole rule, then with the title strips of its own lanes given up,
+     * then with the lanes that are not its own given up too. A level that gives up nothing is the same list as the one
+     * before it (so a map with no lanes keeps one list, the cards and notes, for every arrow).
+     */
+    const strip = (l: Box): Box => ({ ...l, h: Math.min(STRIP, l.h) });
+    const holds = (l: Box, id: string) => {
+      const k = boxes.get(id);
+      return !!k && k.x + k.w / 2 >= l.x && k.x + k.w / 2 <= l.x + l.w && k.y + k.h / 2 >= l.y && k.y + k.h / 2 <= l.y + l.h;
+    };
+    const levels = new Map<string, Box[][]>();
+    const foreign = new Map<string, Box[]>();
+    for (const a of arrows) {
+      const own = lanes.filter((l) => holds(l, a.source) || holds(l, a.target));
+      const others = lanes.filter((l) => !own.includes(l));
+      const hard = others.length ? [...list, ...others] : list;
+      levels.set(a.id, [own.length ? [...hard, ...own.map(strip)] : hard, hard, list]);
+      foreign.set(a.id, others);
+    }
+    const ports = ends(boxes, list, arrows, spacing, foreign);
+    const live: { a: Arrow; pts: Pt[]; relaxed: number }[] = [];
     const nextWays: typeof ways = new Map();
     for (const a of arrows) {
       const e = ports.get(a.id);
       if (!e) continue;
-      const sig = JSON.stringify(e);
+      const sig = spacing.stub + JSON.stringify(e);
       let way = ways.get(a.id);
       if (!way || way.sig !== sig || moved.some((k) => (k.x < way!.hi.x && k.x + k.w > way!.lo.x) || (k.y < way!.hi.y && k.y + k.h > way!.lo.y))) {
         const [p, q] = [e[0].stub, e[1].stub];
         way = {
-          sig, pts: between(e[0], e[1], list),
+          sig, ...between(e[0], e[1], levels.get(a.id)!, a.tree ? STUB : spacing.stub),
           lo: { x: Math.min(p.x, q.x) - CLEAR, y: Math.min(p.y, q.y) - CLEAR }, hi: { x: Math.max(p.x, q.x) + CLEAR, y: Math.max(p.y, q.y) + CLEAR },
         };
       }
       nextWays.set(a.id, way);
-      live.push({ a, pts: way.pts.map((p) => ({ ...p })) });
+      live.push({ a, pts: way.pts.map((p) => ({ ...p })), relaxed: way.relaxed });
     }
     ways = nextWays;
-    apart(live.filter((l) => !l.a.tree).map((l) => l.pts), list, spacing.pitch);
+    apart(live.filter((l) => !l.a.tree).map((l) => ({ pts: l.pts, off: levels.get(l.a.id)![l.relaxed] ?? list })), spacing.pitch);
+    const under = lanes.length ? [...list, ...lanes.map(strip)] : list; // a label sits on no card, no note and no lane's name
     const routes = new Map<string, Route>();
     const nextDrawn: typeof drawn = new Map();
-    for (const { a, pts } of live) {
+    for (const { a, pts, relaxed } of live) {
       const points = tidy(pts);
-      const route: Route = { points, label: labelAt(points, a.label ?? 0, list), soft: soften(points, list) };
+      const route: Route = { points, label: labelAt(points, a.label ?? 0, under), relaxed };
       const sig = JSON.stringify(route);
       const old = drawn.get(a.id);
       const kept = old?.sig === sig ? old : { sig, route };
@@ -357,28 +380,28 @@ export function makeRouter(spacing: Spacing = { port: 16, pitch: 8 }) {
 }
 
 /** Every route of a map, worked out from nothing. */
-export const routeAll = (boxes: Box[], arrows: Arrow[], spacing?: Spacing) => makeRouter(spacing)(boxes, arrows);
+export const routeAll = (boxes: Box[], arrows: Arrow[], lanes?: Box[], spacing?: Spacing) => makeRouter()(boxes, arrows, lanes, spacing);
 
 /** A route with nothing in the way, from one point to another: for a board that hands over no cards (the site board's tree). */
 export function direct(from: Pt, s: Side, to: Pt, t: Side): Route {
   const end = (at: Pt, side: Side): End => ({ at, side, stub: { x: at.x + DIR[side].x * STUB, y: at.y + DIR[side].y * STUB } });
-  const points = between(end(from, s), end(to, t), []);
-  return { points, label: labelAt(points, 0, []), soft: points.slice(1, -1).map(() => 1) };
+  const { pts: points, relaxed } = between(end(from, s), end(to, t), [[]], STUB);
+  return { points, label: labelAt(points, 0, []), relaxed };
 }
 
 /**
- * The path through a route's points. `cut` says how far before and after each corner the line leaves the straight;
- * `round` bends it through the corner (wires, curves), otherwise it cuts straight across (metro's 45 degrees).
+ * The path through a route's points. Each corner is cut straight across, at 45 degrees: `cut` says how far before and
+ * after corner i (with `before` px of line behind it and `after` px ahead) the line leaves the straight.
  */
-export function trace(pts: Pt[], cut: (i: number, before: number, after: number) => [number, number], round: boolean): string {
+export function trace(pts: Pt[], cut: (i: number, before: number, after: number) => number): string {
   const f = (v: number) => Math.round(v * 10) / 10;
   const toward = (c: Pt, to: Pt, by: number, len: number) => `${f(c.x + ((to.x - c.x) / (len || 1)) * by)},${f(c.y + ((to.y - c.y) / (len || 1)) * by)}`;
   let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [p, c, n] = [pts[i - 1], pts[i], pts[i + 1]];
     const [l1, l2] = [dist(p, c), dist(c, n)];
-    const [a, b] = cut(i, l1, l2);
-    d += ` L${toward(c, p, a, l1)} ${round ? `Q${f(c.x)},${f(c.y)} ` : 'L'}${toward(c, n, b, l2)}`;
+    const by = cut(i, l1, l2);
+    d += ` L${toward(c, p, by, l1)} L${toward(c, n, by, l2)}`;
   }
   const z = pts[pts.length - 1];
   return `${d} L${f(z.x)},${f(z.y)}`;
