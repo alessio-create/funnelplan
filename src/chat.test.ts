@@ -149,6 +149,15 @@ test('a change to the map is told in words and counts', () => {
   const written = structuredClone(d);
   (written.nodes.find((n) => n.id === 'pls')!.data as StepData).body = 'Hello.';
   assert.equal((toDoc(more, written.nodes).nodes.find((n) => n.id === 'pls')!.data as StepData).body, 'Hello.');
+  // A page Claude sends back with its sections keeps the words written in them; a section it adds gets an id of its own.
+  (written.nodes.find((n) => n.id === 'lp1')!.data as StepData).sections = [{ id: 's1', type: 'hero', title: 'Hero', headline: 'Launch with a map', copy: 'Join the list.' }, { id: 'x9', type: 'faq', title: 'Questions' }];
+  const echo = aiMap(written);
+  echo.nodes.find((n) => n.id === 'lp1')!.sections = [{ type: 'hero', title: 'Hero' }, { type: 'steps', title: 'How it works' }, { type: 'faq', title: 'questions' }];
+  assert.deepEqual((toDoc(echo, written.nodes).nodes.find((n) => n.id === 'lp1')!.data as StepData).sections, [
+    { id: 's1', type: 'hero', title: 'Hero', headline: 'Launch with a map', copy: 'Join the list.' }, { id: 's2', type: 'steps', title: 'How it works' }, { id: 'x9', type: 'faq', title: 'Questions' },
+  ]);
+  echo.nodes.find((n) => n.id === 'lp1')!.sections = [{ type: 'cta', title: 'Book a call' }, { type: 'hero', title: 'Hero' }];
+  assert.deepEqual((toDoc(echo, written.nodes).nodes.find((n) => n.id === 'lp1')!.data as StepData).sections!.map((s) => s.id), ['s1-2', 's1'], 'no two sections share an id');
   // Removed, renamed, rewired.
   const less = aiMap();
   less.nodes = less.nodes.filter((n) => n.id !== 'rt').map((n) => (n.id === 'lp1' ? { ...n, label: 'Waiting list page' } : n));

@@ -131,6 +131,20 @@ type AiNode = { id: string; label: string; kind: Kind | 'decision'; description:
 /** Claude's sections, whatever came back: only objects with a title count. */
 const aiSections = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && typeof x.title === 'string' && x.title.trim()) : []) as { type?: string; title: string }[];
 export type AiMap = { name: string; description: string; nodes: AiNode[]; edges: { source: string; target: string; label: string; dashed: boolean }[] };
+/** Claude's sections for a page that is already on the map: one it kept (the same name) keeps its id and its words; a new one gets an id of its own. */
+function keepSections(next: Section[], prev: Section[] = []): Section[] {
+  const left = [...prev];
+  const taken = new Set(prev.map((s) => s.id));
+  return next.map((s) => {
+    const at = left.findIndex((o) => o.title.trim().toLowerCase() === s.title.trim().toLowerCase());
+    if (at >= 0) return left.splice(at, 1)[0];
+    let id = s.id;
+    for (let k = 2; taken.has(id); k++) id = `${s.id}-${k}`;
+    taken.add(id);
+    return { ...s, id };
+  });
+}
+
 /** Untrusted model output -> nodes and edges, keeping positions of pieces that already exist. */
 export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
   const nodesIn = Array.isArray(ai.nodes) ? ai.nodes.slice(0, 60) : [];
@@ -160,7 +174,7 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
       data: {
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
-        sections: hasSections(kind) && aiSections(n.sections).length ? toSections(aiSections(n.sections)) : prevData?.sections,
+        sections: hasSections(kind) && aiSections(n.sections).length ? keepSections(toSections(aiSections(n.sections)), prevData?.sections) : prevData?.sections,
       },
     };
   });
