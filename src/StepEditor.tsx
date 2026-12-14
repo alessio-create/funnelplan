@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type KeyboardEv
 import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import {
-  FIELDS, KIND_WORDS, SECTION_NAMES, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
-  type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
+  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  type AppEdge, type AppNode, type Brief, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { budgetLine } from './planText.ts';
 import { emailChain } from './flow.ts';
@@ -112,7 +112,8 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
       {title}
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const b = root.current?.querySelector<HTMLElement>('.se-brief textarea'); if (b) b.focus(); else toContent(); } }} />
+      {takesContent(d.kind) && <BriefBlock brief={d.brief} onChange={(brief) => set({ brief })} onDone={toContent} />}
       {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
       {hasCalendar(d.kind) ? (
         <div className="se-posts">
@@ -361,6 +362,35 @@ function Lines({ list, onChange, name, placeholder, max, len, focus }: {
           onChange={(e) => save(lines.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => key(e, i)} /></li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * The brief, at the top of a step: its job, the moment people are in, what stops them, the one action it asks. Four
+ * one-line rows, a label beside each; Enter goes to the next row, then to the content. Claude reads it before it writes.
+ */
+function BriefBlock({ brief, onChange, onDone }: { brief?: Brief; onChange: (b: Brief | undefined) => void; onDone: () => void }) {
+  const set = (key: keyof Brief, v: string) => {
+    const next = compact({ ...brief, [key]: v.replace(/\n/g, ' ') || undefined });
+    onChange(Object.keys(next).length ? next : undefined);
+  };
+  const filled = BRIEF.filter((f) => brief?.[f.key]?.trim()).length;
+  return (
+    <section className="se-brief" aria-label="Brief">
+      <span className="se-brief-head">Brief{filled ? <span className="num"> · {filled}/4</span> : null}</span>
+      {BRIEF.map((f) => (
+        <div key={f.key} className="se-brief-row">
+          <span className="se-brief-name" aria-hidden="true">{f.name}</span>
+          <AutoText className="se-brief-field" value={brief?.[f.key] ?? ''} placeholder={f.hint} label={f.name} onChange={(v) => set(f.key, v)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              const next = e.currentTarget.closest('.se-brief-row')?.nextElementSibling?.querySelector('textarea');
+              if (next) next.focus(); else onDone();
+            }} />
+        </div>
+      ))}
+    </section>
   );
 }
 

@@ -372,7 +372,7 @@ export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudg
       </ViewportPortal>
       <EdgeLabelRenderer>
         {frames.map(({ id, box, kind, name, count, icon: Icon, action, label, open, fold }) => (
-          <div key={id} className={`site-outline-tab ${kind}${box.up < TAB_UP ? ' legend' : ''} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - box.up}px)`, maxWidth: box.w - 2 * TAB_IN }}>
+          <div key={id} className={`site-outline-tab ${kind}${box.up < TAB_UP ? ' legend' : ''} nodrag nopan`} style={{ transform: `translate(${box.x + TAB_IN}px, ${box.y - box.up}px) scale(var(--tab-k, 1))`, maxWidth: `calc(${box.w - 2 * TAB_IN}px / var(--tab-k, 1))` }}>
             {name && <span className="site-outline-name">{name}</span>}
             <span className="num">{count}</span>
             {fold && <button onClick={fold.run} aria-label={fold.label} title={fold.label}><fold.icon size={12} /> {fold.action}</button>}

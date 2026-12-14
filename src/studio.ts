@@ -1,5 +1,5 @@
 import { phaseOf } from './chatText.ts';
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { BRIEF, FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type Brief, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
@@ -276,6 +276,14 @@ const FORMAT: Partial<Record<Kind, string>> = {
   email: 'Format: a line "Subject: …" (under 50 characters), a line "Preview: …" (under 90), a blank line, then the email itself.',
   ad: 'Format: a line "Headline: …" (under 40 characters), a line "Button: …" (two or three words, such as Learn more, Sign up, Book now), a blank line, then the primary text.',
 };
+/** A step's brief as Claude reads it: one "- name: words" line per field written, or nothing. */
+export const briefLines = (b?: Brief) => BRIEF.filter((f) => b?.[f.key]).map((f) => `- ${f.name}: ${b![f.key]}`).join('\n');
+/** Every brief written on the map, one line per step, for the chat: it weighs each step against its own job. */
+function mapBriefs(doc: MapDoc): string {
+  const lines = doc.nodes.flatMap((n) => (n.type === 'step' && n.data.brief
+    ? [`- "${n.data.label.replace(/\s+/g, ' ')}": ${BRIEF.filter((f) => n.data.brief![f.key]).map((f) => `${f.name.toLowerCase()}: ${n.data.brief![f.key]}`).join('; ')}`] : []));
+  return lines.length ? `The briefs written on its steps:\n${lines.join('\n')}` : '';
+}
 /** What works in each kind of piece, in a line: Claude writes to it, and the chat shows it under a draft. */
 export const GUIDE: Partial<Record<Kind, string>> = {
   email: 'one reader, one idea, one ask; a subject that names what the reader gets',
@@ -347,6 +355,7 @@ function stepBrief(doc: MapDoc, stepId: string, section?: string): { what: strin
     what: sec ? `"${sec.title || SECTION_NAMES[sec.type]}" block (${sec.type}) of the page "${d.label}".${d.note ? ` What the page does: ${d.note}` : ''}`
       : `piece "${d.label}" (${d.kind}).${d.note ? ` What happens here: ${d.note}` : ''}`,
     around: [
+      briefLines(d.brief) ? `Its brief, which the words must serve:\n${briefLines(d.brief)}` : '',
       page ? `Its sections, top to bottom (id | type | name):\n${(d.sections ?? []).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
       sec ? `The page's other blocks: ${(d.sections ?? []).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
       before.length ? `Just before it, people see:\n${before.join('\n')}` : '',
@@ -510,6 +519,7 @@ function channelBrief(doc: MapDoc, step: StepNode): string[] {
     plan.audience ? `Audience: ${plan.audience}` : '',
     plan.niche && plan.niche !== 'all' ? `Niche: ${NICHE_NAMES[plan.niche]}` : '',
     `The channel: ${channelName(d)}, ${d.kind === 'content' ? 'organic content' : 'organic social'}.${what ? ` What it is for: ${what}` : ''}`,
+    briefLines(d.brief) ? `The channel's brief, which every post serves:\n${briefLines(d.brief)}` : '',
     next.length ? `From this channel people go to: ${next.join(', ')}.` : '',
     plan.strategy ? `The plan's strategy:\n${clip(plan.strategy, 1500)}` : '',
   ].filter(Boolean);
@@ -728,6 +738,7 @@ export function chatRequest(doc: MapDoc, turns: ChatTurn[], message: string, abo
   const said = turns.filter((t) => t.text.trim() && (t.role === 'you' || t.state === 'done' || t.state === 'stopped')).slice(-6);
   const parts = [
     `The map:\n${mapForPrompt(doc)}`,
+    mapBriefs(doc),
     foldNote(doc.nodes, doc.edges),
     doc.plan?.audience ? `Audience: ${doc.plan.audience}` : '',
     doc.plan?.target !== undefined ? `Target: ${doc.plan.target} people reach the goal in ${doc.plan.days ?? 30} days` : '',
