@@ -123,8 +123,8 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
   const cur = plan.currency ?? '€';
   const d = node.data;
   const r = d.reach ?? {};
-  const out = reachOf(node, niche);
-  const src = sourceOf(node, nodes, edges, niche);
+  const out = reachOf(node, niche, plan);
+  const src = sourceOf(node, nodes, edges, niche, plan);
   const mode = reachMode(d.kind);
   const platform = platformOf(d)?.id;
   const set = (patch: Reach) => { const next = compact({ ...r, ...patch }); onData({ reach: Object.keys(next).length ? next : undefined }); };

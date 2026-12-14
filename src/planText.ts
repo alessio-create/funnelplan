@@ -28,7 +28,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   const niche = plan.niche ?? 'all';
   const days = plan.days ?? 30;
   const cur = plan.currency ?? '€';
-  const result = simulate(doc.nodes, doc.edges, { people: 0, days, niche });
+  const result = simulate(doc.nodes, doc.edges, { people: 0, days, niche, start: plan.start });
   const f = forecast(result, doc.nodes, plan);
   const lines = [
     brief && `Project: ${doc.name}`,
@@ -45,15 +45,15 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   if (!channels.length) lines.push('(none yet)');
   for (const n of channels) {
     const r = n.data.reach ?? {};
-    const out = reachOf(n, niche);
-    const src = sourceOf(n, doc.nodes, doc.edges, niche);
+    const out = reachOf(n, niche, plan);
+    const src = sourceOf(n, doc.nodes, doc.edges, niche, plan);
     const row = f.rows.find((x) => x.id === n.id);
     const where = platformOf(n.data)?.name;
     const mode = reachMode(n.data.kind);
     const parts = [
       mode === 'ad' && `budget ${r.budget === undefined ? 'not set' : money(r.budget, cur)}`,
       mode === 'ad' && `${out.byClick ? 'cost per click' : 'cost per 1,000 views'} ${out.cost ? out.cost.value : 'unknown'} (${origin(out.cost, niche)})`,
-      mode === 'posts' && `posts ${r.posts ?? 'not set'}`,
+      mode === 'posts' && `posts ${r.posts ?? (out.calendar ? `${out.calendar} (on its calendar, inside the window)` : 'not set')}${r.posts !== undefined && out.calendar ? ` (yours; its calendar has ${out.calendar} inside the window)` : ''}`,
       mode === 'posts' && r.followers !== undefined && `followers ${count(r.followers)}`,
       mode === 'posts' && `views per post ${out.perPost ? count(out.perPost.value) : 'unknown'} (${!out.perPost && r.followers === undefined && bench('views', { platform: platformOf(n.data)?.id, followers: 10_000 }) ? 'published by follower bracket: followers not set' : origin(out.perPost, niche)})`,
       mode === 'list' && `people reached ${r.views === undefined ? 'not set' : count(r.views)}`,

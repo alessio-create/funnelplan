@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -55,9 +55,9 @@ export default function PlanView(p: Props) {
 
   // Run again only when a number the simulation reads changes, not on every word typed elsewhere.
   const key = JSON.stringify([niche, days,
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed])]);
-  const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche }), [key]);
+  const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche, start: plan.start }), [key]);
   const f = useMemo(() => forecast(result, nodes, plan), [result, plan.target]);
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -119,7 +119,7 @@ export default function PlanView(p: Props) {
   const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
   const total = f.total;
   // What the forecast still rests on that nobody published and nobody typed.
-  const gaps = channels.filter((n) => { const o = reachOf(n, niche); return o.rateGap && !o.byClick && o.views > 0; }).length;
+  const gaps = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).length;
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
 
   return (

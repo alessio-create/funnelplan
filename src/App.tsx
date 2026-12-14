@@ -38,7 +38,7 @@ import Overview, { Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Simulation tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
-import { capturesLead } from './model.ts';
+import { capturesLead, postsInWindow } from './model.ts';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
 
@@ -745,10 +745,10 @@ function Editor() {
   // ---------- Path highlight: the selected piece, what leads to it and where it goes ----------
   const focusId = node && (node.type === 'step' || node.type === 'decision') ? node.id : null;
   const simKey = JSON.stringify([
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
-  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays, niche: plan.niche }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
+  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays, niche: plan.niche, start: plan.start }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
   // With a budget or posts on the map the people come from the plan, not from the People number.
   const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
   useEffect(() => { setPlaying(false); resetSim(simResult); }, [simResult]);

@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, asChannel, channelName, cleanPosts, mergePosts, ownLabel, planWindow, postsInWindow, sanitize, trafficOf, validDay,
-  type Kind, type Post, type StepData,
+  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, ownLabel, planWindow, postsInWindow, sanitize, trafficOf, validDay,
+  type AppNode, type Kind, type Post, type StepData, type StepNode,
 } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
+import { forecast, reachOf, simulate } from './sim.ts';
+import { planLines } from './planText.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'pink', ...data } });
 const dataOf = (doc: ReturnType<typeof sanitize>, id: string) => doc.nodes.find((n) => n.id === id)!.data as StepData;
@@ -98,4 +100,53 @@ test('posts laid on a calendar: a known id changes that post, the rest are added
   assert.deepEqual(have, [{ id: 'a', date: '2026-12-16', title: 'Five mistakes', format: 'reel', body: 'Script' }], 'the list given is not changed');
   const full = Array.from({ length: 400 }, (_, i) => ({ id: `p${i}`, date: '2026-12-16', title: '' }));
   assert.deepEqual(mergePosts(full, [{ date: '2026-12-17', title: 'One too many' }, { id: 'p3', title: 'Renamed' }]).skipped, 1, 'the 401st is skipped; a change still lands');
+});
+
+// ---------- The forecast counts the calendar ----------
+const WIN = { start: '2026-12-01', days: 30 };
+const dated = (...dates: string[]): Post[] => dates.map((date, i) => ({ id: `p${i}`, date, title: `Post ${i}` }));
+const node = (id: string, kind: Kind, more: Partial<StepData> = {}): StepNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'pink', ...more } });
+const IN_AND_OUT = dated('2026-11-30', '2026-12-01', '2026-12-10', '2026-12-30', '2026-12-31'); // three inside the window
+
+test('the posts in the window feed the forecast, and a typed number wins', () => {
+  const ig = node('ig', 'social', { platform: 'instagram', rate: 0.02, reach: { views: 1000 }, posts: IN_AND_OUT });
+  const fromCalendar = reachOf(ig, 'all', WIN);
+  assert.deepEqual([fromCalendar.calendar, fromCalendar.views, fromCalendar.clicks], [3, 3000, 60], 'three posts inside the window x 1,000 views each');
+  assert.equal(reachOf(ig, 'all', { start: '2026-12-25', days: 30 }).views, 2000, 'the window moves: two of them are inside it now');
+  const typed = reachOf(node('ig', 'social', { ...ig.data, reach: { views: 1000, posts: 10 } }), 'all', WIN);
+  assert.deepEqual([typed.calendar, typed.views], [3, 10000], 'the person typed 10 posts: their number, with the calendar\'s count still told');
+  // The published views per post, picked by the followers, count the calendar too.
+  assert.equal(reachOf(node('ig', 'social', { platform: 'instagram', reach: { followers: 12000 }, posts: IN_AND_OUT }), 'all', WIN).views, 3 * 3225);
+});
+
+test('with no post on the calendar nothing changes', () => {
+  for (const data of [{ reach: { posts: 12, views: 500 } }, { reach: { views: 800 } }, { reach: { budget: 400, cpm: 10 } }, {}] as Partial<StepData>[]) {
+    for (const kind of ['social', 'ad'] as Kind[]) {
+      const { calendar, ...now } = reachOf(node('x', kind, { rate: 0.05, ...data }), 'all', WIN);
+      const { calendar: _, ...empty } = reachOf(node('x', kind, { rate: 0.05, ...data, posts: [] }));
+      assert.equal(calendar, 0);
+      assert.deepEqual(now, empty);
+    }
+  }
+  // Posts outside the window count for nothing: a channel that reaches 800 people once still does.
+  assert.equal(reachOf(node('x', 'social', { reach: { views: 800 }, posts: dated('2027-03-01') }), 'all', WIN).views, 800);
+});
+
+test('an ad is planned by its budget: the creatives on its calendar add no views', () => {
+  const ad = (posts?: Post[]) => reachOf(node('meta', 'ad', { platform: 'meta', rate: 0.01, reach: { budget: 500, cpm: 10 }, posts }), 'all', WIN);
+  assert.deepEqual([ad(IN_AND_OUT).calendar, ad(IN_AND_OUT).views], [0, 50000]);
+  assert.equal(ad(IN_AND_OUT).views, ad().views);
+});
+
+test('the simulation and the plan in words count the calendar inside the plan\'s window', () => {
+  const nodes: AppNode[] = [node('s', 'start'), node('ig', 'social', { label: 'Instagram', rate: 0.02, reach: { views: 1000 }, posts: IN_AND_OUT }), node('g', 'goal')];
+  const edges = [makeEdge({ source: 's', target: 'ig' }), makeEdge({ source: 'ig', target: 'g' })];
+  const r = simulate(nodes, edges, { people: 0, days: 30, start: '2026-12-01' });
+  assert.deepEqual([r.seen.get('ig'), r.clicks.get('ig')], [3000, 60]);
+  assert.equal(forecast(r, nodes).rows[0].views, 3000);
+  assert.equal(simulate(nodes, edges, { people: 0, days: 5, start: '2026-12-01' }).seen.get('ig'), 1000, 'a window of five days holds one of them');
+  const text = planLines({ version: 1, name: 'm', plan: WIN, nodes, edges }).lines.join('\n');
+  assert.match(text, /- Instagram \(social on Instagram\): posts 3 \(on its calendar, inside the window\); views per post 1,000 \(yours\); views 3,000; click rate 2% \(yours\); clicks 60;/);
+  const own = nodes.map((n) => (n.id === 'ig' ? node('ig', 'social', { ...(n.data as StepData), reach: { views: 1000, posts: 8 } }) : n));
+  assert.match(planLines({ version: 1, name: 'm', plan: WIN, nodes: own, edges }).lines.join('\n'), /posts 8 \(yours; its calendar has 3 inside the window\); views per post 1,000 \(yours\); views 8,000;/);
 });
