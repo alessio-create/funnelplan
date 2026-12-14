@@ -1,0 +1,100 @@
+/*
+ * Adding and connecting by hand: the insert menu (Insert.tsx), the "+" on a card and the dots it is connected from
+ * (nodes.tsx), the "+" and the two ends of an arrow (Edge.tsx).
+ */
+
+/* ---------- The insert menu ---------- */
+.ins {
+  position: fixed; z-index: 45; width: 520px; max-width: calc(100vw - 16px); max-height: calc(100vh - 70px); overflow-y: auto; padding: 10px;
+  display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.ins-where { margin: 0; align-self: flex-start; max-width: 100%; font-size: 12.5px; color: var(--muted); }
+p.ins-where { padding: 2px 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-where b { font-weight: 600; color: var(--text); }
+.seg.ins-where button { min-width: 0; }
+.seg.ins-where button:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg.ins-where button:last-child { flex: none; }
+.seg.ins-where button b { color: inherit; }
+.ins-search { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 8px 0 11px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); color: var(--muted); }
+.ins-search:focus-within { border-color: var(--line-strong); }
+.ins-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font-size: 14px; color: var(--text); caret-color: var(--text); }
+.ins-search input::placeholder { color: var(--muted); }
+.ins-search kbd { height: 20px; min-width: 20px; font-size: 10.5px; color: var(--muted); }
+/* What usually follows the card: one row, before every other kind. */
+.ins-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ins-quick .pop-label { grid-column: 1 / -1; padding: 2px 8px 4px; }
+.ins .step-tile.wide { grid-column: 1 / -1; width: 100%; }
+/* One tile is marked at a time: the one the arrow keys or the pointer are on (the pointer moves the mark, Insert.tsx). */
+.ins .step-tile:hover:not(.on) { background: none; }
+.ins .step-tile.on { background: var(--hover); }
+.ins .step-tile small { flex: none; font-size: 12px; color: var(--muted); }
+.ins .step-tile .diamond-chip { width: 10px; height: 10px; margin: 0; }
+.ins-lines { padding-top: 10px; border-top: 1px solid var(--line); }
+.ins-lines:first-child, .step-grid:empty + .ins-lines { padding-top: 0; border-top: 0; }
+.step-grid:empty { display: none; }
+.ins-none { margin: 0; padding: 6px 8px 8px; font-size: 13px; color: var(--muted); }
+/* A phone: a sheet from the bottom, two columns. */
+@media (max-width: 640px) {
+  .ins { left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 86vh; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
+  .ins .step-grid, .ins-quick { grid-template-columns: 1fr 1fr; }
+  .ins .step-tile { height: 40px; }
+}
+
+/* ---------- The four dots of a card ---------- */
+/*
+ * An arrow is dragged from any of them. The dot is 10px; what takes the press is 24px around it. --grow (set on the
+ * canvas with the zoom: 1 at 100% and closer, up to 2 at 50% and further) keeps both that size on screen when the map
+ * is zoomed out.
+ */
+.react-flow__node-step .react-flow__handle, .react-flow__node-decision .react-flow__handle {
+  width: calc(24px * var(--grow, 1)); height: calc(24px * var(--grow, 1)); min-width: 0; min-height: 0; border: 0; border-radius: 50%; background: none; z-index: 4;
+}
+.react-flow__node-step .react-flow__handle::after, .react-flow__node-decision .react-flow__handle::after {
+  content: ''; position: absolute; inset: calc(7px * var(--grow, 1)); border-radius: 50%; background: var(--surface); border: 1.5px solid var(--muted); transition: scale 0.12s, background 0.12s, border-color 0.12s;
+}
+.react-flow__node .react-flow__handle:hover::after, .react-flow__node .react-flow__handle.connectingfrom::after { scale: 1.4; background: #ececec; border-color: #ececec; }
+/*
+ * The dot on the side the flow leaves by is a "+": a click adds the next step, already connected; a drag draws an arrow
+ * like any other dot. It stays while its menu is open and when the keyboard is on it.
+ */
+.react-flow__node .react-flow__handle:has(> .add-next)::after { content: none; }
+.react-flow__node .react-flow__handle:has(> .add-next:focus-visible), .react-flow__node .react-flow__handle:has(> .add-next[aria-expanded='true']) { opacity: 1; }
+.add-next {
+  position: absolute; inset: 1px; padding: 0; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  border: 1px solid #5a5a5a; background: var(--raise); color: var(--text); transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.add-next svg { width: calc(14px * var(--grow, 1)); height: calc(14px * var(--grow, 1)); }
+.add-next:hover, .add-next[aria-expanded='true'], .react-flow__handle.connectingfrom > .add-next { background: #ececec; color: #111; border-color: #ececec; }
+/* The whole card takes an arrow that is let go on it. It is there only while one is being dragged (React Flow gives it its pointer events then). */
+.react-flow__node .react-flow__handle.h-body { inset: 0; width: auto; height: auto; transform: none; border-radius: 12px; z-index: 2; opacity: 1; transition: box-shadow 0.12s; }
+.react-flow__node .react-flow__handle.h-body::after { content: none; }
+.react-flow__node-decision .react-flow__handle.h-body { inset: 18px; rotate: 45deg; }
+/* While an arrow is dragged: every card that can take it shows its four dots, and the one under the pointer is ringed. */
+.canvas.linking .react-flow__node .react-flow__handle { opacity: 1; }
+.canvas.linking .react-flow__node:has(.connectingfrom) .react-flow__handle:not(.connectingfrom) { opacity: 0; }
+.canvas.linking .react-flow__handle:not(.connectingfrom) > .add-next { display: none; }
+.canvas.linking .react-flow__node .react-flow__handle:has(> .add-next):not(.connectingfrom)::after { content: ''; }
+.canvas.linking .card, .canvas.linking .diamond { border-color: #5a5a5a; }
+.react-flow__node .react-flow__handle.h-body.connectingto.valid { box-shadow: 0 0 0 2px #e6e6e6, 0 0 0 6px rgba(255, 255, 255, 0.08); }
+.react-flow__connection-path { stroke: #e6e6e6; stroke-width: 2.5; stroke-dasharray: 6 5; }
+
+/* ---------- On an arrow: the "+" at its middle, and its two ends when it is selected ---------- */
+.ed-plus {
+  width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid #5a5a5a; background: var(--raise); color: var(--text);
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.ed-plus:hover, .ed-plus[aria-expanded='true'] { background: #ececec; color: #111; border-color: #ececec; }
+/* Over the line it sits on (a line pointed at or selected is raised, edges.css and below). */
+.react-flow__edge-toolbar { z-index: 5 !important; }
+/* A selected arrow comes over the cards, so each of its ends can be taken hold of where it touches its card. */
+.react-flow__edges svg:has(.react-flow__edge.selected) { z-index: 2 !important; }
+.ed-grip { r: calc(11px * var(--grow, 1)); fill: transparent; cursor: grab; pointer-events: all; }
+.ed-grip-dot { r: calc(4.5px * var(--grow, 1)); fill: var(--bg); stroke: #e6e6e6; stroke-width: calc(2px * var(--grow, 1)); pointer-events: none; }
+.ed-grip:hover + .ed-grip-dot { fill: #e6e6e6; }
+/* React Flow's own grips sit at the middle of a card's side, where its dot is: ours hand the press over to them. */
+.react-flow__edgeupdater { pointer-events: none; }
+/* An arrow let go on the canvas stays drawn, to where it was let go, while the menu is open. */
+.ins-ghost { position: fixed; inset: 0; z-index: 44; width: 100vw; height: 100vh; pointer-events: none; }
+.ins-ghost line { stroke: #e6e6e6; stroke-width: 2.5; stroke-dasharray: 6 5; }
+.ins-ghost circle { fill: #e6e6e6; }

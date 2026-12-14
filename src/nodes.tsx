@@ -38,8 +38,10 @@ export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
  * plan: the window and the currency a paid channel's budget is shown with.
  */
 export const CardActions = createContext<{
-  addNextEmail?: (id: string) => void; openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void;
+  openSite?: (id: string, page?: string) => void; openCalendar?: (id: string) => void;
   openBudget?: (ids: string[]) => void; plan?: Pick<Plan, 'currency' | 'days'>;
+  /** The "+" on a card: addAfter opens the insert menu for the step after it; down: the flow leaves this card downwards; adding: the card whose menu is open. */
+  addAfter?: (id: string, opener: HTMLElement) => void; down?: (id: string) => boolean; adding?: string | null;
 }>({});
 
 /**
@@ -115,14 +117,25 @@ function SimBadge({ id, goal }: { id: string; goal?: boolean }) {
   return <span className={`sim-badge${goal ? ' goal' : ''}${n ? '' : ' zero'}`}>{n.toLocaleString()}</span>;
 }
 
-// Four handles per node; the canvas runs in loose mode so any handle can start or end an arrow.
-function Handles() {
+/*
+ * Four dots per node; the canvas runs in loose mode so an arrow can start or end on any of them. "body" covers the whole
+ * card and only ever ends an arrow: let go anywhere on a card, the arrow joins it (the app picks the side).
+ * The dot on the side the flow leaves by is a "+", as in Miro or Whimsical: a click opens the insert menu for the next
+ * step, already connected; a drag draws an arrow from it like from any other dot.
+ */
+const DOTS = [['t', Position.Top], ['r', Position.Right], ['b', Position.Bottom], ['l', Position.Left]] as const;
+function Handles({ id }: { id: string }) {
+  const { addAfter, down, adding } = useContext(CardActions);
+  const out = down?.(id) ? 'b' : 'r';
   return (
     <>
-      <Handle id="t" type="source" position={Position.Top} />
-      <Handle id="r" type="source" position={Position.Right} />
-      <Handle id="b" type="source" position={Position.Bottom} />
-      <Handle id="l" type="source" position={Position.Left} />
+      <Handle id="body" type="target" position={Position.Left} isConnectableStart={false} className="h-body" />
+      {DOTS.map(([side, position]) => (side === out && addAfter ? (
+        <Handle key={side} id={side} type="source" position={position}>
+          <button className="add-next" title="Click to add the next step, connected (A). Drag to connect to another card." aria-label="Add the next step, connected"
+            aria-haspopup="dialog" aria-expanded={adding === id} onClick={(e) => { e.stopPropagation(); addAfter(id, e.currentTarget); }}><Plus size={14} strokeWidth={2.2} /></button>
+        </Handle>
+      ) : <Handle key={side} id={side} type="source" position={position} title="Drag to another card to connect them" />))}
     </>
   );
 }
@@ -145,7 +158,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   if (data.kind === 'start') {
     return (
       <div className={`card mini${selected ? ' selected' : ''}`} style={accent(COLORS[data.color])}>
-        <Handles />
+        <Handles id={id} />
         <SimBadge id={id} />
         <div className="card-head"><KindChip kind={data.kind} emoji={data.emoji} size={15} /><div className="card-title"><span>{data.label || 'Start'}</span></div></div>
       </div>
@@ -156,7 +169,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   const budget = trafficOf(data.kind) === 'Paid' && budgetLine(data, actions.plan);
   return (
     <div className={`card${selected ? ' selected' : ''}${data.done ? ' done' : ''}`} style={accent(COLORS[data.color])}>
-      <Handles />
+      <Handles id={id} />
       <SimBadge id={id} goal={data.kind === 'goal'} />
       <div className="card-head">
         {data.kind === 'task' ? (
@@ -190,10 +203,6 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           {data.comments!.length > 1 && <span className="card-comment-more">+{data.comments!.length - 1}</span>}
         </div>
       )}
-      {data.kind === 'email' && actions.addNextEmail && (
-        <button className="nodrag add-next" title="Add the next email of this sequence" aria-label="Add the next email"
-          onClick={(e) => { e.stopPropagation(); actions.addNextEmail!(id); }}><Plus size={14} /></button>
-      )}
       {leadsIn || data.fires?.length ? (
         <div className="card-signals">
           {leadsIn && <span className="card-lead" title="People leave their contact here and become leads"><UserPlus size={11} /> Leads in</span>}
@@ -223,7 +232,7 @@ export const Decision = memo(function Decision({ id, data, selected }: NodeProps
   const ip = useContext(InPlace);
   return (
     <div className={`decision${selected ? ' selected' : ''}`}>
-      <Handles />
+      <Handles id={id} />
       <SimBadge id={id} />
       <div className="diamond" />
       <div className="decision-label">

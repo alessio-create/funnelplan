@@ -1,7 +1,8 @@
-import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { EdgeLabelRenderer, EdgeText, Position, useInternalNode, useViewportStore, type Edge, type EdgeProps } from '@xyflow/react';
+import { createContext, memo, useContext, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
+import { EdgeLabelRenderer, EdgeText, EdgeToolbar, Position, useInternalNode, useViewportStore, type Edge, type EdgeProps } from '@xyflow/react';
+import { Plus } from 'lucide-react';
 import { COLORS, answerOf, type AppEdge, type AppNode } from './model.ts';
-import { sizeOf } from './flow.ts';
+import { plusSpot, sizeOf } from './flow.ts';
 import { direct, makeRouter, trace, type Box, type Pt, type Route, type Side, type Spacing } from './routes.ts';
 import './edges.css';
 
@@ -71,6 +72,12 @@ function measures({ weight: w, gap }: Lines) {
 
 const route = makeRouter();
 
+/**
+ * What an arrow of the map can start (set by the app; the site board sets none, so its lines have neither).
+ * insert: the "+" at the arrow's middle opens the insert menu for a step between its two ends. adding: the arrow whose menu is open.
+ */
+export const EdgeActions = createContext<{ insert?: (id: string, opener: HTMLElement) => void; adding?: string | null }>({});
+
 type Data = { dashed: boolean; tree?: boolean; full?: string; route?: Route; c?: string };
 const SIDE: Record<Position, Side> = { [Position.Top]: 't', [Position.Right]: 'r', [Position.Bottom]: 'b', [Position.Left]: 'l' };
 const side = (handle: string | null | undefined): Side => (handle === 'r' || handle === 'b' || handle === 'l' ? handle : 't'); // no handle named: React Flow takes the first, the top
@@ -109,7 +116,7 @@ function Lit({ id }: { id: string }) {
   const n = useInternalNode(id);
   if (!n) return null;
   const { x, y } = n.internals.positionAbsolute;
-  return <div className={`ed-lit${n.type === 'decision' ? ' diamond' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, width: n.measured.width, height: n.measured.height }} />;
+  return <div className={`ed-lit${n.type === 'decision' ? ' on-decision' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, width: n.measured.width, height: n.measured.height }} />;
 }
 
 /** Nothing of it changed: the same route (the router hands back the same object), the same words, state and colours. */
@@ -118,8 +125,12 @@ const span = (p: Pt, q: Pt) => Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
 const along = (p: Pt, u: Pt, by: number): Pt => ({ x: p.x + u.x * by, y: p.y + u.y * by });
 const at = (p: Pt) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
 
-const RouteEdge = memo(function RouteEdge({ source, target, data, label, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, interactionWidth = 20 }: EdgeProps<Edge<Data>>) {
+const RouteEdge = memo(function RouteEdge({ id, source, target, data, label, selected, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, interactionWidth = 20 }: EdgeProps<Edge<Data>>) {
   const [hot, setHot] = useState(false);
+  const act = useContext(EdgeActions);
+  // The "+" floats over the line, outside its group: leaving the line for it must not put it out on the way.
+  const cool = useRef(0);
+  const point = (on: boolean) => { window.clearTimeout(cool.current); if (on) setHot(true); else cool.current = window.setTimeout(() => setHot(false), 160); };
   const set = useLines();
   const far = useViewportStore((s) => s.transform[2] < 0.5);
   const { tree, dashed, full, c = '#8b8b8b' } = data ?? { dashed: false };
@@ -167,7 +178,7 @@ const RouteEdge = memo(function RouteEdge({ source, target, data, label, sourceX
   const words = hot && full ? full : label;
   return (
     <g className={`ed${hot ? ' hot' : ''}${dashed ? ' loop' : ''}${tone ? ` ${tone}` : ''}`} style={{ '--c': c, '--w': `${set.weight + (far ? 1 : 0)}px` } as CSSProperties}
-      onMouseEnter={() => setHot(true)} onMouseLeave={() => setHot(false)}>
+      onMouseEnter={() => point(true)} onMouseLeave={() => point(false)}>
       {/* The halo: where two lines cross, the one drawn later clearly passes over the other. */}
       <path className="ed-halo" d={d} />
       <path className="react-flow__edge-path ed-line" d={d} {...dashes} />
@@ -182,8 +193,44 @@ const RouteEdge = memo(function RouteEdge({ source, target, data, label, sourceX
       ) : null}
       {/* Pointing at a line lights the two cards it joins. */}
       {hot && <EdgeLabelRenderer><Lit id={source} /><Lit id={target} /></EdgeLabelRenderer>}
+      {/* Pointed at or selected, the arrow offers a step between its two ends: a "+" at its middle, clear of its label, the same size at every zoom. */}
+      {act.insert && (hot || selected || act.adding === id) && (
+        <EdgePlus id={id} line={pts} label={words ? { ...r.label, w: 14 + 6.4 * String(words).length } : undefined} length={length} open={act.adding === id} onPress={act.insert} onPoint={point} />
+      )}
+      {/*
+       * Selected, each end can be taken hold of and put on another card. React Flow has its own grip for that, at the
+       * middle of the card's side; the line ends at its own port, so the press is handed over from there.
+       * ponytail: this leans on React Flow's class name for its grip; if a version renames it, the ends stop moving and nothing else breaks.
+       */}
+      {act.insert && selected && ([['source', ring], ['target', along(tip, into, -len / 2)]] as const).map(([end, p]) => (
+        <g key={end}>
+          <circle className="ed-grip nodrag nopan" cx={p.x} cy={p.y} r={11} onMouseDown={(e) => grab(e, end)}><title>Drag to another card to move this end</title></circle>
+          <circle className="ed-grip-dot" cx={p.x} cy={p.y} r={4.5} />
+        </g>
+      ))}
     </g>
   );
 }, (a, b) => same(a, b) && same(a.data, b.data));
+
+/** The "+" of an arrow. On a line that is short on screen (a 66px gap at 55% zoom) it shrinks, down to 16px, to stay clear of the line's two ends. */
+function EdgePlus({ id, line, label, length, open, onPress, onPoint }: {
+  id: string; line: Pt[]; label?: { x: number; y: number; w: number }; length: number; open: boolean; onPress: (id: string, opener: HTMLElement) => void; onPoint: (on: boolean) => void;
+}) {
+  const zoom = useViewportStore((s) => Math.max(0.05, Math.round(s.transform[2] * 20) / 20)); // in steps of 5%: it is not placed anew at every frame of a zoom
+  const size = Math.round(Math.max(16, Math.min(24, length * zoom - 20)));
+  const at = plusSpot(line, label, size / 2 / zoom);
+  return (
+    <EdgeToolbar edgeId={id} isVisible x={at.x} y={at.y} className="nodrag nopan" onMouseEnter={() => onPoint(true)} onMouseLeave={() => onPoint(false)}>
+      <button className="ed-plus" style={{ width: size, height: size }} title="Add a step on this arrow" aria-label="Add a step on this arrow" aria-haspopup="dialog" aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); onPress(id, e.currentTarget); }}><Plus size={Math.round(size * 0.58)} /></button>
+    </EdgeToolbar>
+  );
+}
+
+/** A press on one of our grips, handed to React Flow's own grip for that end of the arrow: it starts moving the end. */
+function grab(e: MouseEvent, end: 'source' | 'target') {
+  e.stopPropagation();
+  e.currentTarget.closest('.react-flow__edge')?.querySelector(`.react-flow__edgeupdater-${end}`)?.dispatchEvent(new window.MouseEvent('mousedown', e.nativeEvent));
+}
 
 export const edgeTypes = { route: RouteEdge };

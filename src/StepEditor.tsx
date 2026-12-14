@@ -23,7 +23,7 @@ export type EditorApi = {
   saved: boolean;
   busy: boolean; writing: string | null; todoBusy: string | null;
   draft: Draft | null;
-  focusReq: { id: string; at: number } | null;
+  focusReq: { id: string; at: number; title?: boolean } | null; // title: a step just added, its name ready to be typed over
   focused: () => void; // the request was served: a later remount (back to the Feed, the panel reopened) must not take the cursor again
   onData: (id: string, patch: Partial<StepData> & { label?: string }) => void;
   write: (id: string, instruction: string, opts?: WriteOpts) => void;
@@ -85,8 +85,9 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
   // Asked to take the cursor (an add, prev / next, Alt+arrows): the first content field, in view.
   useEffect(() => {
     if (x.focusReq?.id !== id) return;
-    const el = root.current?.querySelector<HTMLElement>('[data-first]') ?? root.current?.querySelector<HTMLElement>('textarea, input');
+    const el = (x.focusReq.title ? null : root.current?.querySelector<HTMLElement>('[data-first]')) ?? root.current?.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input');
     if (!el) return;
+    if (x.focusReq.title) (el as HTMLInputElement).select();
     if (mode === 'panel') { el.closest('.d-body-scroll')?.scrollTo({ top: 0 }); el.focus({ preventScroll: true }); }
     else { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
     x.focused();

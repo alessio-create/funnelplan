@@ -4,7 +4,7 @@ const SHARE_BASE = 'https://sitemapstudio.xyz/';
 export const REPO_URL = 'https://github.com/alessio-create/sitemap-studio';
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,
-  getNodesBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection,
+  getNodesBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection, type OnConnectEnd,
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
 import {
@@ -17,14 +17,15 @@ import {
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
-import { LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
+import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
+import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addPage, arrange, channelBoxes, feedOrder, freeSpot, moveStep, nextEmail, planSite, siteBoxes, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, channelBoxes, facing, feedOrder, flowDir, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, siteBoxes, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -49,19 +50,12 @@ import { SimTab } from './Reach.tsx';
 
 const STORAGE_KEY = 'sitemap-studio:map';
 const BRIDGE = { 'x-sitemap-studio': '1' }; // the header the local server asks of its own page
-// The touchpoints most maps need: each has a number key (the + Step grid shows them all).
-const PALETTE: Kind[] = ['start', 'ad', 'social', 'page', 'form', 'email', 'message', 'call', 'booking', 'goal'];
-// Number keys add them in order: 1 = Start ... 0 = Goal.
-const KIND_HOTKEY = new Map(PALETTE.map((k, i) => [String((i + 1) % 10), k]));
-const hotkeyOf = (k: Kind) => [...KIND_HOTKEY].find(([, v]) => v === k)?.[0];
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
-// The "+ Step" grid on the floating bar: every touchpoint, grouped by what it does.
-const STEP_GROUPS: [string, Kind[]][] = [
-  ['Start and end', ['start', 'goal']], ['Reach', ['ad', 'social', 'content', 'community']], ['Pages', ['page', 'form']],
-  ['Conversations', ['email', 'message', 'call']], ['Convert', ['booking', 'payment']], ['Behind the scenes', ['data', 'system', 'task']],
-];
 const SHORTCUTS: [string, string][] = [
   ['1 0', 'Add Start, Ad, Social, Page, Form, Email, Message, Call, Booking, Goal (1 to 0)'],
+  ['A', 'Add a step: after the selected card, already connected (as the + on the card); on a selected arrow, between its two ends; with nothing selected, on its own'],
+  ['↑ ↓', 'In the menu that adds a step: type to search, move through the steps, Enter adds the one marked, 1 to 0 add their kind, Esc closes it'],
+  ['Drag', 'A dot of a card onto another card, anywhere on it, draws an arrow; let go on the empty canvas to add a step there. Click an arrow, then drag one of its ends to another card to move it'],
   ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
@@ -156,7 +150,7 @@ function Editor() {
   const [toast, setToast] = useState<{ text: string; map?: boolean }>({ text: '' });
   const [busy, setBusy] = useState<Busy>(null);
   // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
-  const [focusReq, setFocusReq] = useState<{ id: string; at: number } | null>(null);
+  const [focusReq, setFocusReq] = useState<{ id: string; at: number; title?: boolean } | null>(null);
   // Claude runs through Claude Code on this computer, on the person's own subscription.
   const [claudeOn, setClaudeOn] = useState(() => localStorage.getItem('sitemap-studio:claude') !== 'off');
   const [claude, setClaude] = useState<{ connected: boolean; version?: string; local: boolean } | null>(null);
@@ -452,14 +446,37 @@ function Editor() {
     requestAnimationFrame(() => fitToRead(450));
   };
 
-  const onConnect = useCallback((c: Connection) => setEdges((es) => {
-    let label: string | undefined;
-    if (rf.getNode(c.source)?.type === 'decision') {
-      const given = es.filter((e) => e.source === c.source).map((e) => answerOf(e.label));
-      label = !given.includes('yes') ? 'Yes' : !given.includes('no') ? 'No' : undefined;
-    }
-    return addEdge(makeEdge({ ...c, label }), es);
-  }), [setEdges, rf]);
+  /*
+   * Connecting by hand. An arrow can be let go on a dot or anywhere on a card (the card's "body" handle, nodes.tsx): then
+   * it takes the side that faces the other card. A card is never joined to itself, and two cards get one arrow each way.
+   */
+  const [linking, setLinking] = useState(false); // an arrow is being dragged: the cards show they can take it
+  const rewiring = useRef<string | null>(null); // the arrow whose end is being dragged to another card
+  /** The two cards of a connection and the sides its arrow uses; null when it joins a card to itself or to nothing. */
+  const ends = (c: Connection) => {
+    const a = live.current.nodes.find((n) => n.id === c.source), b = live.current.nodes.find((n) => n.id === c.target);
+    if (!a || !b || a === b) return null;
+    const [out, into] = facing(a, b);
+    const side = (h: string | null | undefined, or: string) => (h && h !== 'body' ? h : or);
+    return { a, sourceHandle: side(c.sourceHandle, out), targetHandle: side(c.targetHandle, into) };
+  };
+  const canLink = useCallback((c: { source: string; target: string }) =>
+    c.source !== c.target && !live.current.edges.some((e) => e.id !== rewiring.current && e.source === c.source && e.target === c.target), []);
+  const onConnect = useCallback((c: Connection) => {
+    const to = ends(c);
+    if (!to) return;
+    if (!canLink(c)) return flash('These two are already connected.');
+    const edge = makeEdge({ source: c.source, target: c.target, sourceHandle: to.sourceHandle, targetHandle: to.targetHandle, label: to.a.type === 'decision' ? nextAnswer(live.current.edges, c.source) : undefined });
+    setEdges((es) => addEdge(edge, es));
+  }, [canLink, flash, setEdges]);
+  /** An end of an arrow put on another card: the arrow keeps its label, its dashes and its place in the list. */
+  const onReconnect = useCallback((old: { id: string }, c: Connection) => {
+    const to = ends(c);
+    if (to) setEdges((es) => es.map((e) => (e.id === old.id ? {
+      ...makeEdge({ id: e.id, source: c.source, target: c.target, sourceHandle: to.sourceHandle, targetHandle: to.targetHandle, label: typeof e.label === 'string' ? e.label : '', dashed: e.data?.dashed }),
+      selected: e.selected,
+    } : e)));
+  }, [setEdges]);
 
   const select = useCallback((id: string | null) => {
     setNodes((ns) => ns.map((n) => (n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
@@ -617,12 +634,67 @@ function Editor() {
     setActive(nid); // in the Feed the new email is the open step
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
-  const cardActions = useMemo(() => ({ addNextEmail, openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days } }),
-    [addNextEmail, openSite, openCalendar, openBudget, plan.currency, plan.days]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
   const addDecision = () => setEditing(addNode({ type: 'decision', data: { label: 'Yes or no?' } }));
+
+  /*
+   * The insert menu (Insert.tsx), wherever it is opened from. card: the step follows this card (its "+", or the bar
+   * with the card selected: then `choice` also offers "On its own"). drop: where an arrow dragged out of `card`, from
+   * its side `handle`, was let go on the canvas (`from`: where it started, in the window, so the arrow stays drawn while
+   * the menu is open). edge: the step goes on this arrow. None of them: the bar, on its own.
+   */
+  const [insert, setInsert] = useState<{ where: Where; opener?: HTMLElement; card?: string; choice?: boolean; handle?: string | null; drop?: { x: number; y: number }; from?: { x: number; y: number }; edge?: string } | null>(null);
+  const closeInsert = useCallback(() => setInsert(null), []);
+  /** What opened the menu closes it when pressed again. */
+  const openInsert = (next: NonNullable<typeof insert>) => { onPeekLeave(); setInsert((cur) => (cur?.opener && cur.opener === next.opener ? null : next)); };
+  const boxOf = (el: Element): Where => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const addAfter = useCallback((id: string, opener: HTMLElement) => openInsert({ where: boxOf(opener), opener, card: id }), []);
+  const addOnEdge = useCallback((id: string, opener: HTMLElement) => openInsert({ where: boxOf(opener), opener, edge: id }), []);
+  useEffect(() => setInsert(null), [view, site, cal]); // the menu belongs to the map: another view, a site board or a calendar closes it
+  // The card or the arrow the menu is about went away meanwhile (deleted, undone, another map): the menu goes too.
+  useEffect(() => {
+    if (insert && ((insert.card && !nodes.some((n) => n.id === insert.card)) || (insert.edge && !edges.some((e) => e.id === insert.edge)))) setInsert(null);
+  }, [insert, nodes, edges]);
+  /** An arrow let go on the empty canvas: the menu opens there, for a step at that point, connected. Let go on a card it cannot join, it says why. */
+  const onConnectEnd: OnConnectEnd = useCallback((ev, state) => {
+    setLinking(false);
+    if (state.toHandle) { if (!state.isValid && state.toNode?.id !== state.fromNode?.id) flash('These two are already connected.'); return; }
+    if (rewiring.current) return; // an end of an arrow let go on nothing goes back where it was
+    const at = 'changedTouches' in ev ? ev.changedTouches[0] : ev;
+    const under = document.elementFromPoint(at.clientX, at.clientY);
+    // Let go on the card it started from (a press on its "+" that slipped a few px): the click on the "+" opens the menu, not this.
+    if (!state.fromNode || !state.to || !under?.closest('.react-flow__renderer') || under.closest<HTMLElement>('.react-flow__node')?.dataset.id === state.fromNode.id) return;
+    openInsert({ where: { x: at.clientX, y: at.clientY }, card: state.fromNode.id, handle: state.fromHandle?.id, drop: state.to, from: rf.flowToScreenPosition(state.from) });
+  }, [flash]);
+  /** What the menu picked goes on the map: after its card, where the arrow was let go, on its arrow, or on its own. One undo step; the new card is selected, its name ready to be typed over. */
+  const insertPick = (pick: Pick, own: boolean) => {
+    const from = insert;
+    setInsert(null);
+    if (!from) return;
+    // The panel that opens for the new card slides the view, it does not fit it again: a big map would jump to its first cards, away from the new one.
+    atFit.current = fitPending.current = false;
+    const source = own ? undefined : from.card;
+    if (pick === 'next-email') return void (source && addNextEmail(source));
+    const id = crypto.randomUUID().slice(0, 8);
+    const card = (pick === 'decision' ? { id, type: 'decision', position: { x: 0, y: 0 }, data: { label: 'Yes or no?' } }
+      : { id, type: 'step', position: { x: 0, y: 0 }, data: { label: KINDS[pick].name, kind: pick, color: KIND_COLOR[pick] } }) as AppNode;
+    const { nodes: ns, edges: es } = live.current;
+    const next = from.edge ? insertOnEdge(ns, es, from.edge, card) : !source ? null : from.drop ? addAt(ns, es, source, from.handle, from.drop, card) : addNext(ns, es, source, card);
+    // Until its name is typed, Ctrl+Z in that field takes the new card back (the keyboard's `kept`).
+    const named = (nid: string) => { kept.current = nid; if (pick === 'decision') setEditing(nid); else setFocusReq({ id: nid, at: Date.now(), title: true }); };
+    if (!next) return from.edge || source ? undefined : named(pick === 'decision' ? addNode({ type: 'decision', data: card.data }) : addStep(pick)); // on its own, as the number keys add it
+    commit({ nodes: next.nodes.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })), edges: next.edges.map((e) => (e.selected ? { ...e, selected: false } : e)) });
+    named(id);
+    keepInView(id);
+  };
+  // The side each card's "+" is on: the way its arrows run (flow.ts: flowDir). Positions only matter through the map's shape.
+  const shape = useMemo(() => flowDir(nodes, []), [nodes]);
+  const flowsDown = useMemo(() => new Set(nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && flowDir(nodes, edges, n.id) === 'TB').map((n) => n.id)), [edges, shape, nodes.length]);
+  const cardActions = useMemo(() => ({ openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
+    [openSite, openCalendar, openBudget, plan.currency, plan.days, addAfter, flowsDown, insert]);
+  const edgeActions = useMemo(() => ({ insert: addOnEdge, adding: insert?.edge ?? null }), [addOnEdge, insert]);
   const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
   const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
 
@@ -743,13 +815,15 @@ function Editor() {
       return;
     }
     // Right after Keep, Ctrl+Z in that step's fields takes Claude's text back (the browser's own undo cannot: React set the value).
-    if (typing && mod && k === 'z' && !e.shiftKey && kept.current && el.closest('[data-step]')?.getAttribute('data-step') === kept.current) {
+    // The same right after a card was added from the insert menu: its name has the cursor, and Ctrl+Z there takes the card back.
+    if (typing && mod && k === 'z' && !e.shiftKey && kept.current && (el.closest('[data-step]')?.getAttribute('data-step') ?? el.closest<HTMLElement>('.react-flow__node')?.dataset.id) === kept.current) {
       e.preventDefault();
       kept.current = null;
       travel('undo');
       return;
     }
     if (typing) { if (e.key === 'Escape') (el as HTMLElement).blur(); return; }
+    if (insert && e.key === 'Escape') return setInsert(null); // the menu without the cursor in it (a phone)
     if (mod && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 'redo' : 'undo'); return; }
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
     if (mod && k === 'd') { e.preventDefault(); duplicate(); return; }
@@ -784,6 +858,12 @@ function Editor() {
     if (k === 'v') return setTool('select');
     if (k === 'h') return setTool('hand');
     if (KIND_HOTKEY.has(e.key)) return addStep(KIND_HOTKEY.get(e.key)!);
+    if (k === 'a') {
+      e.preventDefault(); // the key must not land in the search field it opens
+      // The same "+" a click would press: on the selected arrow, on the selected card, else the bar's.
+      const plus = edge ? `.react-flow__edge-toolbar[data-id="${CSS.escape(edge.id)}"] .ed-plus` : node?.type === 'step' || node?.type === 'decision' ? `.react-flow__node[data-id="${CSS.escape(node.id)}"] .add-next` : '';
+      return void (document.querySelector<HTMLElement>(plus || '.fb-step') ?? document.querySelector<HTMLElement>('.fb-step'))?.click();
+    }
     if (k === 'd') { e.preventDefault(); return addDecision(); } // the key must not land in the text it opens
     if (k === 'l') { e.preventDefault(); return addLane(); }
     if (k === 'n') { e.preventDefault(); return addNote(); }
@@ -825,7 +905,7 @@ function Editor() {
    * direct: "Write all" fills empty pieces straight away (nothing of the person's is there to replace; undo covers it).
    */
   const [draft, setDraft] = useState<Draft | null>(null);
-  const kept = useRef<string | null>(null); // the step Claude's text was just kept on: Ctrl+Z in its fields undoes the Keep
+  const kept = useRef<string | null>(null); // the step Claude's text was just kept on, or the card just added: Ctrl+Z in its fields undoes that
   const runWrite = async (id: string, instruction = '', opts: WriteOpts & { direct?: boolean } = {}) => {
     if (needKey() || busy) return false;
     const variants = opts.variants ?? /\b3 variants\b/i.test(instruction);
@@ -1079,6 +1159,7 @@ function Editor() {
       ariaLabel: `Arrow from ${nameOf(e.source)} to ${nameOf(e.target)}${e.label ? `, ${e.label}` : ''}`,
       className: focusId ? (lit.has(e.id) ? 'lit' : 'dim') : undefined,
       data: { dashed: !!e.data?.dashed, full: typeof e.label === 'string' ? e.label : undefined },
+      reconnectable: !!e.selected, // the ends of a selected arrow can be put on another card (Edge.tsx draws the two grips)
     }));
     shownEdges.sort((a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id)));
     /*
@@ -1188,7 +1269,7 @@ function Editor() {
     setFocusReq({ id, at: Date.now() });
   };
   const inPlace = useMemo(() => ({
-    editing, edit: setEditing, patch: (id: string, data: { label?: string; text?: string }) => patchData(id, data),
+    editing, edit: setEditing, patch: (id: string, data: { label?: string; text?: string }) => { if (kept.current === id) kept.current = null; patchData(id, data); },
     grow: (id: string, height: number) => setNodes((ns) => ns.map((n) => (n.id === id && (n.height ?? 0) < height ? { ...n, height } : n))),
   }), [editing, patchData, setNodes]);
   // A piece no longer picked (deleted, undone, another one clicked) closes its text.
@@ -1232,6 +1313,7 @@ function Editor() {
     <AiConnected.Provider value={claudeOn && !!claude?.connected}>
     <OrderContext.Provider value={orderMap}>
     <CardActions.Provider value={cardActions}>
+    <EdgeActions.Provider value={edgeActions}>
     <EditorContext.Provider value={editor}>
       <div className="app">
         <header className="bar">
@@ -1300,12 +1382,14 @@ function Editor() {
 
         <main className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
-            <div ref={canvasRef} onWheelCapture={() => { atFit.current = false; }}
-              onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+            <div ref={canvasRef} onWheelCapture={() => { atFit.current = false; setInsert(null); }}
+              onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
               <InPlace.Provider value={inPlace}>
               <ReactFlow
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false}
-                onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
+                onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={canLink}
+                onConnectStart={() => { onPeekLeave(); setLinking(true); }} onConnectEnd={onConnectEnd} connectOnClick={false /* a stray click on a dot would turn the next click on any card into an arrow */}
+                onReconnect={onReconnect} onReconnectStart={(_, e) => { rewiring.current = e.id; }} onReconnectEnd={() => { rewiring.current = null; }}
                 onNodesDelete={(gone) => {
                   // Pages left behind keep a place: under the page above the deleted one, or on their own when a home goes.
                   const ids = new Set(gone.map((g) => g.id));
@@ -1327,7 +1411,7 @@ function Editor() {
                   else if (n.type !== 'step') setEditing(n.id);
                 }}
                 panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
-                onNodeMouseEnter={onPeekEnter} onNodeMouseLeave={onPeekLeave} onMoveStart={(e) => { onPeekLeave(); if (e) atFit.current = false; }}
+                onNodeMouseEnter={(e, n) => { if (!linking) onPeekEnter(e, n); }} onNodeMouseLeave={onPeekLeave} onMoveStart={(e) => { onPeekLeave(); if (e) { atFit.current = false; setInsert(null); } }}
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
                 zoomOnScroll={false}
@@ -1354,22 +1438,11 @@ function Editor() {
                     <BarButton icon={MousePointer2} name="Select" label="Select: drag draws a box" hint="V" active={tool === 'select'} onClick={() => setTool('select')} />
                     <BarButton icon={Hand} name="Hand" label="Hand: drag moves the map" hint="H" active={tool === 'hand'} onClick={() => setTool('hand')} />
                     <BarSep />
-                    <Popover className="up step-menu" align="center" trigger="tool fb-step" title="Add a step" label={<><Plus size={16} strokeWidth={2.1} /> Step</>}>
-                      {(close) => (
-                        <div className="step-grid">
-                          {STEP_GROUPS.map(([group, kinds]) => (
-                            <section key={group}>
-                              <span className="pop-label">{group}</span>
-                              {kinds.map((k) => (
-                                <button key={k} role="menuitem" className="step-tile" style={{ '--a': COLORS[KIND_COLOR[k]] } as React.CSSProperties} onClick={() => { close(); addStep(k); }}>
-                                  <KindChip kind={k} size={14} /><span>{KINDS[k].name}</span>{hotkeyOf(k) && <kbd>{hotkeyOf(k)}</kbd>}
-                                </button>
-                              ))}
-                            </section>
-                          ))}
-                        </div>
-                      )}
-                    </Popover>
+                    {/* With one card selected the menu offers the step after it, connected, or on its own. */}
+                    <button className={`tool fb-step${insert && !insert.edge && (!insert.card || insert.choice) ? ' on' : ''}`} aria-label="Add a step" aria-haspopup="dialog" aria-expanded={!!insert && !insert.edge && (!insert.card || !!insert.choice)}
+                      onClick={(e) => openInsert({ where: { ...boxOf(e.currentTarget.closest('.floatbar') ?? e.currentTarget), above: true }, opener: e.currentTarget, card: node?.type === 'step' || node?.type === 'decision' ? node.id : undefined, choice: true })}>
+                      <Plus size={16} strokeWidth={2.1} /> Step<span className="tip">Add a step<kbd>A</kbd></span>
+                    </button>
                     <BarButton icon={Diamond} name="Decision" label="Add a decision" hint="D" onClick={addDecision} />
                     <BarButton icon={StickyNote} name="Sticky note" label="Add a sticky note" hint="N" onClick={addNote} />
                     <BarButton icon={Rows3} name="Lane" label="Add a lane" hint="L" onClick={addLane} />
@@ -1400,7 +1473,7 @@ function Editor() {
                     {pick.type === 'decision' && (
                       <>
                         <Popover className="ib-arrows" trigger="ghost small" label={<><GitBranch size={13} /> Arrows <span className="num">{edges.filter((e) => e.source === pick.id || e.target === pick.id).length}</span></>}>
-                          {() => <div className="detail ib-flow"><Connections id={pick.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></div>}
+                          {() => <div className="detail ib-flow"><Connections id={pick.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onInsert={addOnEdge} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></div>}
                         </Popover>
                         <label className="ib-rate" title="For the simulation: the share of people who answer Yes. Empty uses the example number.">
                           Yes
@@ -1495,7 +1568,7 @@ function Editor() {
                     <hr className="se-divider" />
                     <Tabs value={tab} onChange={setTab}
                       items={node.data.kind === 'start' ? PANEL_TABS.filter(([v]) => v !== 'sim') : PANEL_TABS} />
-                    {tab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
+                    {tab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onInsert={addOnEdge} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
                     {tab === 'sim' && <SimTab node={node} nodes={nodes} edges={edges} plan={plan} onData={(patch) => patchData(node.id, patch)} simOn={simOn} onSim={() => setView('sim')} />}
                     {tab === 'style' && (
                       <section className="d-style">
@@ -1577,6 +1650,17 @@ function Editor() {
             </div>
           </div>
         )}
+        {insert && (view === 'map' || view === 'sim') && !site && !cal && (() => {
+          const on = insert.edge ? edges.find((e) => e.id === insert.edge) : undefined;
+          const piece = (id?: string) => { const n = nodes.find((x) => x.id === id); return n?.type === 'step' || n?.type === 'decision' ? n : undefined; };
+          const name = (n?: ReturnType<typeof piece>) => n?.data.label.replace(/\s+/g, ' ').trim() || 'Untitled';
+          const src = piece(on ? on.source : insert.card);
+          return <>
+            {insert.from && <svg className="ins-ghost" aria-hidden="true"><line x1={insert.from.x} y1={insert.from.y} x2={insert.where.x} y2={insert.where.y} /><circle cx={insert.where.x} cy={insert.where.y} r={4} /></svg>}
+            <InsertMenu where={insert.where} opener={insert.opener} choice={insert.choice} onto={on && name(piece(on.target))}
+            after={src && { name: name(src), kind: src.type === 'step' ? src.data.kind : 'decision' }} onPick={insertPick} onClose={closeInsert} />
+          </>;
+        })()}
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
         {keysOpen && (
           <div className="modal-back" onClick={() => setKeysOpen(false)}>
@@ -1593,6 +1677,7 @@ function Editor() {
         {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal)) && <div className="toast" role="status">{toast.text}</div>}
       </div>
     </EditorContext.Provider>
+    </EdgeActions.Provider>
     </CardActions.Provider>
     </OrderContext.Provider>
     </AiConnected.Provider>
@@ -1619,6 +1704,8 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   const { x, y, zoom } = useViewport();
   const far = zoom < FAR;
   useEffect(() => { document.querySelector('.canvas')?.classList.toggle('zoomed-out', far); }, [far]);
+  // The dots and the "+" of a card keep their size on screen down to 50% zoom (insert.css: --grow).
+  useEffect(() => { document.querySelector<HTMLElement>('.canvas')?.style.setProperty('--grow', String(Math.min(2, Math.max(1, 1 / zoom)))); }, [zoom]);
   if (!far) return null;
   const taken: { l: number; t: number; r: number; b: number }[] = [];
   const names: { id: string; left: number; top: number; label: string; color: string }[] = [];
@@ -1652,32 +1739,26 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   );
 }
 
-function Connections({ id, nodes, edges, onPick, onConnect, onEdit, onRemove }: {
-  id: string; nodes: AppNode[]; edges: AppEdge[]; onPick: (id: string) => void; onConnect: (c: Connection) => void;
+function Connections({ id, nodes, edges, onPick, onConnect, onInsert, onEdit, onRemove }: {
+  id: string; nodes: AppNode[]; edges: AppEdge[]; onPick: (id: string) => void; onConnect: (c: Connection) => void; onInsert: (edge: string, opener: HTMLElement) => void;
   onEdit: (id: string, patch: { label?: string; dashed?: boolean }) => void; onRemove: (id: string) => void;
 }) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const piece = (nid: string) => { const n = byId.get(nid); return n && (n.type === 'step' || n.type === 'decision') ? n : null; };
   const from = edges.filter((e) => e.target === id && piece(e.source));
   const to = edges.filter((e) => e.source === id && piece(e.target));
-  // The keyboard way to draw an arrow: pick where this piece leads. It leaves and enters on the sides that face each other.
-  const facing = (s: string, t: string): Connection => {
-    const a = byId.get(s)!.position, b = byId.get(t)!.position;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const [sh, th] = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? ['r', 'l'] : ['l', 'r']) : dy >= 0 ? ['b', 't'] : ['t', 'b'];
-    return { source: s, target: t, sourceHandle: sh, targetHandle: th };
-  };
+  // The keyboard way to draw an arrow: pick where this piece leads. It leaves and enters on the sides that face each other (the app's onConnect picks them).
   const targets = nodes.filter((n): n is Extract<AppNode, { type: 'step' | 'decision' }> => (n.type === 'step' || n.type === 'decision') && n.id !== id && !to.some((e) => e.target === n.id));
   const connect = targets.length > 0 && (
     <label className="connect-to">
       <span>Add an arrow to</span>
-      <select value="" onChange={(e) => e.target.value && onConnect(facing(id, e.target.value))}>
+      <select value="" onChange={(e) => e.target.value && onConnect({ source: id, target: e.target.value, sourceHandle: null, targetHandle: null })}>
         <option value="">Choose a piece…</option>
         {targets.map((n) => <option key={n.id} value={n.id}>{n.data.label.replace(/\s+/g, ' ')}</option>)}
       </select>
     </label>
   );
-  if (!from.length && !to.length) return <section><p className="d-empty">Not connected yet. Drag from a dot on the card to another piece, or pick one here.</p>{connect}</section>;
+  if (!from.length && !to.length) return <section><p className="d-empty">Not connected yet. Drag from a dot on the card onto another card, press its + for the next step, or pick a card here.</p>{connect}</section>;
   const row = (e: AppEdge, other: string, outgoing = false) => {
     const n = piece(other)!;
     const color = n.type === 'step' ? COLORS[n.data.color] : COLORS.yellow;
@@ -1703,6 +1784,8 @@ function Connections({ id, nodes, edges, onPick, onConnect, onEdit, onRemove }: 
             </select>
             <button className={`ghost small${e.data?.dashed ? ' on' : ''}`} aria-pressed={!!e.data?.dashed} title="A loop back: drawn dashed"
               onClick={() => onEdit(e.id, { dashed: !e.data?.dashed })}>Loop</button>
+            {/* The keyboard way to the "+" on the arrow: a step between this piece and that one. */}
+            <button className="ghost icon small" aria-label={`Add a step on the arrow to ${name}`} title="Add a step on this arrow" onClick={(ev) => onInsert(e.id, ev.currentTarget)}><Plus size={13} /></button>
             <button className="ghost icon small" aria-label={`Remove the arrow to ${name}`} onClick={() => onRemove(e.id)}><X size={13} /></button>
           </div>
         )}
