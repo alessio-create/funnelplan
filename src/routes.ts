@@ -13,7 +13,7 @@ export type Pt = { x: number; y: number };
 export type Side = 't' | 'r' | 'b' | 'l';
 /** A card or a decision: an end of arrows, and something no arrow may pass behind. diamond: a decision, whose edge slopes away from its tips. */
 export type Box = { id: string; x: number; y: number; w: number; h: number; diamond?: boolean };
-/** tree: a site's tree line, which keeps the middle of the side and may share its trunk. label: the width of its label in px. */
+/** tree: a site's tree line: those of one page leave it from one point and share their trunk. label: the width of its label in px. */
 export type Arrow = { id: string; source: string; target: string; sourceSide: Side; targetSide: Side; tree?: boolean; label?: number };
 /** points: from port to port, corner by corner. label: the middle of the stretch the label sits on. soft: per corner, the share of its natural bend a curve may take. */
 export type Route = { points: Pt[]; label: Pt; soft: number[] };
@@ -87,9 +87,11 @@ function ends(boxes: Map<string, Box>, list: Box[], arrows: Arrow[], gap: number
   for (const a of whole) {
     const [s, t] = [a.sourceSide, a.targetSide];
     if (a.tree || DIR[s].x + DIR[t].x || DIR[s].y + DIR[t].y) continue;
-    const run = other(axisOf(s));
+    const [go, run] = [axisOf(s), other(axisOf(s))];
+    const [here, there] = [anchor(boxes.get(a.source)!, s), anchor(boxes.get(a.target)!, t)];
+    if ((there[go] - here[go]) * DIR[s][go] <= 0) continue; // the target is not ahead: the line turns anyway
     const [from, to] = [`${a.id} true`, `${a.id} false`];
-    const d = anchor(boxes.get(a.target)!, t)[run] + offset.get(to)! - anchor(boxes.get(a.source)!, s)[run] - offset.get(from)!;
+    const d = there[run] + offset.get(to)! - here[run] - offset.get(from)!;
     if (d && Math.abs(offset.get(to)! - d) <= free.get(to)!) offset.set(to, offset.get(to)! - d);
     else if (d && Math.abs(offset.get(from)! + d) <= free.get(from)!) offset.set(from, offset.get(from)! + d);
   }
