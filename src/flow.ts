@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, compact, hasSections, makeEdge, sitePages, toSections, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, channelName, compact, hasSections, makeEdge, ownLabel, sitePages, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -130,7 +130,8 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
  * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
  * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
  * sections 41, a home's standard pages 30, "Leads in" and what fires (one row for both) 32, the status chips 34, the
- * latest comment 56; the start card 50.
+ * latest comment 56; a channel's posts line 32; the start card 50. A channel shows its own label as its description
+ * when it has none.
  * Too small an estimate made cards overlap.
  */
 export function estimateHeight(n: AppNode): number {
@@ -139,8 +140,11 @@ export function estimateHeight(n: AppNode): number {
   const d = n.data;
   if (d.kind === 'start') return 50;
   const lines = (text: string, perLine: number, max: number) => Math.min(max, Math.max(1, Math.ceil(text.length / perLine)));
-  let h = 66 + (lines(d.label, 22, 3) - 1) * 18;
-  if (d.note) h += 10 + lines(d.note, 40, 3) * 19;
+  const channel = !!trafficOf(d.kind);
+  const desc = d.note || (channel ? ownLabel(d) : '');
+  let h = 66 + (lines(channel ? channelName(d) : d.label, 22, 3) - 1) * 18;
+  if (desc) h += 10 + lines(desc, 40, 3) * 19;
+  if (channel) h += 32;
   if (d.sections?.length && hasSections(d.kind)) h += 41;
   if (d.site?.standard?.length && hasSections(d.kind)) h += 30;
   if (d.fires?.length || capturesLead(n)) h += 32;

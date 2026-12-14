@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
 import {
-  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, sitePages, stepText, takesContent, wordsOf,
+  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
   type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { emailChain } from './flow.ts';
 import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
-import { KINDS } from './nodes.tsx';
+import { CardActions, KINDS } from './nodes.tsx';
 import { PagePreview } from './Feed.tsx';
 import { SectionEditor } from './Site.tsx';
 
@@ -69,6 +69,7 @@ export function AutoText({ value, onChange, placeholder, className, onKeyDown, l
  */
 export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
   const x = useContext(EditorContext)!;
+  const { openCalendar } = useContext(CardActions);
   const { id, data: d } = node;
   const set = (patch: Partial<StepData> & { label?: string }) => x.onData(id, patch);
   const root = useRef<HTMLDivElement>(null);
@@ -113,6 +114,12 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
+      {/* A channel's posts live on its calendar: the way in, with how many there are and the next one. */}
+      {trafficOf(d.kind) && (
+        <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
+          <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
+        </button>
+      )}
 
       {(content || hasSections(d.kind)) && (
         <section className="se-content" onKeyDown={ctrlEnter} aria-label="Content">

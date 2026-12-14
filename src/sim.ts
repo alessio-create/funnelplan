@@ -1,4 +1,4 @@
-import { answerOf, capturesLead, isThankYou, needsLead, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
+import { answerOf, capturesLead, isThankYou, needsLead, postsInWindow, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
 import { bench, type Bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 
@@ -28,7 +28,10 @@ export const EXAMPLE_DAYS: Record<Kind, number> = {
 };
 export const EXAMPLE_YES = 0.5;
 
-export type SimParams = { people: number; days: number; seed?: number; niche?: Niche };
+/** start: the first day of the plan's window (today when unset): the posts a calendar has inside the window are the ones counted. */
+export type SimParams = { people: number; days: number; seed?: number; niche?: Niche; start?: string };
+/** The plan's window, as `reachOf` reads it: its first day and its length. */
+export type Window = Pick<Plan, 'start' | 'days'>;
 export type Hop = { edge: string; from: string; to: string; t0: number; t1: number };
 /**
  * start: the piece the person entered at (with sources, the source they came from). lead: the day they left their
@@ -105,10 +108,14 @@ const field = (own: number | undefined, b: Bench | undefined): Field => (own !==
  * What a step brings in over the window. Views = paid + organic:
  *   paid: budget / CPM x 1,000; or, bought by the click (search), clicks = budget / CPC and views = clicks / rate;
  *   organic: posts x views per post; with no posts, `views` alone (people reached once).
+ * The posts are the number the person typed; with none typed, the posts on the channel's calendar dated inside the
+ * plan's window (`win`). calendar: how many those are. An ad is planned by its budget: its calendar adds no views.
  * Clicks = views x the step's rate. byClick: the cost in use is a CPC. Each number says where it comes from.
  */
-export function reachOf(n: StepNode, niche: Niche = 'all') {
+export function reachOf(n: StepNode, niche: Niche = 'all', win?: Window) {
   const r = n.data.reach ?? {};
+  const calendar = reachMode(n.data.kind) === 'posts' ? postsInWindow(n.data, win).length : 0;
+  const posts = r.posts ?? calendar;
   const platform = platformOf(n.data)?.id;
   const rate = rateOf(n, niche);
   const cpm = bench('cpm', { platform, niche });
@@ -123,8 +130,8 @@ export function reachOf(n: StepNode, niche: Niche = 'all') {
   // clicks until the number is typed. Further down the journey an example rate is allowed, and marked.
   const click = rate.from === 'example' ? 0 : rate.value;
   const paid = !budget || !price ? 0 : byClick ? (click > 0 ? paidClicks / click : 0) : (budget / price) * 1000;
-  const organic = r.posts ? r.posts * (perPost?.value ?? 0) : r.views ?? 0;
-  return { byClick, cost, perPost, rate, rateGap: rate.from === 'example', paid, organic, views: paid + organic, clicks: (byClick ? paidClicks : paid * click) + organic * click, spend: budget };
+  const organic = posts ? posts * (perPost?.value ?? 0) : r.views ?? 0;
+  return { byClick, cost, perPost, rate, rateGap: rate.from === 'example', paid, organic, views: paid + organic, clicks: (byClick ? paidClicks : paid * click) + organic * click, spend: budget, calendar };
 }
 
 /** Small seeded random generator, so the same map always tells the same story. */
@@ -177,17 +184,17 @@ const afterClick = (g: Graph, id: string): AppEdge[] => {
  * click any of its emails: each email is clicked by its rate of the people who have not clicked yet.
  * share: of those clickers, the part that clicks at each email. emails: how many emails the sequence has.
  */
-function source(g: Graph, n: StepNode, niche: Niche) {
-  const r = reachOf(n, niche);
+function source(g: Graph, n: StepNode, niche: Niche, win?: Window) {
+  const r = reachOf(n, niche, win);
   if (!inSequence(g, n.id)) return { views: r.views, clicks: r.clicks, share: [1], emails: 1 };
   let left = 1;
   const share = sequenceFrom(g, n.id).map((id) => { const x = rateOf(g.byId.get(id)!, niche); const rate = x.from === 'example' ? 0 : x.value; const part = left * rate; left *= 1 - rate; return part; });
   return { views: r.views, clicks: r.views * (1 - left), share: share.map((x) => x / (1 - left || 1)), emails: share.length };
 }
 /** A channel's views and clicks over the window as the simulation counts them (a sequence's clicks included). */
-export const sourceOf = (n: StepNode, nodes: AppNode[], edges: AppEdge[], niche: Niche = 'all') => source(graph(nodes, edges), n, niche);
+export const sourceOf = (n: StepNode, nodes: AppNode[], edges: AppEdge[], niche: Niche = 'all', win?: Window) => source(graph(nodes, edges), n, niche, win);
 
-export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, seed = 7, niche = 'all' }: SimParams): SimResult {
+export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, seed = 7, niche = 'all', start }: SimParams): SimResult {
   const pieces = nodes.filter(isPiece);
   const g = graph(nodes, edges);
   const { byId, out } = g;
@@ -203,13 +210,13 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   const { lists, gated, captures } = leadSteps(nodes, edges);
   const onArrival = new Set([...captures].filter((id) => isThankYou(byId.get(id))));
 
-  // The sources: steps whose budget or posts bring views in. Their clickers are the crowd.
+  // The sources: steps whose budget or posts (typed, or on their calendar) bring views in. Their clickers are the crowd.
   const seen = new Map<string, number>();
   const clicks = new Map<string, number>();
   const sources: { id: string; share: number[] }[] = [];
   for (const n of pieces) {
-    if (n.type !== 'step' || !n.data.reach || !REACH_KINDS.includes(n.data.kind)) continue;
-    const s = source(g, n, niche);
+    if (n.type !== 'step' || (!n.data.reach && !n.data.posts?.length) || !REACH_KINDS.includes(n.data.kind)) continue;
+    const s = source(g, n, niche, { start, days });
     if (!(s.views > 0)) continue;
     seen.set(n.id, s.views);
     clicks.set(n.id, s.clicks);
