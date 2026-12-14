@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
+  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, monthDays, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
   type AppNode, type Kind, type Post, type StepData, type StepNode,
 } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
@@ -103,6 +103,13 @@ test('posts laid on a calendar: a known id changes that post, the rest are added
   assert.deepEqual(have, [{ id: 'a', date: '2026-12-16', title: 'Five mistakes', format: 'reel', body: 'Script' }], 'the list given is not changed');
   const full = Array.from({ length: 400 }, (_, i) => ({ id: `p${i}`, date: '2026-12-16', title: '' }));
   assert.deepEqual(mergePosts(full, [{ date: '2026-12-17', title: 'One too many' }, { id: 'p3', title: 'Renamed' }]).skipped, 1, 'the 401st is skipped; a change still lands');
+});
+
+test('a month shows whole weeks, Monday first', () => {
+  const dec = monthDays('2026-12-01');
+  assert.deepEqual([dec[0], dec[1], dec.at(-1), dec.length], ['2026-11-30', '2026-12-01', '2027-01-03', 35]);
+  assert.deepEqual([monthDays('2027-02-01')[0], monthDays('2027-02-01').length], ['2027-02-01', 28], 'February 2027 starts on a Monday and fills four weeks');
+  assert.equal(monthDays('2026-08-01').length, 42, 'a month across six weeks');
 });
 
 test('a calendar in a few words, for the card', () => {

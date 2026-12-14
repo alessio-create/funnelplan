@@ -107,6 +107,12 @@ export function postsInWindow(d: { posts?: Post[] }, plan?: Pick<Plan, 'start' |
   const w = planWindow(plan, today);
   return d.posts.filter((p) => p.date >= w.start && p.date <= w.last);
 }
+/** The days a month's grid shows, from the first of the month given: whole weeks, Monday first, the days of the months around it included. */
+export function monthDays(first: string): string[] {
+  const lead = (dateOf(first).getDay() + 6) % 7;
+  const inMonth = new Date(dateOf(first).getFullYear(), dateOf(first).getMonth() + 1, 0).getDate();
+  return Array.from({ length: Math.ceil((lead + inMonth) / 7) * 7 }, (_, i) => addDays(first, i - lead));
+}
 /** A day in two words, as the calendar and the cards say it: "Tue 16". */
 export const dayLabel = (day: string) => `${dateOf(day).toLocaleDateString('en-US', { weekday: 'short' })} ${dateOf(day).getDate()}`;
 /** A calendar in a few words: "12 posts · next Tue 16" (the first post from today on), "3 posts" when none is ahead, "No posts yet". */

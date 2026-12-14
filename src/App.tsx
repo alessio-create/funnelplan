@@ -38,7 +38,8 @@ import Overview, { Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Simulation tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
-import { capturesLead, postsInWindow } from './model.ts';
+import { capturesLead, postsInWindow, trafficOf } from './model.ts';
+import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
 
@@ -61,6 +62,7 @@ const SHORTCUTS: [string, string][] = [
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
+  ['← → ↑ ↓', 'In a calendar (Enter or a double-click on a channel card opens it): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
 ];
 // The four ways to look at a map: one switch in the middle of the top bar.
 const VIEWS = [['plan', 'Plan', Target, 'P'], ['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
@@ -415,6 +417,15 @@ function Editor() {
     if (from === 'feed') { setView('feed'); setActive(id); setFocusReq({ id, at: Date.now() }); }
     else setTimeout(() => focus(id), 60);
   };
+  /*
+   * The editorial calendar of a channel (an ad, social, content): it lies over the view it was opened from, so Back shows
+   * that view again. It edits the posts on the channel's card through the same updates, so undo and the shared map cover it.
+   */
+  const [cal, setCal] = useState<string | null>(null);
+  const calStep = cal ? nodes.find((n) => n.id === cal && n.type === 'step' && trafficOf(n.data.kind)) : undefined;
+  useEffect(() => { if (cal && !calStep) setCal(null); }, [cal, calStep]);
+  useEffect(() => setCal(null), [view]);
+  const openCalendar = useCallback((id: string) => { onPeekLeave(); setCal(id); }, []);
   /** A page added on the site board is a card on the map, under its parent; a library kind arrives with its sections in the site's industry words. */
   const addSitePage = (parentId: string, kind?: string) => {
     const ns = live.current.nodes;
@@ -456,7 +467,7 @@ function Editor() {
     setEdges(next.edges);
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
-  const cardActions = useMemo(() => ({ addNextEmail, openSite }), [addNextEmail, openSite]);
+  const cardActions = useMemo(() => ({ addNextEmail, openSite, openCalendar }), [addNextEmail, openSite, openCalendar]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
@@ -558,6 +569,7 @@ function Editor() {
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
     if (mod && k === 'd') { e.preventDefault(); duplicate(); return; }
     if (mod || e.altKey) return;
+    if (cal) { if (e.key === 'Escape' && keysOpen) setKeysOpen(false); return; } // the calendar has its own keys; the map's would act behind it
     if (site) {
       if (e.key === 'Escape') { if (keysOpen) setKeysOpen(false); else if (site.picker) setSite({ ...site, picker: false }); else if (site.page) setSite({ ...site, page: null }); else closeSite(); return; }
       if (e.key === '/') { e.preventDefault(); siteAsk.current?.focus(); return; }
@@ -567,6 +579,7 @@ function Editor() {
       return; // the journey's shortcuts would act on the map behind the board
     }
     if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && hasSections(node.data.kind) && !el.closest('button, a')) return openSite(node.id);
+    if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && trafficOf(node.data.kind) && !el.closest('button, a')) return openCalendar(node.id);
     if (e.key === 'Enter' && view === 'map' && node && (node.type === 'decision' || node.type === 'lane' || node.type === 'note') && !el.closest('button, a')) { e.preventDefault(); return setEditing(node.id); }
     if (e.key === 'Escape') { setKeysOpen(false); select(null); return; }
     if (e.key === '?') { setKeysOpen((o) => !o); return; }
@@ -1044,6 +1057,7 @@ function Editor() {
                 onNodeClick={(_, n) => { onPeekLeave(); if (n.type === 'step') keepInView(n.id); }}
                 onNodeDoubleClick={(_, n) => {
                   if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id);
+                  else if (n.type === 'step' && trafficOf(n.data.kind)) openCalendar(n.id);
                   else if (n.type !== 'step') setEditing(n.id);
                 }}
                 panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
@@ -1194,6 +1208,12 @@ function Editor() {
             <SiteBoard nodes={nodes} view={site} setView={setSite} onData={patchData} onBack={closeSite}
               onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
               onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
+              undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
+          )}
+
+          {cal && calStep && (
+            <CalendarBoard step={calStep.id} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
+              from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
@@ -1359,7 +1379,7 @@ function Editor() {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
         })()}
-        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site)) && <div className="toast" role="status">{toast.text}</div>}
+        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal)) && <div className="toast" role="status">{toast.text}</div>}
       </div>
     </EditorContext.Provider>
     </CardActions.Provider>
