@@ -1,4 +1,4 @@
-import type { Currency, MapDoc, Niche } from './model.ts';
+import { capturesLead, type Currency, type MapDoc, type Niche } from './model.ts';
 import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
@@ -68,6 +68,10 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   if (f.rows.length) {
     lines.push(`Totals: views ${count(f.total.views)}; clicks ${count(f.total.clicks)}; reach the goal ${count(f.total.reached)}; cost ${money(f.total.cost, cur)}${f.total.perResult === null ? '' : `; cost per result ${money(f.total.perResult, cur)}`}`);
     if (f.target !== null) lines.push(`Against the target of ${count(f.target)}: ${f.short ? `short by ${count(f.short)}` : 'on track'}`);
+    const at = doc.nodes.filter((n) => capturesLead(n)).map((n) => (n.data as { label: string }).label);
+    lines.push(at.length
+      ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`
+      : 'Leads: 0. No step captures a contact yet (a form, a booking, a payment or a thank-you page).');
   }
 
   const taken = new Set(channels.map((n) => n.id));

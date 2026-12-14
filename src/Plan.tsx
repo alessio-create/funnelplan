@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, compact, makeEdge,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -55,7 +55,7 @@ export default function PlanView(p: Props) {
 
   // Run again only when a number the simulation reads changes, not on every word typed elsewhere.
   const key = JSON.stringify([niche, days,
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed])]);
   const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche }), [key]);
   const f = useMemo(() => forecast(result, nodes, plan), [result, plan.target]);
@@ -170,6 +170,8 @@ export default function PlanView(p: Props) {
                     <span className="kind">{KINDS[n.data.kind].name}{brand ? ` · ${brand}` : ''}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
+                    <Out label="Leads" value={row && row.clicks > 0 && !needsLead(n) ? count(row.leads) : '–'}
+                      how={needsLead(n) ? 'A list you own: its people are leads already, so it makes no new ones' : `Of its clicks, the people who leave their contact within ${days} days: at a form, a booking, a payment or a thank-you page`} />
                     <Out label="Reach the goal" value={row && row.clicks > 0 ? count(row.reached) : '–'} how={`Of its clicks, the people who get to the goal within ${days} days`} />
                     <Out label="Cost per result" value={row && row.perResult !== null ? money(row.perResult, cur) : '–'} how="Budget / people who reach the goal" />
                   </ReachFields>
@@ -190,6 +192,7 @@ export default function PlanView(p: Props) {
               <dl className="rf-out">
                 <Out label="Views" value={count(total.views)} />
                 <Out label="Clicks" value={count(total.clicks)} />
+                <Out label="Leads" value={count(total.leads)} how="The people who leave their contact: only they can get an email, a message or a call" />
                 <Out label="Reach the goal" value={count(total.reached)} />
                 <Out label="Cost" value={money(total.cost, cur)} />
                 <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
@@ -220,6 +223,7 @@ export default function PlanView(p: Props) {
                     {n.type === 'step' ? <KindChip kind={n.data.kind} emoji={n.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}
                     <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
                     <span className="kind">{n.type === 'step' ? KINDS[n.data.kind].name : 'Decision'}</span>
+                    {capturesLead(n) && <span className="leads-in" title="People leave their contact here and become leads"><UserPlus size={11} /> leads in</span>}
                   </div>
                   <RateDays node={n} niche={niche} onData={(patch) => p.onData(n.id, patch)} />
                 </li>

@@ -1,4 +1,5 @@
-import { answerOf, isWritten, takesContent, treeLinks, type AppEdge, type AppNode, type Kind } from './model.ts';
+import { answerOf, isThankYou, isWritten, takesContent, treeLinks, type AppEdge, type AppNode, type Kind } from './model.ts';
+import { leadSteps } from './sim.ts';
 
 /*
  * Map health: the checks a strategist would run on a journey before trusting it.
@@ -84,6 +85,34 @@ export function checkMap(nodes: AppNode[], edges: AppEdge[]): Health {
   }
   const unreachable = pieces.filter((n) => !seen.has(n.id) && !loose.includes(n));
   add('medium', `${unreachable.length} ${unreachable.length === 1 ? 'piece' : 'pieces'} can't be reached`, 'They only point at each other in a closed loop: no path from an entry leads in.', unreachable);
+
+  /*
+   * Leads: an email, a message or a call only reaches someone who left their contact. Follow the people who have not,
+   * from every entry along the plain arrows (a dashed loop back is not a way in). They stop being strangers at a step
+   * that captures leads or at a list the person owns; the first email, message or call they can still get to is the
+   * problem, named with the step they come from. They go no further: the emails after it are not blamed twice.
+   */
+  const { lists, gated, captures } = leadSteps(nodes, edges);
+  const plainIn = new Set(real.filter((e) => !e.data?.dashed).map((e) => e.target));
+  const cameFrom = new Map<string, string | null>(pieces.filter((n) => kindOf(n) === 'start' || !plainIn.has(n.id)).map((n) => [n.id, null]));
+  const strangers = [...cameFrom.keys()];
+  while (strangers.length) {
+    const id = strangers.shift()!;
+    if (lists.has(id) || gated.has(id) || captures.has(id)) continue;
+    for (const e of outs.get(id) ?? []) if (!e.data?.dashed && !cameFrom.has(e.target)) { cameFrom.set(e.target, id); strangers.push(e.target); }
+  }
+  const nameOf = (id: string) => pieces.find((n) => n.id === id)?.data.label.replace(/\s+/g, ' ').trim() || 'an untitled step';
+  for (const n of steps) {
+    const before = gated.has(n.id) && cameFrom.get(n.id);
+    if (!before) continue;
+    const word = n.data.kind;
+    issues.push({
+      level: 'high', title: `This ${word} can reach people who never left their address`, ids: [n.id, before],
+      why: `It can be reached through ${nameOf(before)} without an opt-in. ${word[0].toUpperCase()}${word.slice(1)}s only go to leads: put a form, a booking or a thank-you page before it, or move the arrow.`,
+    });
+  }
+  const noWayIn = steps.filter((n) => isThankYou(n) && !plainIn.has(n.id) && !loose.includes(n));
+  add('low', noWayIn.length === 1 ? 'Nothing leads to this thank-you page' : `Nothing leads to ${noWayIn.length} thank-you pages`, 'People get here after sending a form: connect the form to it, and it to what comes next.', noWayIn);
 
   const noNote = steps.filter((n) => !n.data.note && n.data.kind !== 'start' && n.data.kind !== 'goal');
   add('low', `${noNote.length} ${noNote.length === 1 ? 'step has' : 'steps have'} no description`, 'One line on what happens there makes the map readable to someone else.', noNote);
