@@ -100,3 +100,11 @@ test('a map keeps its id through saving and a share link; an id that could name 
   assert.equal(made.size, 200);
   for (const id of made) assert.match(id, MAP_ID);
 });
+
+test('a change Claude draws keeps the id, goal, topic and plan of the open map', async () => {
+  const { keepRest } = await import('./studio.ts');
+  const open = { version: 1 as const, id: 'abcd1234', name: 'Old', goal: 'Sign-ups', topic: 'Launch', plan: { days: 30, target: 50 }, nodes: [], edges: [] };
+  const drawn = { version: 1 as const, name: 'New', description: 'Redrawn', nodes: [], edges: [] };
+  assert.deepEqual(keepRest(open, drawn), { ...open, name: 'New', description: 'Redrawn' });
+  assert.equal(keepRest(null, drawn), drawn, 'a fresh drawing is returned as it is');
+});
