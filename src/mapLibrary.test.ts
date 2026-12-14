@@ -230,9 +230,9 @@ test('the app uses the bridge when it answers and this browser\'s storage when i
 test('"edited 2 days ago": the time since a map last changed', () => {
   const now = Date.UTC(2026, 11, 14, 12);
   const s = 1000, m = 60 * s, h = 60 * m, d = 24 * h;
-  assert.deepEqual([5 * s, 59 * s, 1 * m, 5 * m, 1 * h, 23 * h, 1 * d, 2 * d, 29 * d, 45 * d, 200 * d, 800 * d].map((ago) => editedAgo(now - ago, now)), [
+  assert.deepEqual([5 * s, 59 * s, 1 * m, 5 * m, 1 * h, 23 * h, 1 * d, 2 * d, 6 * d, 8 * d, 21 * d, 45 * d, 200 * d, 800 * d].map((ago) => editedAgo(now - ago, now)), [
     'edited just now', 'edited just now', 'edited 1 minute ago', 'edited 5 minutes ago', 'edited 1 hour ago', 'edited 23 hours ago',
-    'edited yesterday', 'edited 2 days ago', 'edited 29 days ago', 'edited last month', 'edited 6 months ago', 'edited 2 years ago',
+    'edited yesterday', 'edited 2 days ago', 'edited 6 days ago', 'edited last week', 'edited 3 weeks ago', 'edited last month', 'edited 6 months ago', 'edited 2 years ago',
   ]);
   assert.equal(editedAgo(now + 5 * m, now), 'edited just now', 'a clock a little ahead is not the future');
   assert.equal(editedAgo(0, now), '', 'an unknown time says nothing');

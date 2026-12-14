@@ -1,0 +1,98 @@
+/*
+ * The map menu (MapMenu.tsx) and the name edited in the top bar.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* A name edited where it stands: text until the pointer or the focus is on it, then a field. */
+.map-menu .name-field, .bar .name-field {
+  display: block; width: 100%; min-width: 0; height: 32px; padding: 0 5px; border-radius: 8px; border: 1px solid transparent; background: none;
+  font-size: 13.5px; font-weight: 600; color: var(--text); outline: none; text-overflow: ellipsis;
+}
+.map-menu .name-field:hover, .bar .name-field:hover { border-color: var(--line); background: var(--raise); }
+.map-menu .name-field:focus, .bar .name-field:focus { border-color: var(--line-strong); background: var(--raise); }
+.map-menu .name-field::placeholder { color: var(--faint); font-weight: 400; }
+/* In the top bar it takes the place of the name: as wide as what is typed, never wider than the name was. */
+.bar .name-field.bar-name { width: auto; min-width: 140px; max-width: 320px; field-sizing: content; font-size: 14px; padding: 0 10px; }
+
+/* This map: the name, the description, the counts. */
+.map-menu .name-wrap { position: relative; display: block; }
+.map-menu .name-wrap svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.map-menu .name-wrap:focus-within svg { display: none; }
+.map-menu .name-field.map-title { height: 36px; padding-right: 28px; font-size: 15px; }
+.map-menu .name-field.map-about {
+  height: auto; min-height: 32px; max-height: 6.4em; padding: 6px 5px; resize: none; field-sizing: content; overflow-y: auto;
+  font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--muted);
+}
+.map-menu .name-field.map-about:focus { color: var(--text); }
+.map-menu .pop-meta { padding: 6px 6px 2px; }
+
+/* Your maps: one row each, the most recently edited first. */
+.map-menu .pop-label { display: flex; align-items: center; gap: 8px; }
+.map-menu .pop-label .num { margin-left: auto; color: var(--muted); }
+.map-menu .map-search {
+  display: flex; align-items: center; gap: 8px; height: 34px; margin: 0 0 6px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--raise); color: var(--muted);
+}
+.map-menu .map-search:focus-within { border-color: var(--line-strong); }
+.map-menu .map-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font-size: 13px; outline: none; }
+.map-menu .map-search input::placeholder { color: var(--faint); }
+/*
+ * The list scrolls inside the menu, so the name above it and "New map" below it stay in view: the menu is a column, and
+ * this section is the one that gives way when the window is short. Eight rows show at most; a ninth peeks, to say there are more.
+ */
+.map-menu .pop-panel { display: flex; flex-direction: column; }
+.map-menu .pop-section { flex: none; }
+.map-menu .pop-section.map-maps { flex: 0 1 auto; min-height: 150px; }
+.map-menu .map-maps > .pop-label, .map-menu .map-maps > .map-search { flex: none; }
+/* A soft edge shows at the top or the bottom while there are more rows that way (the two covers scroll with the rows). */
+.map-menu .map-list {
+  display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 0; max-height: 432px; overflow-y: auto;
+  background:
+    linear-gradient(var(--surface), var(--surface)) top / 100% 14px no-repeat local,
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% 14px no-repeat local,
+    linear-gradient(rgba(255, 255, 255, 0.07), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, rgba(255, 255, 255, 0.07)) bottom / 100% 14px no-repeat scroll;
+}
+.map-menu .map-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: none; padding-right: 6px; border-radius: 10px; }
+.map-menu .map-row:hover, .map-menu .map-row:focus-within { background: var(--hover); }
+.map-menu .map-row.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.map-menu .map-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.map-menu .map-open b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-menu .map-open small { font: 11px/1.45 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-menu span.map-open { padding: 4px 3px 6px; }
+.map-menu span.map-open small { padding: 0 5px; }
+.map-menu .map-mark {
+  flex: none; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line-strong);
+  font: 500 10.5px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+}
+.map-menu .map-row .ghost.icon.small { flex: none; width: 28px; height: 28px; color: var(--muted); }
+.map-menu .map-row .ghost.icon.small:hover, .map-menu .map-row .ghost.icon.small.on { color: var(--text); background: var(--line-strong); }
+/* A row's own menu opens under it, inside the row. */
+.map-menu .map-more { flex: 0 0 100%; display: flex; flex-direction: column; gap: 1px; margin: 0 -6px 0 0; padding: 4px; border-top: 1px solid var(--line-strong); }
+.map-menu .map-more .pop-item { padding: 7px 8px; border-radius: 8px; color: var(--text); }
+.map-menu .map-more .pop-item:hover:not(:disabled) { background: var(--line-strong); }
+.map-menu .map-more .pop-item svg { color: var(--muted); }
+.map-menu .map-more .pop-item.danger, .map-menu .map-more .pop-item.danger svg { color: var(--danger); }
+.map-menu .map-more .pop-item kbd { height: 20px; min-width: 20px; font-size: 10.5px; color: var(--muted); }
+/* The only map stays: the reason is said next to the button, and stays readable. */
+.map-menu .map-more .pop-item:disabled { opacity: 1; }
+.map-menu .map-more .pop-item:disabled, .map-menu .map-more .pop-item:disabled svg { color: var(--faint); }
+.map-menu .map-more .pop-item:disabled small { color: var(--muted); }
+/* Deleting asks in the row itself. The whole name shows: it is the thing about to go. */
+.map-menu .map-row.asking { padding: 8px 6px 8px 8px; gap: 6px; background: var(--hover); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 45%, var(--line)); }
+.map-menu .map-ask { flex: 1 1 120px; min-width: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.map-menu .map-row.asking .ghost.small { flex: none; height: 28px; padding: 0 10px; border-color: var(--line-strong); color: var(--text); }
+.map-menu .map-row.asking .ghost.small.danger { border-color: color-mix(in oklab, var(--danger) 55%, var(--line)); color: var(--danger); }
+.map-menu .map-none { margin: 0; padding: 10px 8px; font-size: 12.5px; color: var(--muted); }
+
+/* New map: one button, and the second level it opens. */
+.map-menu .pop-item.map-new { align-items: center; }
+.map-menu .pop-item.map-new > svg { flex: none; margin-left: auto; color: var(--muted); }
+.map-menu .pop-item.map-back { width: auto; align-self: flex-start; padding: 6px 10px 6px 6px; color: var(--muted); }
+.map-menu .pop-item.map-back:hover { color: var(--text); }
+
+/* Phones: the menu takes the width of the screen, under the first row of the bar. */
+@media (max-width: 720px) {
+  .map-menu .pop-panel.left { position: fixed; left: 8px; right: 8px; top: 50px; width: auto; max-height: calc(100dvh - 62px); }
+  .bar .name-field.bar-name { flex: 1; max-width: none; min-width: 0; }
+}

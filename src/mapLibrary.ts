@@ -136,7 +136,8 @@ export function editedAgo(at: number, now = Date.now()): string {
   if (!at) return '';
   const s = Math.max(0, now - at) / 1000;
   if (s < 60) return 'edited just now';
-  const [n, unit] = s < 3600 ? [s / 60, 'minute'] as const : s < 86400 ? [s / 3600, 'hour'] as const : s < 86400 * 30 ? [s / 86400, 'day'] as const
-    : s < 86400 * 365 ? [s / (86400 * 30), 'month'] as const : [s / (86400 * 365), 'year'] as const;
+  const day = 86400;
+  const [n, unit] = s < 3600 ? [s / 60, 'minute'] as const : s < day ? [s / 3600, 'hour'] as const : s < 7 * day ? [s / day, 'day'] as const
+    : s < 30 * day ? [s / (7 * day), 'week'] as const : s < 365 * day ? [s / (30 * day), 'month'] as const : [s / (365 * day), 'year'] as const;
   return `edited ${AGO.format(-Math.floor(n), unit)}`;
 }
