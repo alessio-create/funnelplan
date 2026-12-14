@@ -5,6 +5,7 @@ import {
   type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { emailChain } from './flow.ts';
+import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
 import { CardActions, KINDS } from './nodes.tsx';
 import { PagePreview } from './Feed.tsx';
@@ -238,7 +239,7 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
   const sections = d.sections ?? [];
   // Where a button can go: the pages of this page's site, then the site's standard pages.
   const site = sitePages(x.nodes, id).map((p) => p.node);
-  const pages = [...site.map((n) => ({ id: n.id, title: n.data.label })), ...(site[0]?.data.site?.standard ?? []).map((p) => ({ id: p.id, title: p.title }))];
+  const pages = [...site.map((n) => ({ id: n.id, title: n.data.label })), ...(site[0] ? standardPages(site[0]) : []).map((p) => ({ id: p.id, title: p.title }))];
   const setSections = (fn: (s: Section[]) => Section[]) => x.onData(id, { sections: fn(sections) });
   const add = (type: SectionType) => {
     const sid = crypto.randomUUID().slice(0, 8);

@@ -16,7 +16,7 @@ import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
-import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
+import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'sitemap-studio', version: '0.1.0' });
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -302,17 +302,19 @@ server.registerTool('get_site', {
   description: 'Read the website a page or form card belongs to: its pages as a tree, with each page\'s goal, what fires there and its sections top to bottom with their copy, plus the standard pages (404, privacy, cookies, terms). Every page is a card on the map: its id works with update_step, write_content, add_comment and connect.',
   inputSchema: z.object({ stepId: z.string().describe('Id of any page or form card of the site, from get_map') }),
 }, async ({ stepId }) => {
-  const site = sitePages(readStore().doc.nodes, stepId);
+  const nodes = readStore().doc.nodes;
+  const site = sitePages(nodes, stepId);
   if (!site.length) return fail(`No page or form card with id "${stepId}". Call get_map for the ids.`);
   const home = site[0].node;
-  const std = (home.data.site?.standard ?? []).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
+  // Every site has the four standard pages: listed for a site of two pages or more, or once one of them was edited.
+  const std = shownStandard(nodes, home.id).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
   if (site.length === 1 && !home.data.sections?.length && !std.length) return text(`"${home.data.label}" is a page on its own with no sections yet: plan its site with plan_site, or start it from the library with start_site.`);
   const tree = site.flatMap(({ node, depth }) => {
     const ind = '  '.repeat(depth);
     const d = node.data;
     return [`${ind}- [${node.id}] ${d.label}${d.page?.kind ? ` (${d.page.kind})` : ''}${d.note ? `. Goal: ${d.note}` : ''}${d.fires?.length ? `. Fires: ${d.fires.join('; ')}` : ''}`, ...sectionLines(d.sections ?? [], `${ind}    `)];
   });
-  return text(`Website of "${home.data.label}", ${site.length} page${site.length > 1 ? 's' : ''}, each one a card on the map. The first is the home.${libraryBrief(home.data.site) ? ` ${libraryBrief(home.data.site)}` : ''}\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages (on the home, not cards):\n${std.join('\n')}` : ''}`);
+  return text(`Website of "${home.data.label}", ${site.length} page${site.length > 1 ? 's' : ''}, each one a card on the map. The first is the home.${libraryBrief(home.data.site) ? ` ${libraryBrief(home.data.site)}` : ''}\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages (every site has these four; they are not cards):\n${std.join('\n')}` : ''}`);
 });
 
 server.registerTool('plan_site', {

@@ -205,8 +205,13 @@ export type SectionType = (typeof SECTION_TYPES)[number];
 export type Section = { id: string; type: SectionType; title: string; headline?: string; subhead?: string; copy?: string; visual?: string; cta?: { text: string; to?: string } };
 export const UTILITY_KINDS = ['not-found', 'privacy', 'cookies', 'terms'] as const;
 export type UtilityKind = (typeof UTILITY_KINDS)[number];
-/** A standard page (404, privacy, cookies, terms) is no stage of the journey: it stays on the site's home and never becomes a card. */
+/**
+ * A standard page (404, privacy, cookies, terms) is no stage of the journey: it never becomes a card. Every site has
+ * the four; only the ones the person edited are stored, on the site's home (`standardPages` in library.ts gives all four).
+ */
 export type StandardPage = { id: string; utility: UtilityKind; title: string; sections: Section[]; url?: string };
+/** The id of a standard page nobody edited yet (it is not stored): a button can already point at it. */
+export const standardId = (kind: UtilityKind) => `std-${kind}`;
 /** What a site's home carries. project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude. */
 export type Site = { project?: string; industry?: string; standard?: StandardPage[] };
 /**
@@ -552,8 +557,10 @@ function linkPages(nodes: AppNode[]): AppNode[] {
   }
   for (const n of steps.values()) {
     const home = steps.get(homeOf.get(n.id) ?? n.id)!;
-    const std = home.data.site?.standard ?? [];
-    const known = (to?: string) => (!to || httpsUrl(to) || to === home.id || std.some((p) => p.id === to) || homeOf.get(to) === home.id ? to : undefined);
+    const stored = home.data.site?.standard ?? [];
+    // The site's standard pages: the stored ones by their id, the others by the id they have before anyone edits them.
+    const std = UTILITY_KINDS.map((k) => stored.find((p) => p.utility === k)?.id ?? standardId(k));
+    const known = (to?: string) => (!to || httpsUrl(to) || to === home.id || std.includes(to) || homeOf.get(to) === home.id ? to : undefined);
     const fix = (list: Section[]) => { for (const s of list) if (s.cta && s.cta.to !== known(s.cta.to)) s.cta = { text: s.cta.text }; };
     fix(n.data.sections ?? []);
     for (const p of n.data.site?.standard ?? []) fix(p.sections);
