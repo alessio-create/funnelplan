@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Files, Keyboard, ListPlus, Plus, Redo2, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Files, Keyboard, ListPlus, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
+import { PanelTabs, type PanelTab } from './Chat.tsx';
 import {
   COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_KINDS, UTILITY_NAMES, compact, sitePages, treeLinks,
   type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode, type UtilityKind,
@@ -133,10 +134,14 @@ type Props = {
   onRemovePage: (id: string) => void;
   onStart: (project: ProjectId, industry: IndustryId) => void;
   onBack: () => void;
-  onAsk: (text: string) => Promise<boolean>;
-  onStop: () => void;
+  /** Claude is at work: the library start steps aside. */
   busy: boolean;
-  askRef: RefObject<HTMLInputElement | null>;
+  /** The right panel's tab, as on the journey map: Page (the page picked) or Claude (the same chat). null: it opens only for a page. */
+  side: PanelTab | null;
+  onSide: (t: PanelTab | null) => void;
+  chat: ReactNode;
+  /** The "Ask Claude" pill, bottom right. */
+  pill: ReactNode;
   undo: { can: boolean; run: () => void };
   redo: { can: boolean; run: () => void };
   onKeys: () => void;
@@ -146,7 +151,7 @@ export function SiteBoard(props: Props) {
   return <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 }
 
-function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, onAsk, onStop, busy, askRef, undo, redo, onKeys }: Props) {
+function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, busy, side, onSide, chat, pill, undo, redo, onKeys }: Props) {
   // The site's page cards, home first; a page card on its own is a site of one.
   const tree = sitePages(cards, view.step).map((t) => t.node);
   const home = tree[0];
@@ -156,10 +161,6 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
   const setStandard = (list: StandardPage[]) => onData(home.id, { site: { ...site, standard: list.length ? list : undefined } });
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(true);
-  const [ask, setAsk] = useState('');
-  // The Claude bar folds to an "Ask Claude" pill, bottom right, as on the map.
-  const [askFocus, setAskFocus] = useState(false);
-  const folded = !askFocus && !ask.trim() && !busy;
   // The library a blank site starts from: project type and industry, remembered on the site once started.
   const [lib, setLib] = useState<{ project: ProjectId; industry: IndustryId }>({
     project: PROJECT_IDS.find((x) => x === site.project) ?? 'website', industry: INDUSTRY_IDS.find((x) => x === site.industry) ?? 'general' });
@@ -233,7 +234,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
   };
   // Where a button can go: every page of the site, then its standard pages.
   const targets = [...tree.map((n) => ({ id: n.id, title: n.data.label })), ...standard.map((p) => ({ id: p.id, title: p.title }))];
-  const submit = async () => { const t = ask.trim(); if (t && await onAsk(t)) setAsk(''); };
+  const tab: PanelTab = side === 'claude' ? 'claude' : 'step';
 
   return (
     <div className="site-board">
@@ -281,28 +282,18 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
           </div>
         )}
 
-        <form className={`studio site-bar docked${busy ? ' busy' : ''}${folded ? ' folded' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}
-          onFocus={() => setAskFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) setAskFocus(false); }}
-          onMouseDown={(e) => { if (folded) { e.preventDefault(); askRef.current?.focus(); } }}>
-          <Sparkles size={16} className="studio-icon" />
-          {folded && <><span className="ask-label">Ask Claude</span><kbd>/</kbd></>}
-          <input ref={askRef} value={ask} onChange={(e) => setAsk(e.target.value)} disabled={busy} aria-label="Ask Claude to plan the site"
-            placeholder={busy ? 'Claude is planning the site…' : 'Describe the site and Claude plans its pages and sections'} />
-          {busy
-            ? <button type="button" className="send" onClick={onStop} aria-label="Stop"><Square size={14} /></button>
-            : <button type="submit" className="send" aria-label="Send"><ArrowRight size={16} /></button>}
-        </form>
+        {tab !== 'claude' && pill}
       </div>
 
-      {page && (
-        <aside className="detail site-detail" aria-label="Page details">
+      {(page || side) && (
+        <aside className={`detail site-detail${tab === 'claude' ? ' on-claude' : ''}`} aria-label="Page details">
+          <PanelTabs tab={tab} first="Page" closeLabel="Close page details" onTab={(t) => onSide(t === 'claude' ? t : side && 'step')} onClose={() => { setView({ ...view, page: null }); onSide(null); }} />
+          {tab === 'claude' ? chat : !page ? <div className="d-body-scroll"><p className="d-empty">Select a page to edit it.</p></div> : <>
           <div className="d-head">
             <span className="d-kind" style={{ '--a': COLORS[(card ?? home).data.color] } as CSSProperties}>
               <KindChip kind={card ? card.data.kind : 'page'} emoji={card?.data.emoji} size={17} />
               <span className="kind">{card === home ? 'Entry page' : std ? 'Standard page' : KINDS[card!.data.kind].name}</span>
             </span>
-            <span className="spacer" />
-            <button className="ghost icon" onClick={() => setView({ ...view, page: null })} aria-label="Close page details"><X size={16} /></button>
           </div>
           <div className="d-body-scroll">
             <textarea className="d-title" rows={1} value={page.title} aria-label="Page title"
@@ -336,6 +327,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
               ? <span className="d-empty">The site starts here. Delete this page on the journey map.</span>
               : <><span className="spacer" /><button className="ghost danger" onClick={() => removePage(page.id)}><Trash2 size={14} /> Delete page</button></>}
           </div>
+          </>}
         </aside>
       )}
 
@@ -361,7 +353,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
           <div className="lib-go">
             <span className="num lib-preview">{PAGE_KINDS[plan[0].kind].label}{plan.length > 1 && ` + ${plan.length - 1} page${plan.length > 2 ? 's' : ''}`}, {plan.reduce((n, x) => n + x.sections.length, 0)} sections</span>
             <span className="spacer" />
-            <button className="ghost" onClick={() => { setSkipStart(true); askRef.current?.focus(); }}><Sparkles size={14} /> Describe it to Claude</button>
+            <button className="ghost" onClick={() => { setSkipStart(true); onSide('claude'); }}><Sparkles size={14} /> Describe it to Claude</button>
             <button className="ghost" onClick={() => setSkipStart(true)}>Start empty</button>
             <button className="primary" onClick={() => onStart(lib.project, lib.industry)}>Start</button>
           </div>
