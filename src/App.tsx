@@ -18,6 +18,7 @@ import {
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
+import { edgeTypes, withRoutes } from './Edge.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
 import { decodeMap, encodeMap } from './share.ts';
@@ -776,31 +777,19 @@ function Editor() {
         if (e.source === focusId || e.target === focusId) { lit.add(e.id); near.add(e.source); near.add(e.target); }
       }
     }
-    const tone = (label: unknown) => ({ yes: COLORS.green, no: COLORS.red, null: null })[String(answerOf(label)) as 'yes' | 'no' | 'null'];
     const nameOf = (id: string) => {
       const n = nodes.find((x) => x.id === id);
       return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ') : 'a piece';
     };
-    const shownEdges = edges.map((e) => {
-      const on = lit.has(e.id);
-      const stroke = on ? '#e6e6e6' : '#3d3d3d';
-      const t = tone(e.label);
-      return {
-        ...e,
-        // On the canvas a label is a short tag; the full text stays in the panel and the spoken name.
-        label: display.labels ? (typeof e.label === 'string' && e.label.length > 24 ? e.label.slice(0, 23).trimEnd() + '…' : e.label) : undefined,
-        ariaLabel: `Arrow from ${nameOf(e.source)} to ${nameOf(e.target)}${e.label ? `, ${e.label}` : ''}`,
-        className: focusId ? (on ? 'lit' : 'dim') : undefined,
-        animated: on || undefined,
-        style: { ...e.style, stroke },
-        markerEnd: { type: 'arrowclosed' as const, width: 16, height: 16, color: stroke },
-        labelBgPadding: [7, 4] as [number, number],
-        labelBgBorderRadius: 6,
-        labelStyle: t ? { fill: t } : undefined,
-        // Solid background: the arrow never shows through the text.
-        labelBgStyle: t ? { fill: 'var(--surface)', stroke: `${t}80` } : { fill: 'var(--surface)' },
-      };
-    });
+    // How a line looks (its colours, its Yes / No tone, its arrowhead) is Edge.tsx's: here, only its words and its state.
+    const shownEdges = edges.map((e) => ({
+      ...e,
+      // On the canvas a label is a short tag; the full text stays in the panel, the spoken name and the line when pointed at.
+      label: display.labels ? (typeof e.label === 'string' && e.label.length > 24 ? e.label.slice(0, 23).trimEnd() + '…' : e.label) : undefined,
+      ariaLabel: `Arrow from ${nameOf(e.source)} to ${nameOf(e.target)}${e.label ? `, ${e.label}` : ''}`,
+      className: focusId ? (lit.has(e.id) ? 'lit' : 'dim') : undefined,
+      data: { dashed: !!e.data?.dashed, full: typeof e.label === 'string' ? e.label : undefined },
+    }));
     shownEdges.sort((a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id)));
     /*
      * Tree lines: a thin dotted connector from each page of a site to the page it hangs from, where no arrow already
@@ -816,8 +805,8 @@ function Editor() {
       const column = kids.length > 1 ? spread('y') > spread('x') : Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
       const [sourceHandle, targetHandle] = column ? (b.x >= a.x ? ['r', 'l'] : ['l', 'r']) : b.y >= a.y ? ['b', 't'] : ['t', 'b'];
       return {
-        id: `tree-${source}-${target}`, source, target, sourceHandle, targetHandle, type: 'smoothstep', className: 'tree', data: { dashed: false },
-        selectable: false, focusable: false, deletable: false, reconnectable: false, interactionWidth: 0, pathOptions: { borderRadius: 14 },
+        id: `tree-${source}-${target}`, source, target, sourceHandle, targetHandle, className: 'tree', data: { dashed: false },
+        selectable: false, focusable: false, deletable: false, reconnectable: false, interactionWidth: 0,
       };
     });
     const hide = (n: AppNode) => ((n.type === 'lane' && !display.lanes) || (n.type === 'note' && !display.notes) ? { ...n, hidden: true } : n);
@@ -835,7 +824,7 @@ function Editor() {
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
-    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: [...treeLines, ...shownEdges] };
+    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes, [...treeLines, ...shownEdges]) };
   }, [focusId, nodes, edges, display, order, orderMap]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
@@ -1030,7 +1019,7 @@ function Editor() {
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
               <InPlace.Provider value={inPlace}>
               <ReactFlow
-                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgesFocusable={false}
+                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
                 onNodesDelete={(gone) => {
                   // Pages left behind keep a place: under the page above the deleted one, or on their own when a home goes.

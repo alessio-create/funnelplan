@@ -7,6 +7,7 @@ import {
   type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode, type UtilityKind,
 } from './model.ts';
 import { KINDS, KindChip } from './nodes.tsx';
+import { edgeTypes } from './Edge.tsx';
 import { layout } from './flow.ts';
 import { PagePreview } from './Feed.tsx';
 import { Fires } from './StepEditor.tsx';
@@ -175,7 +176,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
       selected: view.page === n.id, draggable: false, connectable: false,
       data: { d: n.data, root: n === home },
     }));
-    const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'smoothstep', selectable: false, focusable: false }));
+    const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'route', data: { dashed: false, tree: true }, selectable: false, focusable: false }));
     return { nodes, edges };
   }, [cards, view.step, view.page]);
   // Fit the tree when pages or sections come or go; typing inside a page leaves the view alone.
@@ -238,7 +239,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
   return (
     <div className="site-board">
       <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={fitOptions()}
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} edgeTypes={edgeTypes} fitView fitViewOptions={fitOptions()}
           onNodeClick={(_, n) => setView({ ...view, page: n.id })} onPaneClick={() => setView({ ...view, page: null })}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
           forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>
