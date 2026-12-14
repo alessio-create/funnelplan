@@ -4,16 +4,16 @@ const SHARE_BASE = 'https://sitemapstudio.xyz/';
 export const REPO_URL = 'https://github.com/alessio-create/sitemap-studio';
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,
-  getNodesBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection, type OnConnectEnd,
+  getNodesBounds, getViewportForBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection, type OnConnectEnd, type Viewport,
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
 import {
-  Activity, ArrowDown, Rocket, ArrowRight, ChevronDown, Eye, Gauge, ChevronLeft, ChevronRight, CopyPlus, Diamond, FileImage,
+  Activity, ArrowDown, Rocket, ArrowRight, ChevronDown, CircleQuestionMark, ExternalLink, Eye, Gauge, ChevronLeft, ChevronRight, CopyPlus, Diamond, FileImage,
   FileJson, GitBranch, Hand, Keyboard, LayoutList, Link2, Map as MapIcon, MousePointer2, Network,
   PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, stepState, takesContent, treeLinks, unhook, wordsOf,
+  COLORS, KIND_COLOR, KIND_KEYS, KIND_WORDS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, sitePages, stepState, treeLinks, unhook, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
@@ -39,8 +39,8 @@ import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
 import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
-import Overview, { Peek, healthTone } from './Overview.tsx';
-// The Plan view and the reach fields it shares with the panel's Simulation tab.
+import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
+// The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
 import { capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
@@ -65,16 +65,30 @@ const SHORTCUTS: [string, string][] = [
   ['Alt ↑ ↓', 'In the Feed: move the open step one place up or down (or drag its row in the outline)'],
   ['← → ↑ ↓', 'In a calendar (Enter or a double-click on an organic channel card opens it; on a paid one they open its budget in the Plan): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
 ];
+// "How a map works", from the bar's help menu: the five things a map is made of, one line each.
+const HOW_IT_WORKS: [string, string][] = [
+  ['Steps', 'Each card is one thing people meet: an ad, a page, an email, a call. A decision is a question with a Yes way and a No way.'],
+  ['Arrows', 'An arrow says what comes next. Drag from a dot of a card onto another card. A dashed arrow is a loop back.'],
+  ['The +', 'The + on a card adds the next step, already connected. The + on an arrow puts a step between its two cards.'],
+  ['Frames', 'Channels that stand next to each other share a frame: Organic, with their calendar, or Paid, with their budget. The pages of a site share one too.'],
+  ['The Feed', 'The same journey as an outline, in the order people meet it. Pick a step there to write what it says.'],
+];
 // The four ways to look at a map: one switch in the middle of the top bar.
 const VIEWS = [['plan', 'Plan', Target, 'P'], ['map', 'Map', MapIcon, 'M'], ['feed', 'Feed', LayoutList, 'F'], ['sim', 'Simulate', Activity, 'S']] as const;
 type View = (typeof VIEWS)[number][0];
-const PANEL_TABS = [['flow', 'Flow'], ['sim', 'Simulation'], ['style', 'Style']] as const;
+// The four parts of a step, side by side under the panel's header: what it says, where it leads, its numbers for the simulation, how it looks.
+const PANEL_TABS = [['content', 'Content'], ['flow', 'Flow'], ['sim', 'Numbers'], ['style', 'Style']] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
 const DELETE_KEYS = ['Backspace', 'Delete'];
 const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
 const PANEL = 380; // the side panel width (.detail in styles.css)
-/** Fits leave room for the floating bar at the bottom, measured, so it never covers a card. */
-const fitPad = () => ({ side: 40, bottom: bottomRoom(document.querySelector('.canvas')) });
+const ZOOM = { min: 0.1, max: 2 }; // how far the map zooms out and in
+const MARGIN = 24; // the least room between a card brought into view and what borders the canvas
+/** Fits leave room for the floating bar at the bottom, measured, so it never covers a card (nor does the note above its zoom figure). */
+const fitPad = () => ({ side: 40, bottom: bottomRoom(document.querySelector('.canvas')) + 8 });
+/** What the opening fit says when it shows the first cards of a map too big to read whole. The one place for these words. */
+const fitHint = (shown: number, all: number) => `Showing the first ${shown} of ${all} pieces, readable. Press . to see the whole map.`;
+const sameView = (a: Viewport, b: Viewport) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 0.001;
 const px = (n: number) => `${n}px` as const;
 const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.side), right: px(p.side), bottom: px(p.bottom), left: px(p.side) } }; };
 // What can be hidden on the map (Display menu), kept per browser.
@@ -140,13 +154,18 @@ function Editor() {
   const [edges, setEdges, onEdgesChange] = useEdgesState<AppEdge>(initial.edges);
   const [view, setView] = useState<View>('map');
   const simOn = view === 'sim';
-  const [tab, setTab] = useState<PanelTab>('flow');
+  // The part of the step panel that is open, and the kind of card it was picked on: it stays for the next card of that kind, another kind opens on Content.
+  const [tabAt, setTabAt] = useState<{ kind: Kind; tab: PanelTab } | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [display, setDisplay] = useState<Display>(loadDisplay);
   useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); }, [display]);
-  const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [peek, setPeek] = useState<{ id: string; x: number; y: number; up?: boolean } | null>(null); // up: y is measured from the bottom of the window
   const peekTimer = useRef<number | undefined>(undefined);
+  const peekFor = useRef<string | null>(null); // the card the pause is running for, or whose preview is open
+  const pointer = useRef({ x: -1, y: -1 }); // where the pointer last was on the canvas
+  const parked = useRef<{ x: number; y: number } | null>(null); // where it was when the camera last moved
+  const lastView = useRef<Viewport | undefined>(undefined); // the view the map last had, for a canvas that is built again
   const [toast, setToast] = useState<{ text: string; map?: boolean }>({ text: '' });
   const [busy, setBusy] = useState<Busy>(null);
   // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
@@ -158,6 +177,7 @@ function Editor() {
   useEffect(() => { localStorage.setItem('sitemap-studio:claude', claudeOn ? 'on' : 'off'); }, [claudeOn]);
   useEffect(() => { claudeStatus().then(setClaude); }, []);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false); // "How a map works", from the bar's help menu
   // Hand: a drag on the canvas moves the map (as before). Select: it draws a box around pieces.
   const [tool, setTool] = useState<'select' | 'hand'>('hand');
   // The decision, lane or note whose text is open on the canvas.
@@ -483,34 +503,52 @@ function Editor() {
     setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)));
   }, [setEdges, setNodes]);
 
-  const atFit = useRef(true); // the view shows the whole map, as fitView left it
+  // The view is as a fit left it: 'all' the whole map ("."), 'read' the automatic fit (the whole map, or its first pieces). false once the person moves it.
+  const atFit = useRef<false | 'all' | 'read'>('read');
   const dragging = useRef(false);
-  const fitAll = useCallback((duration: number) => { atFit.current = true; rf.fitView({ ...fitOptions(), duration }); }, [rf]);
+  /*
+   * A panel opened for a selection does not move the map more than the selected piece needs (keepInView, below), and
+   * closing it puts the view back. `held` is that way back: the view as it was (back, fit), and where this code last
+   * put it (at, reached by `until`). Anything else that moves the view drops it: then the view stays where it is.
+   */
+  const held = useRef<{ back: Viewport; fit: false | 'all' | 'read'; at: Viewport; until: number } | null>(null);
+  const [fitNote, setFitNote] = useState(''); // what the opening fit left out, said by the zoom figure until the view moves
+  /** The person moved the view (a drag, the wheel, a zoom key or button): no fit holds any more, and there is no way back to keep. */
+  const moved = useCallback(() => { atFit.current = false; held.current = null; setFitNote(''); }, []);
+  /** The view that holds these cards, set here and now from their own measures: fitView waits for the next round of the nodes, and until then the map is seen as it was (unfitted, when it has just opened). */
+  const fitTo = useCallback((ns: AppNode[], duration: number) => {
+    const box = document.querySelector('.canvas')?.getBoundingClientRect();
+    if (!box || !ns.length) return void rf.fitView({ ...fitOptions(), duration });
+    rf.setViewport(getViewportForBounds(getNodesBounds(ns), box.width, box.height, ZOOM.min, ZOOM.max, fitOptions().padding), { duration });
+  }, [rf]);
+  const fitAll = useCallback((duration: number) => { moved(); atFit.current = 'all'; fitTo(rf.getNodes().filter((n) => !n.hidden), duration); }, [rf, moved, fitTo]);
   /*
    * Automatic fits (opening a map, a template, the side panel) keep cards readable: if the whole map would be
    * smaller than READABLE, show its first pieces in reading order instead. "." still shows everything.
    */
   const fitToRead = useCallback((duration: number) => {
-    atFit.current = true;
+    held.current = null;
+    atFit.current = 'read';
+    setFitNote(''); // what an earlier fit said is no longer what the view shows
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     const all = rf.getNodes().filter((n) => n.type === 'step' || n.type === 'decision');
-    const FIT = fitOptions();
-    if (!box || !all.length) return void rf.fitView({ ...FIT, duration });
+    if (!box || !all.length) return void rf.fitView({ ...fitOptions(), duration });
     const pad = fitPad();
     const zoomFor = (ns: typeof all) => { const b = getNodesBounds(ns); return Math.min((box.width - 2 * pad.side) / b.width, (box.height - pad.side - pad.bottom) / b.height); };
-    if (zoomFor(all) >= READABLE) return void rf.fitView({ ...FIT, duration });
+    if (zoomFor(all) >= READABLE) return fitTo(rf.getNodes().filter((n) => !n.hidden), duration);
     const byId = new Map(all.map((n) => [n.id, n]));
     const ordered = feedOrder(rf.getNodes() as AppNode[], live.current.edges).map((id) => byId.get(id)!).filter(Boolean); // the arrows, not the tree lines drawn with them
     let k = Math.min(3, ordered.length);
     while (k < ordered.length && zoomFor(ordered.slice(0, k + 1)) >= READABLE) k++;
-    rf.fitView({ ...FIT, duration, nodes: ordered.slice(0, k).map((n) => ({ id: n.id })) });
-    if (!hinted.current) { hinted.current = true; flash(`Showing the first ${k} of ${ordered.length} pieces, readable. Press . to see the whole map.`, 3200, true); }
-  }, [rf, flash]);
+    fitTo(ordered.slice(0, k), duration);
+    if (!hinted.current) { hinted.current = true; setFitNote(fitHint(k, ordered.length)); } // said once, the first time
+  }, [rf, fitTo]);
   const hinted = useRef(false);
   const fitSoon = useRef(true); // fit as soon as the cards on screen are measured
   const measured = useNodesInitialized();
-  useEffect(() => {
-    if (measured && fitSoon.current) { fitSoon.current = false; fitToRead(400); }
+  // A map that opens is fitted before it is painted: it is never seen unfitted, with a card against the top bar or an edge.
+  useLayoutEffect(() => {
+    if (measured && fitSoon.current) { fitSoon.current = false; fitToRead(0); }
   }, [measured, fitToRead]);
   // Cards Claude added from the chat come into view once they are measured, never smaller than readable.
   const showSoon = useRef<string[] | null>(null);
@@ -518,34 +556,55 @@ function Editor() {
     if (!measured || !showSoon.current) return;
     const ids = showSoon.current;
     showSoon.current = null;
-    atFit.current = false;
+    moved();
     rf.fitView({ ...fitOptions(), nodes: ids.map((id) => ({ id })), duration: 400, minZoom: READABLE, maxZoom: 1 });
-  }, [measured, rf]);
+  }, [measured, rf, moved]);
 
-  const focus = useCallback((id: string) => {
-    atFit.current = false;
-    select(id);
-    setTimeout(() => {
-      const n = rf.getNode(id);
-      if (n) rf.setCenter(n.position.x + (n.measured?.width ?? 264) / 2, n.position.y + (n.measured?.height ?? 100) / 2, { zoom: Math.max(rf.getZoom(), 0.9), duration: 500 });
-    }, 60);
-  }, [rf, select]);
+  /** Nothing but this code has moved the view since the panel opened: the way back still leads where the person was. */
+  const unmoved = useCallback(() => !!held.current && (Date.now() < held.current.until || sameView(rf.getViewport(), held.current.at)), [rf]);
+  /*
+   * A box on the screen comes clear of the side panel, the floating bar and the edges (MARGIN), at the zoom the person
+   * has: the map slides no further than that takes. far: a box wholly out of sight lands in the middle of the room
+   * instead (a jump from a list to a card somewhere else on the map).
+   */
+  const intoView = useCallback((l: number, t: number, r: number, b: number, far = false) => {
+    const box = document.querySelector('.canvas')?.getBoundingClientRect();
+    if (!box) return;
+    const room = { l: box.left + MARGIN, t: box.top + MARGIN, r: box.right - MARGIN, b: box.bottom - fitPad().bottom };
+    if (room.r - room.l < 80 || room.b - room.t < 80) return; // no map to speak of beside the panel (a phone): nothing to bring into view
+    // Wider or taller than the room: its start shows.
+    const slide = (lo: number, hi: number, from: number, to: number) => (hi - lo > to - from || lo < from ? from - lo : hi > to ? to - hi : 0);
+    const out = r < box.left || l > box.right || b < box.top || t > box.bottom;
+    const dx = far && out ? (room.l + room.r - l - r) / 2 : slide(l, r, room.l, room.r);
+    const dy = far && out ? (room.t + room.b - t - b) / 2 : slide(t, b, room.t, room.b);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    const v = rf.getViewport();
+    const at = { x: v.x + dx, y: v.y + dy, zoom: v.zoom };
+    if (held.current) held.current = unmoved() ? { ...held.current, at, until: Date.now() + 400 } : null;
+    rf.setViewport(at, { duration: 350, interpolate: 'linear' }); // a straight slide: the default path zooms out and back in on the way
+  }, [rf, unmoved]);
+  /**
+   * Run once a card or an arrow is selected and its panel has taken its width: the selection lands a frame or more
+   * after the click that asked for it. If it is no longer selected by then (an Escape right after), nothing runs.
+   */
+  const onceSelected = useCallback((id: string, run: () => void, tries = 90) => {
+    const is = () => [...live.current.nodes, ...live.current.edges].some((x) => x.id === id && x.selected);
+    requestAnimationFrame(() => {
+      if (is()) requestAnimationFrame(() => { if (is()) run(); });
+      else if (tries > 0) onceSelected(id, run, tries - 1);
+    });
+  }, []);
+  /** The selected piece, brought into view. */
+  const keepInView = useCallback((id: string, far = false) => onceSelected(id, () => {
+    const n = rf.getNode(id);
+    if (!n) return;
+    const tl = rf.flowToScreenPosition(n.position);
+    const br = rf.flowToScreenPosition({ x: n.position.x + (n.measured?.width ?? 264), y: n.position.y + (n.measured?.height ?? 100) });
+    intoView(tl.x, tl.y, br.x, br.y, far);
+  }), [rf, intoView, onceSelected]);
 
-  // The detail panel narrows the canvas: keep the clicked piece in view.
-  const keepInView = useCallback((id: string) => {
-    setTimeout(() => {
-      const n = rf.getNode(id);
-      const box = document.querySelector('.canvas')?.getBoundingClientRect();
-      if (!n || !box) return;
-      const w = n.measured?.width ?? 264;
-      const h = n.measured?.height ?? 100;
-      const tl = rf.flowToScreenPosition(n.position);
-      const br = rf.flowToScreenPosition({ x: n.position.x + w, y: n.position.y + h });
-      if (tl.x < box.left + 120 || br.x > box.right - 20 || tl.y < box.top || br.y > box.bottom - 90) {
-        rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: rf.getZoom(), duration: 350 });
-      }
-    }, 30);
-  }, [rf]);
+  /** A piece picked from somewhere else (a list, the chat, the arrows of the panel, another view): selected, and in view at the zoom the person has. */
+  const focus = useCallback((id: string) => { select(id); keepInView(id, true); }, [select, keepInView]);
 
   const patchData = useCallback((id: string, patch: Partial<StepData> | Partial<DecisionData> | Partial<LaneData> | Partial<NoteData>) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
@@ -632,6 +691,7 @@ function Editor() {
     setNodes((ns) => untangle([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), next.node]));
     setEdges(next.edges);
     setActive(nid); // in the Feed the new email is the open step
+    setTabAt(null); // in the panel it opens on its Content
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
 
@@ -673,8 +733,6 @@ function Editor() {
     const from = insert;
     setInsert(null);
     if (!from) return;
-    // The panel that opens for the new card slides the view, it does not fit it again: a big map would jump to its first cards, away from the new one.
-    atFit.current = fitPending.current = false;
     const source = own ? undefined : from.card;
     if (pick === 'next-email') return void (source && addNextEmail(source));
     const id = crypto.randomUUID().slice(0, 8);
@@ -683,7 +741,7 @@ function Editor() {
     const { nodes: ns, edges: es } = live.current;
     const next = from.edge ? insertOnEdge(ns, es, from.edge, card) : !source ? null : from.drop ? addAt(ns, es, source, from.handle, from.drop, card) : addNext(ns, es, source, card);
     // Until its name is typed, Ctrl+Z in that field takes the new card back (the keyboard's `kept`).
-    const named = (nid: string) => { kept.current = nid; if (pick === 'decision') setEditing(nid); else setFocusReq({ id: nid, at: Date.now(), title: true }); };
+    const named = (nid: string) => { kept.current = nid; setTabAt(null); /* a new card opens on its Content */ if (pick === 'decision') setEditing(nid); else setFocusReq({ id: nid, at: Date.now(), title: true }); };
     if (!next) return from.edge || source ? undefined : named(pick === 'decision' ? addNode({ type: 'decision', data: card.data }) : addStep(pick)); // on its own, as the number keys add it
     commit({ nodes: next.nodes.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })), edges: next.edges.map((e) => (e.selected ? { ...e, selected: false } : e)) });
     named(id);
@@ -823,6 +881,7 @@ function Editor() {
       return;
     }
     if (typing) { if (e.key === 'Escape') (el as HTMLElement).blur(); return; }
+    if (howOpen) { if (e.key === 'Escape') setHowOpen(false); return; } // the dialog is read: no key acts on the map behind it
     if (insert && e.key === 'Escape') return setInsert(null); // the menu without the cursor in it (a phone)
     if (mod && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 'redo' : 'undo'); return; }
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
@@ -838,6 +897,7 @@ function Editor() {
       if (k === 's') return setView('sim');
       return; // the journey's shortcuts would act on the map behind the board
     }
+    if (e === fresh.current) return; // this press selected the card it was on (below): it does nothing more
     if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && hasSections(node.data.kind) && !el.closest('button, a')) return openSite(node.id);
     if (e.key === 'Enter' && view === 'map' && node?.type === 'step' && trafficOf(node.data.kind) && !el.closest('button, a')) return hasCalendar(node.data.kind) ? openCalendar(node.id) : openBudget([node.id]);
     if (e.key === 'Enter' && view === 'map' && node && (node.type === 'decision' || node.type === 'lane' || node.type === 'note') && !el.closest('button, a')) { e.preventDefault(); return setEditing(node.id); }
@@ -853,8 +913,8 @@ function Editor() {
     if (k === 'o') return setOverviewOpen((o) => !o);
     if (view === 'feed') return; // the Feed has its own keys for its outline (J, K, the arrows, Enter)
     if (e.key === '.') return void (simOn ? simFit : fitAll)(400);
-    if (e.key === '+' || e.key === '=') { atFit.current = false; return void rf.zoomIn({ duration: 200 }); }
-    if (e.key === '-' || e.key === '_') { atFit.current = false; return void rf.zoomOut({ duration: 200 }); }
+    if (e.key === '+' || e.key === '=') { moved(); return void rf.zoomIn({ duration: 200 }); }
+    if (e.key === '-' || e.key === '_') { moved(); return void rf.zoomOut({ duration: 200 }); }
     if (k === 'v') return setTool('select');
     if (k === 'h') return setTool('hand');
     if (KIND_HOTKEY.has(e.key)) return addStep(KIND_HOTKEY.get(e.key)!);
@@ -868,10 +928,24 @@ function Editor() {
     if (k === 'l') { e.preventDefault(); return addLane(); }
     if (k === 'n') { e.preventDefault(); return addNote(); }
   };
+  /*
+   * A key on a card that has the focus and is not selected. React Flow selects such a card on Enter, on Space and on
+   * Escape too, and its update lands before the handler above runs, which then met the card as already selected: one
+   * Enter selected a page and opened its site, one Escape selected a card and cleared it again (its panel opened for a
+   * frame). So, before React Flow hears the key: Escape never selects, and an Enter or a Space that selects does only that.
+   */
+  const fresh = useRef<KeyboardEvent | null>(null);
   useEffect(() => {
     const on = (e: KeyboardEvent) => keyRef.current(e);
+    const first = (e: KeyboardEvent) => {
+      const card = e.target instanceof HTMLElement && !e.target.closest('input, textarea, select, [contenteditable="true"]') ? e.target.closest<HTMLElement>('.react-flow__node') : null; // typing in a card is no key on the card
+      if (!card || live.current.nodes.find((n) => n.id === card.dataset.id)?.selected) return;
+      if (e.key === 'Escape') { e.stopPropagation(); on(e); }
+      else if (e.key === 'Enter' || e.key === ' ') fresh.current = e;
+    };
     window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
+    window.addEventListener('keydown', first, true);
+    return () => { window.removeEventListener('keydown', on); window.removeEventListener('keydown', first, true); };
   }, []);
 
   // ---------- Studio (Claude) ----------
@@ -1140,7 +1214,7 @@ function Editor() {
     const bottom = box && bar ? Math.round(box.bottom - bar.top) + 24 : 120;
     const all = getNodesBounds(rf.getNodes());
     if (auto && box && Math.min((box.width - 80) / all.width, (box.height - 40 - bottom) / all.height) < 0.2) return;
-    atFit.current = true;
+    atFit.current = 'all'; // Simulate's fit shows the whole map
     rf.fitView({ padding: { top: px(40), right: px(40), left: px(40), bottom: px(bottom) }, duration });
   }, [rf]);
   useEffect(() => {
@@ -1218,6 +1292,9 @@ function Editor() {
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
   const panelNode = node?.type === 'step' ? node : null;
+  const tab: PanelTab = panelNode && tabAt?.kind === panelNode.data.kind ? tabAt.tab : 'content';
+  // A step asked to take the cursor in its content while another part of it is open: that part stays, and the request is not kept for later.
+  useEffect(() => { if (focusReq && focusReq.id === panelNode?.id && tab !== 'content') setFocusReq(null); }, [focusReq, panelNode?.id, tab]);
   const pick = node && node.type !== 'step' && view !== 'feed' && view !== 'plan' && !site ? node : null;
   // The right panel shows for a selection (on Step) or while it is held open (the chat, or Step with nothing selected).
   const showSide = view === 'feed' ? side === 'claude' : view !== 'plan' && !site && (side !== null || !!panelNode || !!edge); // the Feed's own step is open in the middle: its panel is the chat
@@ -1226,11 +1303,15 @@ function Editor() {
   const phone = usePhone();
   const panelOpen = view !== 'feed' && view !== 'plan' && !site && ((showSide && !(phone && tabNow === 'claude')) || overviewOpen);
   /*
-   * The side panel takes 380px from the canvas when it opens. If the whole map was on screen, it is fitted
-   * again into the space left. If you had zoomed in, your zoom stays and the view slides by half the panel, so what
-   * was in the middle stays in the middle. Never while a card is being dragged: then it waits for the drop.
+   * The side panel takes 380px from the canvas when it opens.
+   * Opened for a selection (a card, an arrow), the map stays where it is, at its zoom: only the selected piece is
+   * brought clear of the panel (keepInView), and closing the panel puts the view back if nothing else moved it.
+   * Opened for anything else (the chat, the overview): if the whole map was on screen, it is fitted again into the
+   * space left, the way it was fitted. If you had zoomed in, your zoom stays and the view slides by half the panel, so
+   * what was in the middle stays in the middle. Never while a card is being dragged: then it waits for the drop.
    */
   const panelWas = useRef(panelOpen);
+  const slid = useRef(false); // this opening moved the view by half the panel (or fitted it again): closing does the same, the other way
   const pendingShift = useRef(0);
   const recenter = (shift: number) => {
     if (atFit.current) { fitPending.current = true; return; } // done once React Flow has the new width, below
@@ -1240,29 +1321,54 @@ function Editor() {
   const fitPending = useRef(false);
   const flowWidth = useViewportStore((st) => st.width);
   useEffect(() => {
-    if (fitPending.current) { fitPending.current = false; fitToRead(300); }
-  }, [flowWidth, fitToRead]);
+    if (!fitPending.current) return;
+    fitPending.current = false;
+    if (atFit.current === 'all') fitAll(300); else if (atFit.current) fitToRead(300);
+  }, [flowWidth, fitAll, fitToRead]);
   useLayoutEffect(() => {
     if (panelWas.current === panelOpen) return;
     panelWas.current = panelOpen;
+    fitPending.current = false; // a fit asked for by an opening whose width never came (a phone's sheet) is not owed any more
+    if (panelOpen) {
+      slid.current = !panelNode && !edge;
+      if (!slid.current) { const at = rf.getViewport(); held.current = { back: at, fit: atFit.current, at, until: 0 }; return; }
+    } else if (!slid.current) {
+      if (unmoved()) { atFit.current = held.current!.fit; rf.setViewport(held.current!.back, { duration: 300, interpolate: 'linear' }); }
+      held.current = null;
+      return;
+    }
     const shift = panelOpen ? -PANEL / 2 : PANEL / 2;
     if (dragging.current) pendingShift.current += shift;
     else recenter(shift);
   });
-  const onPeekEnter = (e: React.MouseEvent, n: AppNode) => {
-    if (n.type !== 'step' && n.type !== 'decision') return;
+  /*
+   * The pointer on a card (as it comes in, and as it moves over it) opens the card's preview after a short pause. A card
+   * that slides under a pointer that stands still is not being pointed at: after the camera moves, nothing opens until
+   * the pointer itself has moved. On a readable map the preview sits under the card, or above it when there is no room
+   * under: beside it is where the next card of the flow stands (for a flow that runs down it is the other way round).
+   */
+  const onPeekOver = (e: React.MouseEvent, n: AppNode) => {
+    if (linking || (n.type !== 'step' && n.type !== 'decision') || peekFor.current === n.id) return;
+    if (parked.current && Math.hypot(e.clientX - parked.current.x, e.clientY - parked.current.y) < 4) return;
+    parked.current = null;
+    peekFor.current = n.id;
     window.clearTimeout(peekTimer.current);
     const el = (e.target as HTMLElement).closest('.react-flow__node');
     peekTimer.current = window.setTimeout(() => {
       if (!el) return;
       const r = el.getBoundingClientRect();
       const room = window.innerWidth - (panelOpen ? PANEL : 0);
+      if (rf.getZoom() >= PEEK_NEAR && !flowsDown.has(n.id)) {
+        const floor = window.innerHeight - fitPad().bottom; // the floating bar starts here
+        const up = floor - r.bottom < 230 && r.top - 64 > floor - r.bottom;
+        return setPeek({ id: n.id, x: Math.max(8, Math.min(r.left, room - 308)), y: up ? window.innerHeight - r.top + 10 : r.bottom + 10, up });
+      }
       const x = r.right + 330 < room ? r.right + 14 : Math.max(8, r.left - 314);
       const y = Math.min(Math.max(64, r.top - 6), window.innerHeight - 300);
       setPeek({ id: n.id, x, y });
     }, 320);
   };
-  const onPeekLeave = () => { window.clearTimeout(peekTimer.current); setPeek(null); };
+  const onPeekLeave = () => { window.clearTimeout(peekTimer.current); peekFor.current = null; setPeek(null); };
 
   // Previous / next piece in reading order, for the panel arrows: it opens at the top, the cursor in its content.
   const step = (dir: 1 | -1) => {
@@ -1309,7 +1415,7 @@ function Editor() {
       elsewhere={busy && busy.kind !== 'chat' && !turns.some((t) => t.role === 'claude' && t.state === 'working') ? busyLabel : null}
       about={aboutNode && { id: aboutNode.id, label: aboutNode.data.label.replace(/\s+/g, ' ') }} onAboutClear={() => (site ? setSite({ ...site, page: null }) : view === 'feed' ? setAskMap(true) : select(null))}
       placeholder={site ? 'Describe the site, or ask about it'
-        : aboutNode && takesContent(aboutNode.data.kind) ? `What should this ${KINDS[aboutNode.data.kind].name.toLowerCase()} say? Or ask about it`
+        : aboutNode && KIND_WORDS[aboutNode.data.kind].ask ? KIND_WORDS[aboutNode.data.kind].ask!
         : order.length ? 'Ask a question, or ask for a change' : 'Describe a strategy and Claude draws the map'}
       intro={site ? 'Ask about this site, or describe it and Claude plans its pages and sections.'
         : order.length ? 'Ask a question, ask for a change to the map, or ask for the words of a step. A change shows here with Undo, and what Claude writes waits for you to keep it.'
@@ -1391,7 +1497,7 @@ function Editor() {
                 </div>
               )}
             </Popover>
-            <button className="primary" onClick={share}><Link2 size={15} /> Share</button>
+            <button className="ghost" onClick={share}><Link2 size={15} /> Share</button>
           </div>
           <input ref={fileInput} type="file" accept=".json,application/json" hidden
             onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
@@ -1399,7 +1505,7 @@ function Editor() {
 
         <main className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
-            <div ref={canvasRef} onWheelCapture={() => { atFit.current = false; setInsert(null); }}
+            <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
               <InPlace.Provider value={inPlace}>
               <ReactFlow
@@ -1428,12 +1534,15 @@ function Editor() {
                   else if (n.type !== 'step') setEditing(n.id);
                 }}
                 panOnDrag={tool === 'hand' ? true : [1, 2]} selectionOnDrag={tool === 'select'}
-                onNodeMouseEnter={(e, n) => { if (!linking) onPeekEnter(e, n); }} onNodeMouseLeave={onPeekLeave} onMoveStart={(e) => { onPeekLeave(); if (e) { atFit.current = false; setInsert(null); } }}
+                onEdgeClick={(e, picked) => onceSelected(picked.id, () => intoView(e.clientX - 40, e.clientY - 40, e.clientX + 40, e.clientY + 40)) /* the arrow stays in sight beside its panel */}
+                onNodeMouseEnter={onPeekOver} onNodeMouseMove={onPeekOver} onNodeMouseLeave={onPeekLeave}
+                onMoveStart={(e) => { onPeekLeave(); if (e) { moved(); setInsert(null); } }} onMove={(_, v) => { parked.current = pointer.current; lastView.current = v; }}
+                defaultViewport={lastView.current /* the Feed takes the canvas down: back on the map, the view is where it was, not at its origin at 100% */}
                 onNodeDragStart={() => { onPeekLeave(); dragging.current = true; }}
                 onNodeDragStop={() => { dragging.current = false; if (pendingShift.current) { const sh = pendingShift.current; pendingShift.current = 0; recenter(sh); } }}
                 zoomOnScroll={false}
                 connectionMode={ConnectionMode.Loose} deleteKeyCode={cal ? null : DELETE_KEYS /* in a calendar Delete is for a post, never for the card selected behind it */}
-                forceColorMode="dark" minZoom={0.1} maxZoom={2}
+                forceColorMode="dark" minZoom={ZOOM.min} maxZoom={ZOOM.max}
                 snapToGrid snapGrid={[10, 10]} proOptions={{ hideAttribution: true }}
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
@@ -1468,7 +1577,7 @@ function Editor() {
                     <BarButton icon={Undo2} name="Undo" hint={`${MOD} Z`} disabled={!hist.current.past.length} onClick={() => travel('undo')} />
                     <BarButton icon={Redo2} name="Redo" hint={`${MOD} ⇧ Z`} disabled={!hist.current.future.length} onClick={() => travel('redo')} />
                     <BarSep />
-                    <ZoomTools onFit={() => fitAll(400)} onManual={() => { atFit.current = false; }} />
+                    <ZoomTools onFit={() => fitAll(400)} onManual={moved} note={fitNote} />
                     <Popover className="up" align="right" trigger="tool" title="Arrange" label={<Waypoints size={17} strokeWidth={1.9} />}>
                       {(close) => (
                         <div className="pop-section">
@@ -1479,7 +1588,15 @@ function Editor() {
                       )}
                     </Popover>
                     <BarSep />
-                    <BarButton icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" active={keysOpen} onClick={() => setKeysOpen(!keysOpen)} />
+                    <Popover className="up" align="right" trigger="tool" title="Help" label={<CircleQuestionMark size={17} strokeWidth={1.9} />}>
+                      {(close) => (
+                        <div className="pop-section">
+                          <button className="pop-item compact" onClick={() => { close(); setKeysOpen(true); }}><Keyboard size={15} /> Shortcuts <kbd>?</kbd></button>
+                          <button className="pop-item compact" onClick={() => { close(); setHowOpen(true); }}><Waypoints size={15} /> How a map works</button>
+                          <a className="pop-item compact" href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer" onClick={close}><ExternalLink size={15} /> README on GitHub</a>
+                        </div>
+                      )}
+                    </Popover>
                   </FloatBar>
                 </Panel>
 
@@ -1579,20 +1696,23 @@ function Editor() {
                 )}
               </div>
 
-              <div className="d-body-scroll">
+              {node?.type === 'step' && (
+                <div className="d-parts">
+                  <Tabs label="Parts of this step" value={tab} onChange={(t) => setTabAt({ kind: node.data.kind, tab: t })}
+                    items={node.data.kind === 'start' ? PANEL_TABS.filter(([v]) => v !== 'sim') : PANEL_TABS} />
+                </div>
+              )}
+              <div className="d-body-scroll" key={`${node?.id ?? edge?.id} ${tab}` /* another card, or another part of it, opens at its top */}>
                 {node?.type === 'step' && (
                   <>
-                    <StepEditor key={node.id} node={node} mode="panel" />
-                    <hr className="se-divider" />
-                    <Tabs value={tab} onChange={setTab}
-                      items={node.data.kind === 'start' ? PANEL_TABS.filter(([v]) => v !== 'sim') : PANEL_TABS} />
+                    {tab === 'content' && <StepEditor key={node.id} node={node} mode="panel" />}
                     {tab === 'flow' && <section><Connections id={node.id} nodes={nodes} edges={edges} onPick={focus} onConnect={onConnect} onInsert={addOnEdge} onEdit={patchEdge} onRemove={(eid) => setEdges((es) => es.filter((x) => x.id !== eid))} /></section>}
                     {tab === 'sim' && <SimTab node={node} nodes={nodes} edges={edges} plan={plan} onData={(patch) => patchData(node.id, patch)} simOn={simOn} onSim={() => setView('sim')} />}
                     {tab === 'style' && (
                       <section className="d-style">
                         <div className="grid2">
                           <label>Touchpoint
-                            <select value={node.data.kind} onChange={(e) => patchData(node.id, { kind: e.target.value as Kind })}>
+                            <select value={node.data.kind} onChange={(e) => { const kind = e.target.value as Kind; patchData(node.id, { kind }); setTabAt({ kind, tab: 'style' }); /* its new kind keeps this part open */ }}>
                               {KIND_KEYS.map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}
                             </select>
                           </label>
@@ -1611,16 +1731,38 @@ function Editor() {
                     )}
                   </>
                 )}
-                {edge && (
-                  <section>
-                    <label>Label<input value={typeof edge.label === 'string' ? edge.label : ''} onChange={(e) => patchEdge(edge.id, { label: e.target.value })} /></label>
-                    <div className="row">
-                      <button className="ghost" onClick={() => patchEdge(edge.id, { label: 'Yes' })}>Yes</button>
-                      <button className="ghost" onClick={() => patchEdge(edge.id, { label: 'No' })}>No</button>
-                      <label className="inline"><input type="checkbox" checked={!!edge.data?.dashed} onChange={(e) => patchEdge(edge.id, { dashed: e.target.checked })} /> Dashed (loop back)</label>
-                    </div>
-                  </section>
-                )}
+                {edge && (() => {
+                  const answer = answerOf(edge.label);
+                  // Which arrow this is: the two cards it joins, each a way to that card.
+                  const end = (id: string) => {
+                    const n = nodes.find((x) => x.id === id);
+                    if (n?.type !== 'step' && n?.type !== 'decision') return <span className="d-empty">A piece that is no longer on the map</span>;
+                    return (
+                      <button className="conn" style={{ '--a': n.type === 'step' ? COLORS[n.data.color] : COLORS.yellow } as React.CSSProperties} onClick={() => focus(id)} title="Select this card">
+                        {n.type === 'step' ? <KindChip kind={n.data.kind} emoji={n.data.emoji} size={13} /> : <span className="chip"><span className="diamond-chip" /></span>}
+                        <span className="conn-label">{n.data.label.replace(/\s+/g, ' ')}</span>
+                      </button>
+                    );
+                  };
+                  return (
+                    <section>
+                      <div className="conn-ends"><span>From</span>{end(edge.source)}<span>To</span>{end(edge.target)}</div>
+                      <label>Label<input value={typeof edge.label === 'string' ? edge.label : ''} onChange={(e) => patchEdge(edge.id, { label: e.target.value })} /></label>
+                      <div className="se-field"><span>Answer</span>
+                        <div className="tabs" role="radiogroup" aria-label="The answer this arrow stands for">
+                          {([['', 'None'], ['yes', 'Yes'], ['no', 'No']] as const).map(([v, word]) => (
+                            <button key={v} role="radio" aria-checked={(answer ?? '') === v} className={(answer ?? '') === v ? 'on' : ''}
+                              onClick={() => { if (v) patchEdge(edge.id, { label: word }); else if (answer) patchEdge(edge.id, { label: '' }); }}>{word}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <label className="d-switch">
+                        <span>Loop back<small>Drawn dashed</small></span>
+                        <input type="checkbox" className="switch" checked={!!edge.data?.dashed} onChange={(e) => patchEdge(edge.id, { dashed: e.target.checked })} />
+                      </label>
+                    </section>
+                  );
+                })()}
               </div>
 
               <div className="d-foot">
@@ -1642,7 +1784,7 @@ function Editor() {
           {site ? null : simOn ? (
             <SimBar people={simPeople ?? EXAMPLE_PEOPLE} ownPeople={simPeople !== undefined} days={simDays} ownDays={plan.days !== undefined} speed={simSpeed} playing={playing && health.path}
               tools={<ZoomTools onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
-              onDrop={(id) => { focus(id); setTab('sim'); }}
+              onDrop={(id) => { focus(id); const k = nodes.find((n) => n.id === id); if (k?.type === 'step') setTabAt({ kind: k.data.kind, tab: 'sim' }); }}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
               onPeople={setSimPeople} onDays={(n) => setPlan((p) => compact({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
@@ -1665,7 +1807,7 @@ function Editor() {
                 <WandSparkles size={18} /><b>Describe it to Claude</b><small>{hosted ? 'Needs Sitemap Studio running on your computer' : 'Claude draws the map from a few sentences'}</small>
               </button>
               <button onClick={() => { setView('map'); addStep('start'); }}>
-                <Rocket size={18} /><b>Start from scratch</b><small>Adds the start piece; then press 1 to 0 for touchpoints</small>
+                <Rocket size={18} /><b>Start from scratch</b><small>Adds the start; the + on a card adds each next step</small>
               </button>
             </div>
           </div>
@@ -1682,6 +1824,14 @@ function Editor() {
           </>;
         })()}
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
+        {howOpen && (
+          <div className="modal-back" onClick={() => setHowOpen(false)}>
+            <div className="modal keys how" role="dialog" aria-label="How a map works" onClick={(e) => e.stopPropagation()}>
+              <h2><CircleQuestionMark size={18} /> How a map works<span className="spacer" /><button className="ghost icon small" aria-label="Close" autoFocus onClick={() => setHowOpen(false)}><X size={15} /></button></h2>
+              <dl>{HOW_IT_WORKS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+            </div>
+          </div>
+        )}
         {keysOpen && (
           <div className="modal-back" onClick={() => setKeysOpen(false)}>
             <div className="modal keys" role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
@@ -1692,7 +1842,7 @@ function Editor() {
         )}
         {peek && view !== 'feed' && !site && (() => {
           const n = nodes.find((x) => x.id === peek.id);
-          return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} /> : null;
+          return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} up={peek.up} /> : null;
         })()}
         {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal)) && <div className="toast" role="status">{toast.text}</div>}
       </div>
@@ -1831,11 +1981,21 @@ function Swatches({ value, onChange }: { value: Color; onChange: (c: Color) => v
 }
 
 
-function Tabs<T extends string>({ value, items, onChange }: { value: T; items: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+/** Tabs side by side. The open one is the tab stop; the left and right arrows (Home, End) open and focus its neighbours. */
+function Tabs<T extends string>({ value, items, onChange, label }: { value: T; items: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string }) {
+  const keys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const i = items.findIndex(([v]) => v === value);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const at = (to + items.length) % items.length;
+    onChange(items[at][0]);
+    (e.currentTarget.children[at] as HTMLElement).focus();
+  };
   return (
-    <div className="tabs" role="tablist">
-      {items.map(([v, label]) => (
-        <button key={v} role="tab" aria-selected={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{label}</button>
+    <div className="tabs" role="tablist" aria-label={label} onKeyDown={keys}>
+      {items.map(([v, word]) => (
+        <button key={v} role="tab" aria-selected={value === v} tabIndex={value === v ? 0 : -1} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{word}</button>
       ))}
     </div>
   );

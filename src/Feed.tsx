@@ -75,7 +75,13 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
     return pieces.map((n, k) => {
       const { id } = n;
       const from = into.get(id) ?? [];
-      const up = from.length === 1 ? byId.get(from[0].source) : undefined;
+      // The arrow this row is reached by. One arrow in: that one. Several: the one from the decision right above its branch
+      // (the least deep step that leads here, when that is a decision and its arrow an answer), so a No way that other
+      // ways also join still reads "No", one step in, under its question. Any other meeting of ways has no such arrow.
+      const depth = (e: AppEdge) => level.get(e.source) ?? Infinity;
+      const top = [...from].sort((a, b) => depth(a) - depth(b) || at.get(a.source)! - at.get(b.source)!)[0];
+      const lead = from.length === 1 || (top && byId.get(top.source)?.type === 'decision' && answerOf(top.label)) ? top : undefined;
+      const up = lead && byId.get(lead.source);
       // Under a step that forks, one step in; where several ways meet again, one step back out.
       const lv = !from.length ? 0 : up
         ? (level.get(up.id) ?? 0) + (up.type === 'decision' || (out.get(up.id)?.length ?? 0) > 1 ? 1 : 0)
@@ -95,10 +101,10 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
       const laneHead = lane && lane !== lastLane ? lane : null;
       lastLane = lane;
       // "From 03": where the row above is not what leads here (a second branch after the first has run to its end).
-      const edge = up ? from[0] : undefined;
+      const edge = up ? lead : undefined;
       const answer = edge && up?.type === 'decision' ? answerOf(edge.label) : null;
       const said = edge && !answer && typeof edge.label === 'string' ? edge.label : '';
-      const back = edge && !answer && !said && !first && edge.source !== pieces[k - 1]?.id && !same(pieces[k - 1]) ? at.get(edge.source)! : null;
+      const back = edge && !answer && !first && edge.source !== pieces[k - 1]?.id && !same(pieces[k - 1]) ? at.get(edge.source)! : null; // also beside the arrow's own words: "No" from which step, when it is not the row above
       return { id, n, i: at.get(id)!, lv: level.get(id)!, lane: laneHead, group, alt: same(pieces[k - 1]) || same(pieces[k + 1]), answer, said, back, state: stateOf(n, plan)?.is ?? null };
     });
   }, [nodes, edges, order, byId, at, plan.start, plan.days]);
@@ -376,7 +382,8 @@ export function PagePreview({ url }: { url: string }) {
         <button type="button" className="pp-open" aria-label="Show the page bigger" title="Show it bigger" onClick={open} />
       </div>
       <div className="pp-foot">
-        <p className="d-empty">Blank? That site refuses to be shown inside another page: use Open.</p>
+        {/* A site that refuses to be framed cannot be told from one that loaded (the browser shows this page neither): so the hint stays, as one quiet line. */}
+        <p className="pp-hint">Blank? Some sites refuse a preview: use Open.</p>
         <button type="button" className="ghost small" onClick={open}><Maximize2 size={13} /> Bigger</button>
       </div>
       <dialog ref={dialog} className="pp-big" aria-label={`The page ${url}`} onClose={() => setBig(null)} onKeyDown={(e) => e.stopPropagation()}

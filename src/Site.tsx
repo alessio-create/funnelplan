@@ -485,10 +485,10 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
  * site board it also has its type, its block name and visual notes; `inline` (a step's content) keeps to the words, with
  * `children` (Claude) under them.
  */
-export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, onMove, onRemove, inline, children }: {
+export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, onMove, onRemove, inline, typeName, children }: {
   s: Section; first: boolean; last: boolean; open: boolean; pages: { id: string; title: string }[];
   onOpen: () => void; onChange: (patch: Partial<Section>) => void; onMove: (dir: 1 | -1) => void; onRemove: () => void;
-  inline?: boolean; children?: ReactNode;
+  inline?: boolean; typeName?: string /* what the block's type is called where it is not a page's (a form's parts) */; children?: ReactNode;
 }) {
   const to = s.cta?.to ?? '';
   const isUrl = to.startsWith('http');
@@ -503,7 +503,7 @@ export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, o
           <SectionMock type={s.type} />
           {/* In a step's own editor a section reads as on the page: its headline, with the subhead under it while it is folded. */}
           <span className="sec-text">
-            <small>{SECTION_NAMES[s.type]}{inline && s.headline && s.title && s.title !== SECTION_NAMES[s.type] ? ` · ${s.title}` : ''}</small>
+            <small>{typeName ?? SECTION_NAMES[s.type]}{inline && s.headline && s.title && s.title !== SECTION_NAMES[s.type] ? ` · ${s.title}` : ''}</small>
             <b>{(inline && s.headline) || s.title || SECTION_NAMES[s.type]}</b>
             {inline && !open && s.subhead && <span className="sec-sub">{s.subhead}</span>}
           </span>

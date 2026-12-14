@@ -1,14 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
 import {
-  FIELDS, SECTION_NAMES, SECTION_TYPES, hasCalendar, hasSections, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  FIELDS, KIND_WORDS, SECTION_NAMES, SECTION_TYPES, hasCalendar, hasSections, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
   type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { budgetLine } from './planText.ts';
 import { emailChain } from './flow.ts';
 import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
-import { CardActions, KINDS } from './nodes.tsx';
+import { CardActions } from './nodes.tsx';
 import { PagePreview } from './Feed.tsx';
 import { SectionEditor } from './Site.tsx';
 
@@ -67,7 +67,7 @@ export function AutoText({ value, onChange, placeholder, className, onKeyDown, l
 /**
  * One editor for a step, used by the Feed's open step and as the side panel's body, in this order: title, description, the
  * content (fields, body or the page's sections) with its word count, Claude's preview and the Claude row, How to do it,
- * comments. The panel adds its Flow / Simulation / Style tabs after it. In the Feed the content sits on a sheet that reads
+ * comments. In the panel it is the Content part, beside Flow, Numbers and Style. In the Feed the content sits on a sheet that reads
  * as the thing itself (an email with its From and To, an ad with its headline and button under the text): the same fields, framed.
  */
 export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
@@ -138,7 +138,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
               {d.kind === 'ad' && <datalist id="se-buttons">{BUTTONS.map((b) => <option key={b} value={b} />)}</datalist>}
               <div className={`feed-body${writing && !draft ? ' streaming' : ''}`}>
                 <AutoText value={d.body ?? ''} first={!FIELDS[d.kind]} label={d.kind === 'ad' ? 'Primary text' : 'Content'}
-                  placeholder={d.kind === 'email' ? 'The email itself: write it here, or let Claude draft it.' : d.kind === 'ad' ? 'Primary text: what the ad says.' : `The ${KINDS[d.kind].name.toLowerCase()} itself: write it here, or let Claude draft it.`}
+                  placeholder={KIND_WORDS[d.kind].write}
                   onChange={(v) => set({ body: v || undefined })} />
               </div>
               </div>
@@ -152,7 +152,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
           {draft && !draft.section && <Preview draft={draft} />}
           <div className="se-claude">
             <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={x.busy && !writing} aria-label="Instruction for Claude"
-              placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
+              placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
             {writing
               ? <button className="claude-btn" onClick={x.stop}><Square size={13} /> Stop</button>
               : <button className="claude-btn" disabled={x.busy} onClick={run} title={`${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
@@ -167,7 +167,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
         </section>
       )}
 
-      <Todo id={id} list={d.todo} mode={mode} onChange={(todo) => set({ todo })} />
+      <Todo id={id} list={d.todo} onChange={(todo) => set({ todo })} />
       {(takesContent(d.kind) || !!d.fires?.length) && <Fires data={d} open={mode === 'panel' && (!!d.fires?.length || fireIdeas(d).length > 0)} onChange={(fires) => set({ fires })} />}
       <CommentsBlock id={id} list={d.comments ?? []} mode={mode} onChange={(list) => set({ comments: list.length ? list : undefined })} />
     </div>
@@ -237,12 +237,13 @@ function PreviousEmail({ id }: { id: string }) {
 function Sequence({ id }: { id: string }) {
   const x = useContext(EditorContext)!;
   const chain = emailChain(x.nodes, x.edges, id);
-  const name = (e: string) => { const n = x.nodes.find((m) => m.id === e); return n?.type === 'step' ? n.data.fields?.subject || n.data.label : ''; };
+  // Every chip carries its card's name; the subject, where one is written, is what pointing at it adds.
+  const email = (e: string) => { const n = x.nodes.find((m) => m.id === e); return n?.type === 'step' ? n.data : undefined; };
   return (
     <nav className="se-seq" aria-label="Email sequence">
       {chain.length > 1 && chain.map((e, i) => (
-        <button key={e} className={`pill link${e === id ? ' on' : ''}`} aria-current={e === id || undefined} onClick={() => e !== id && x.go(e)}>
-          <span className="num">{i + 1}</span> {name(e)}
+        <button key={e} className={`pill link${e === id ? ' on' : ''}`} aria-current={e === id || undefined} title={email(e)?.fields?.subject ? `Subject: ${email(e)!.fields!.subject}` : undefined} onClick={() => e !== id && x.go(e)}>
+          <span className="num">{i + 1}</span> {email(e)?.label.replace(/\s+/g, ' ')}
         </button>
       ))}
       <button className="pill link" onClick={() => x.nextEmail(chain[chain.length - 1])}><Plus size={12} /> Next email</button>
@@ -267,39 +268,47 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
     setOpenSec(sid); // its Headline takes the cursor
   };
   const many = site.length > 1;
+  // A form is built of the same blocks as a page, and says so in a form's words. The site board is for a page (it has a site, or can start one) and for a form that is a page of a site.
+  const form = d.kind === 'form';
+  const part = form ? 'part' : 'section';
   return (
     <>
       <div className="se-sections">
         {sections.map((s, i) => (
           <SectionEditor key={s.id} s={s} inline first={i === 0} last={i === sections.length - 1} open={openSec === s.id} pages={pages}
+            typeName={!form ? undefined : s.type === 'form' ? 'Fields' : s.type === 'custom' ? 'Part' : undefined}
             onOpen={() => setOpenSec(openSec === s.id ? null : s.id)}
             onChange={(patch) => setSections((list) => list.map((y) => (y.id === s.id ? { ...y, ...patch } : y)))}
             onMove={(dir) => setSections((list) => { const l = [...list]; [l[i], l[i + dir]] = [l[i + dir], l[i]]; return l; })}
             onRemove={() => setSections((list) => list.filter((y) => y.id !== s.id))}>
             {x.draft?.id === id && x.draft.section === s.id
               ? <Preview draft={x.draft} />
-              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this section</button>}
+              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this {part}</button>}
           </SectionEditor>
         ))}
-        {!sections.length && <p className="d-empty">No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.</p>}
+        {!sections.length && <p className="d-empty">{form
+          ? 'No parts yet. Add what this form shows, top to bottom (its questions, its button), or let Claude write it.'
+          : 'No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.'}</p>}
       </div>
       <div className="se-page-tools">
-        <select value="" aria-label="Add a section" data-first={!sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
-          <option value="">+ Add a section…</option>
+        <select value="" aria-label={`Add a ${part}`} data-first={!sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
+          <option value="">+ Add a {part}…</option>
           {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
         </select>
-        <button className="ghost small" onClick={() => x.openSite(id)}>
-          <PanelsTopLeft size={13} /> Open the site board{many && <span className="num">{site.length} pages</span>}
-        </button>
+        {(!form || many) && (
+          <button className="ghost small" onClick={() => x.openSite(id)}>
+            <PanelsTopLeft size={13} /> Open the site board{many && <span className="num">{site.length} pages</span>}
+          </button>
+        )}
       </div>
       {d.body !== undefined && (
         <label className="se-field">
           <span>Notes</span>
-          <div className="feed-body"><AutoText value={d.body} placeholder="Notes on this page" label="Notes" onChange={(v) => x.onData(id, { body: v || undefined })} /></div>
+          <div className="feed-body"><AutoText value={d.body} placeholder={KIND_WORDS[d.kind].write} label="Notes" onChange={(v) => x.onData(id, { body: v || undefined })} /></div>
         </label>
       )}
       <div className="se-live">
-        <input type="url" value={d.url ?? ''} placeholder="https://… the page, once it is online" aria-label="Page address"
+        <input type="url" value={d.url ?? ''} placeholder={`https://… the ${form ? 'form' : 'page'}, once it is online`} aria-label={form ? 'Form address' : 'Page address'}
           onChange={(e) => x.onData(id, { url: e.target.value.trim() || undefined })} />
         {d.url && /^https?:\/\//.test(d.url) && <>
           <button className="ghost small" aria-expanded={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <EyeOff size={13} /> : <Eye size={13} />} {showPage ? 'Hide' : 'Show'}</button>
@@ -343,12 +352,11 @@ function Lines({ list, onChange, name, placeholder, max, len, focus }: {
   );
 }
 
-/** How to do it: one line per step. Folds once filled. */
-function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode: 'feed' | 'panel'; onChange: (l: string[] | undefined) => void }) {
+/** How to do it: one line per step. Every piece has one, so it waits folded until asked for, with its count once it has lines. */
+function Todo({ id, list, onChange }: { id: string; list?: string[]; onChange: (l: string[] | undefined) => void }) {
   const x = useContext(EditorContext)!;
   const filled = list?.filter((l) => l.trim()).length ?? 0;
-  // Open while empty in the panel; in the Feed every piece has one, so it waits folded until asked for.
-  const [open, setOpen] = useState(mode === 'panel' && !filled);
+  const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false); // opened by hand while empty: the first line takes the cursor
   const busy = x.todoBusy === id;
   return (
@@ -394,7 +402,7 @@ export function Fires({ data: d, open: startOpen = false, onChange }: { data: St
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} <Zap size={12} /> What fires here{filled ? <span className="num"> · {filled}</span> : null}
       </button>
       {open && <>
-        <Lines list={list} onChange={onChange} name="What fires here" placeholder="What is tracked or triggered here, such as Meta Pixel: Lead" max={8} len={80} focus={asked} />
+        <Lines list={list} onChange={onChange} name="What fires here" placeholder="Add what fires here" max={8} len={80} focus={asked} />
         {ideas.length > 0 && (list?.length ?? 0) < 8 && (
           <div className="quick">
             {ideas.map((x) => <button key={x} className="pill link" onClick={() => onChange([...(list ?? []).filter((l) => l.trim()), x])}><Plus size={11} /> {x}</button>)}

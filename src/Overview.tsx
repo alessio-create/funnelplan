@@ -107,17 +107,18 @@ export default function Overview({ name, description, goal, topic, health, nodes
   );
 }
 
-const READABLE = 0.6; // from this zoom up a card can be read where it stands
+export const PEEK_NEAR = 0.6; // from this zoom up a card can be read where it stands
 
 /**
  * Hover preview of a piece. On a map too small to read (under 60% zoom) it is the whole piece: what it is, what it
  * holds, where it sits in the journey. On a readable map it adds only what the card does not show: a name or a
  * description the card cuts or leaves out, the first lines of its content, where it comes from and where it leads.
+ * up: it stands above the point it is given (y is then measured from the bottom of the window).
  */
-export function Peek({ node, num, total, nodes, edges, x, y }: {
-  node: AppNode; num?: number; total: number; nodes: AppNode[]; edges: AppEdge[]; x: number; y: number;
+export function Peek({ node, num, total, nodes, edges, x, y, up }: {
+  node: AppNode; num?: number; total: number; nodes: AppNode[]; edges: AppEdge[]; x: number; y: number; up?: boolean;
 }) {
-  const near = useReactFlow().getZoom() >= READABLE;
+  const near = useReactFlow().getZoom() >= PEEK_NEAR;
   if (node.type !== 'step' && node.type !== 'decision') return null;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : null; };
@@ -135,7 +136,7 @@ export function Peek({ node, num, total, nodes, edges, x, y }: {
   const desc = !!note && !onCard('.card-desc', note);
   if (near && !title && !desc && !body && !from.length && !to.length) return null;
   return (
-    <div className={`peek${near ? ' near' : ''}`} style={{ left: x, top: y, '--a': color } as React.CSSProperties} role="tooltip">
+    <div className={`peek${near ? ' near' : ''}`} style={{ left: x, [up ? 'bottom' : 'top']: y, '--a': color } as React.CSSProperties} role="tooltip">
       {!near && (
         <div className="card-top">
           {node.type === 'step' ? <KindChip kind={node.data.kind} emoji={node.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}

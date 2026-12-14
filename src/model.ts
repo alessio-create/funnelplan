@@ -176,6 +176,30 @@ export const FIELDS: Partial<Record<Kind, { key: string; name: string; soft: num
 };
 const fieldName = (k: string) => Object.values(FIELDS).flat().find((f) => f!.key === k)?.name ?? k;
 
+/**
+ * What a step's text is, in the words of its kind, one line per kind and written by hand (a kind's name dropped into a
+ * sentence gives "the social itself"). write: the hint in its empty text field. ask: the hint in the chat's field while the
+ * chat is about that step, for the kinds that take content.
+ */
+export const KIND_WORDS: Record<Kind, { write: string; ask?: string }> = {
+  start: { write: 'Notes on where people start.' },
+  ad: { write: 'Primary text: what the ad says.', ask: 'What should this ad say? Or ask about it' },
+  social: { write: 'What this channel posts about, and for whom. The posts are on its calendar.', ask: 'What should this channel post about? Or ask about it' },
+  content: { write: 'What this channel publishes, and for whom. The posts are on its calendar.', ask: 'What should this channel publish? Or ask about it' },
+  email: { write: 'The email itself: write it here, or let Claude draft it.', ask: 'What should this email say? Or ask about it' },
+  message: { write: 'The message people get: write it here, or let Claude draft it.', ask: 'What should this message say? Or ask about it' },
+  page: { write: 'Notes on this page', ask: 'What should this page say? Or ask about it' },
+  form: { write: 'Notes on this form', ask: 'What should this form ask? Or ask about it' },
+  call: { write: 'The call script: how it opens, what to ask, how it ends.', ask: 'What should be said on this call? Or ask about it' },
+  booking: { write: 'What people read when they book: what the meeting is, how long it takes, what comes next.', ask: 'What should people read when they book? Or ask about it' },
+  payment: { write: 'What people read at the checkout: what they pay for, and what happens after.', ask: 'What should the checkout say? Or ask about it' },
+  community: { write: 'What people find when they join: the welcome, the rules, what happens there.', ask: 'What should people find when they join? Or ask about it' },
+  data: { write: 'What this list holds, and where it comes from.' },
+  system: { write: 'What happens here by itself.' },
+  task: { write: 'What has to be done here.' },
+  goal: { write: 'What counts as reaching the goal.' },
+};
+
 /** A section is written once any of its words are. */
 const sectionWritten = (s: Section) => !!(s.copy?.trim() || s.headline?.trim() || s.subhead?.trim());
 /** Words on the step itself: the body, any field, or (a page) any section with words. Whether a step counts as written is `stepState`. */
