@@ -31,6 +31,7 @@ import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms
 import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter } from './Chat.tsx';
+import { AiConnected } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
 import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
@@ -62,7 +63,7 @@ const STEP_GROUPS: [string, Kind[]][] = [
 const SHORTCUTS: [string, string][] = [
   ['1 0', 'Add Start, Ad, Social, Page, Form, Email, Message, Call, Booking, Goal (1 to 0)'],
   ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
-  ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Ask Claude'],
+  ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map'], ['+ -', 'Zoom in or out'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
   [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
@@ -168,7 +169,7 @@ function Editor() {
   const [editing, setEditing] = useState<string | null>(null);
   /*
    * The right panel has two tabs: Step (what is selected) and Claude (the chat). `side` is the tab it is held open on;
-   * null: it opens only for a selection, on Step. On the map and the site board "Ask Claude" is a pill, bottom right,
+   * null: it opens only for a selection, on Step. On the map and the site board "Chat" is a pill, bottom right,
    * that opens the panel on Claude; the Feed keeps its bar at the bottom.
    */
   const [side, setSide] = useState<SideTab | null>(null);
@@ -1209,6 +1210,7 @@ function Editor() {
   const [renaming, setRenaming] = useState(false); // the name in the top bar is a field (double-click)
 
   return (
+    <AiConnected.Provider value={claudeOn && !!claude?.connected}>
     <OrderContext.Provider value={orderMap}>
     <CardActions.Provider value={cardActions}>
     <EditorContext.Provider value={editor}>
@@ -1620,6 +1622,7 @@ function Editor() {
     </EditorContext.Provider>
     </CardActions.Provider>
     </OrderContext.Provider>
+    </AiConnected.Provider>
   );
 
   function patchEdge(id: string, patch: { label?: string; dashed?: boolean }) {

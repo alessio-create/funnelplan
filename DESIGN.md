@@ -371,8 +371,8 @@ A picked decision, lane or note never opens the side panel: a small bar floats 1
 ### Sticky notes
 Snail's StickyItem: a square, 180x180 when added, 3px radius, the Sticky shadow, padding 16px with 32px at the bottom, a pastel fill with its dark ink (13.5px text), and the author at the foot left in 11px at 55% opacity: "You", or "Claude" when the MCP server left it. Empty, it says "Type anything" at half strength. It grows to show every word; it never cuts text. Picked, it gets a 1.5px Selection White outline 3px out.
 
-### Ask Claude pill
-On the map and the site board a round pill at the bottom right: the sparkle, "Ask Claude" and the `/` key (Snail's pattern). A click or `/` opens the right panel on its Claude tab, and the pill is hidden while the chat shows; closing the panel brings it back. While Claude works with the panel closed (a step being written, a map being drawn) the pill says so in Ink Muted, with a round Stop.
+### Chat pill
+On the map and the site board a round pill at the bottom right: the mark of the connected AI (a plain chat bubble when none is connected), "Chat" and the `/` key (Snail's pattern). A click or `/` opens the right panel on its Claude tab, and the pill is hidden while the chat shows; closing the panel brings it back. While Claude works with the panel closed (a step being written, a map being drawn) the pill says so in Ink Muted, with a round Stop.
 
 ### Right panel tabs
 One panel, two tabs, in a 53px row on Card Charcoal above everything else in the panel: a segmented control (**Step**, **Claude** with the sparkle) on the left, the close button on the right. A selection opens the panel on Step; the pill, `/` and "Describe it to Claude" open it on Claude. A card clicked while the chat shows does not change the tab: it becomes what the chat is about. Step with nothing selected says "Select a card to edit it." On the site board the first tab is **Page**.
