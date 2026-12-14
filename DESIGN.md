@@ -182,7 +182,7 @@ The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfac
 - Depth by shade, not shadow; shadows only on things that float above the canvas.
 - Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names and site names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
 - Every number says where it comes from: yours, a published source (a small tag that opens the figure) or an example in amber.
-- A steady camera: opening or closing the side panel keeps your zoom and slides the view by half the panel; only a map shown whole is fitted again.
+- A steady camera: opening or closing the side panel, for a card or for the chat, keeps your zoom and slides the view by half the panel; only a map shown whole is fitted again.
 
 ## Colors
 
@@ -244,7 +244,7 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 
 ## Layout
 
-A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right; the right side keeps the width it needs and the views give way to it), the canvas filling the rest, a 380px detail panel docked right when a step or an arrow is selected (decisions, lanes and notes never open it). The floating bar sits 20px above the bottom, centered on the visible canvas; nothing floats on the left, so no card is ever covered there. On the map and the site board the Claude bar is an "Ask Claude" pill 20px from the bottom right that opens above itself (max 620px wide); in the Feed it floats 20px above the bottom, centered (max 760px wide). Fits measure the floating bar and keep every card above it. The minimap hides below 720px window height.
+A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right; the right side keeps the width it needs and the views give way to it), the canvas filling the rest, a 380px right panel with two tabs, Step and Claude: it opens on Step when a step or an arrow is selected (decisions, lanes and notes never open it) and on Claude from the "Ask Claude" pill. The floating bar sits 20px above the bottom, centered on the visible canvas; nothing floats on the left, so no card is ever covered there. On the map and the site board the pill sits 20px from the bottom right and steps aside while the panel shows the chat; in the Feed the Claude bar floats 20px above the bottom, centered (max 760px wide). Under 640px the chat is a sheet over the whole board. Fits measure the floating bar and keep every card above it. The minimap hides below 720px window height.
 
 Spacing runs on small steps: 2px between bar tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left. The Plan is a centered column too (max 840px), laid over the canvas so the map keeps its zoom behind it.
 
@@ -282,7 +282,7 @@ Quiet by default, one loud action at most.
 - Disabled: 45% opacity. Focus: 2px #e6e6e6 outline, 2px offset.
 
 ### Segmented controls (views, tabs)
-A Raised Graphite track with a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Plan / Map / Feed / Simulate in the top bar; Flow / Simulation / Style tabs in the detail panel.
+A Raised Graphite track with a 3px inset; the active segment fills Hover Graphite with an inset Hairline Strong ring and Chalk text, the rest Ink Muted. Plan / Map / Feed / Simulate in the top bar; Step / Claude at the top of the right panel; Flow / Simulation / Style tabs in the detail panel.
 
 ### Cards (signature component)
 The step card is the product. 264px wide, Card Charcoal, 1px Hairline, 12px radius, padding 14px 15px 12px. Anatomy, top to bottom:
@@ -331,13 +331,22 @@ A picked decision, lane or note never opens the side panel: a small bar floats 1
 Snail's StickyItem: a square, 180x180 when added, 3px radius, the Sticky shadow, padding 16px with 32px at the bottom, a pastel fill with its dark ink (13.5px text), and the author at the foot left in 11px at 55% opacity: "You", or "Claude" when the MCP server left it. Empty, it says "Type anything" at half strength. It grows to show every word; it never cuts text. Picked, it gets a 1.5px Selection White outline 3px out.
 
 ### Ask Claude pill
-On the map and the site board the Claude bar folds to a round pill at the bottom right: the sparkle, "Ask Claude" and the `/` key (Snail's pattern). A click, `/`, or a write Claude starts from a step opens it into the full bar above the pill's place; with nothing typed it folds again once you leave it. Folded, its field stays in the page out of sight, so `/` and Tab still reach it.
+On the map and the site board a round pill at the bottom right: the sparkle, "Ask Claude" and the `/` key (Snail's pattern). A click or `/` opens the right panel on its Claude tab, and the pill is hidden while the chat shows; closing the panel brings it back. While Claude works with the panel closed (a step being written, a map being drawn) the pill says so in Ink Muted, with a round Stop.
+
+### Right panel tabs
+One panel, two tabs, in a 53px row on Card Charcoal above everything else in the panel: a segmented control (**Step**, **Claude** with the sparkle) on the left, the close button on the right. A selection opens the panel on Step; the pill, `/` and "Describe it to Claude" open it on Claude. A card clicked while the chat shows does not change the tab: it becomes what the chat is about. Step with nothing selected says "Select a card to edit it." On the site board the first tab is **Page**.
+
+### Chat
+The Claude tab, top to bottom. A 38px line with the status dot (green connected, red not found, grey off) and "Clear chat" (it asks in the panel, never in a browser box). The thread on Panel Black: your messages right-aligned in a Raised Graphite box with a hairline (12px radius, 4px on the corner it speaks from), Claude's as plain Body text under a 14px sparkle, no box. While Claude works, a 12px Ink Muted line ("Claude is working… N tokens") with Stop; its words show as they stream. A change to the map is a one-line card (Card Charcoal, hairline, 10px radius): what changed in words and counts, then **Undo** while that change is still the last thing that happened to the map, else "Changed since: use Ctrl Z", else "Undone". A step Claude wrote shows the same preview a step uses (Keep / Discard / Try again), under the name of the step it is for; nothing is written until Keep. An error is its real message in Leak Red with "Try again". Before the first message: one Ink Muted sentence and three or four starters as full-width Raised Graphite buttons. The foot on Card Charcoal: the card in context as a 26px chip ("About: Landing page", with a close), the message field (Raised Graphite, grows to six lines, Enter sends, Shift+Enter breaks the line), then the Claude switch and the Send square, which is Stop while Claude works.
+
+### Page preview
+A page's live address shows as a miniature: the page laid out at 1280 x 800 and scaled to the width it has, in a 16:10 frame with a hairline and a 10px radius. It is a picture: no scrollbars, no clicks into the page. A click on it, or "Bigger", opens the page at real size in a dialog (92vw x 88vh, Card Charcoal, 14px radius, the Menu shadow) with a Desktop / Phone switch (Phone is a centred 390px column) and "Open in a new tab".
 
 ### Detail panel
-380px, docked right, for a step or an arrow. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, What fires here (a folding list of up to 8 short lines, with one-tap suggestions for a thank-you page, a form, a payment and a booking), comments; then, after a hairline, the Flow / Simulation / Style tabs. Simulation holds the reach fields of a step that can bring people in, then the share that moves on and the days spent there, each with its source line. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+380px, docked right, for a step or an arrow: the Step tab. Fixed header (chip, kind, prev/next), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, What fires here (a folding list of up to 8 short lines, with one-tap suggestions for a thank-you page, a form, a payment and a booking), comments; then, after a hairline, the Flow / Simulation / Style tabs. Simulation holds the reach fields of a step that can bring people in, then the share that moves on and the days spent there, each with its source line. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
 
 ### Claude switch
-A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.
+A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off. It sits beside Send, in the chat and in the Feed's bar.
 
 ## Do's and Don'ts
 

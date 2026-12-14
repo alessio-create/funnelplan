@@ -53,7 +53,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 ## Product Principles
 
 1. The journey comes first: every feature must help someone see, write or check the path a person takes, in order.
-2. Claude is a collaborator inside the map, never a separate chat: what Claude does lands on the cards, visibly and undoably.
+2. Claude is a collaborator inside the map: its chat sits in the panel beside the map, never in a separate window, and what Claude does lands on the cards, visibly and undoably.
 3. Local and owned: no account, no cloud; the person's map is a file they keep.
 4. Say what is assumed: example numbers and unverified claims are labelled, never dressed up as facts.
 5. Free and open source: nothing on screen sells a paid plan.
