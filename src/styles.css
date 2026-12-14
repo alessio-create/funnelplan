@@ -702,6 +702,8 @@ a.pop-item { color: inherit; text-decoration: none; }
 .site-outline-tab .num { flex: none; margin: 0; font-weight: 500; color: var(--muted); }
 .site-outline-tab button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border: 0; border-radius: 5px; background: var(--hover); color: var(--text); font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .site-outline-tab button:hover { background: #2e2e2e; }
+/* Between 50% and 70% a frame tab grows back to the size it has at 70%, so its words never read smaller than 9px. */
+.site-outline-tab { transform-origin: 0 100%; scale: max(1, calc(0.7 / var(--zoom, 1))); }
 .canvas.zoomed-out .site-outline-tab { visibility: hidden; } /* below 50% its name floats at a readable size, like a lane's */
 /* The organic channels and the paid ones wear the same frame with no fill: a site is a thing of its own, this is a grouping. Their traffic is in the mono caps of a card's kind line. */
 .site-outline.traffic { background: none; }
@@ -1263,11 +1265,65 @@ details.lib-note p { margin: 6px 0 0; }
 .chat-draft { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); }
 .chat-draft-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .chat-draft-text { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.55; }
-.chat-draft-text p { align-self: stretch; margin: 0; max-height: 360px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-draft-text dl { align-self: stretch; display: flex; flex-direction: column; gap: 8px; margin: 0; }
-.chat-draft-text dt { font-size: 12px; line-height: 1.4; color: var(--muted); }
-.chat-draft-text dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.chat-draft-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-draft-text > .chat-rich, .chat-mail, .chat-ad { align-self: stretch; }
+.chat-draft-text > .chat-rich, .chat-mail > .chat-rich, .chat-ad > .chat-rich { max-height: 360px; overflow-y: auto; }
+.chat-draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chat-draft-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-refine { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+.chat-guide { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.chat-variant { font: 500 11px 'JetBrains Mono Variable', monospace; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+
+/* Claude's words, formatted: paragraphs, short labels, lists, bold. A bold card name is a link that shows the card. */
+.chat-rich { display: flex; flex-direction: column; gap: 8px; white-space: normal; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.55; }
+.chat-rich p, .chat-rich ul, .chat-rich ol { margin: 0; }
+.chat-rich ul, .chat-rich ol { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; }
+.chat-rich li::marker { color: var(--muted); }
+.chat-rich b { font-weight: 650; }
+.chat-rich .chat-label { margin-top: 2px; margin-bottom: -4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.chat-ref { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 650; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color 0.12s; }
+.chat-ref:hover { text-decoration-color: currentColor; }
+/* While Claude writes, a caret follows its last word. */
+.chat-text.live > p:last-child::after, .chat-text.live > :is(ul, ol):last-child > li:last-child::after { content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; border-radius: 1px; background: var(--text); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.chat-phase { color: var(--text); }
+.chat-dots::after { content: '…'; display: inline-block; width: 1.2em; animation: dots 1.2s steps(4) infinite; overflow: hidden; vertical-align: bottom; clip-path: inset(0 100% 0 0); }
+@keyframes dots { to { clip-path: inset(0 -0.2em 0 0); } }
+.chat-elapsed { font: 500 11.5px 'JetBrains Mono Variable', monospace; font-variant-numeric: tabular-nums; }
+/* Under a finished answer: when, how long it took, Copy. Copy shows when the answer is pointed at or focused. */
+.chat-meta { display: flex; align-items: center; gap: 6px; min-height: 26px; margin-top: -4px; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.chat-meta .chat-copy { opacity: 0; transition: opacity 0.12s; }
+.chat-claude:hover .chat-meta .chat-copy, .chat-meta .chat-copy:focus-visible, .chat-meta .chat-copy.done { opacity: 1; }
+@media (hover: none) { .chat-meta .chat-copy { opacity: 1; } }
+.chat-copy.done { color: var(--ok); }
+.chat-change-tick { flex: none; color: var(--ok); animation: tick 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+@keyframes tick { from { transform: scale(0.4); opacity: 0; } }
+
+/* An email as it sits in an inbox: the subject, the preview line, then the body under a hairline. */
+.chat-mail { display: flex; flex-direction: column; gap: 10px; }
+.chat-mail-head { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.chat-mail-subject, .chat-mail-preview, .chat-ad-headline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.chat-mail-subject b { font-weight: 650; }
+.chat-mail-preview { font-size: 12.5px; color: var(--muted); }
+.chat-mail-subject > :first-child, .chat-mail-preview > :first-child, .chat-ad-headline > :first-child { flex: 1; min-width: 0; }
+.chat-count { flex: none; font: 500 10.5px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.chat-count.over { color: #e9b949; }
+/* An ad: its text, then the strip under the picture with the headline and the button. */
+.chat-ad { display: flex; flex-direction: column; gap: 10px; }
+.chat-ad-foot { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); }
+.chat-ad-headline { flex: 1; }
+.chat-ad-button { flex: none; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line-strong); font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+/* Written while Claude works: the messages that go next, each with Edit and Remove (and Send when the queue waits). */
+.chat-queue { display: flex; flex-direction: column; gap: 4px; }
+.chat-queue-head { font-size: 11.5px; color: var(--muted); }
+.chat-queued { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 2px 2px 9px; border-radius: 8px; border: 1px dashed var(--line-strong); font-size: 12.5px; color: var(--muted); animation: chat-in 0.18s ease-out; }
+.chat-queued > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+/* A new message or answer slides in; the rest of the thread stays put. */
+.chat-thread > :is(.chat-you, .chat-claude):nth-last-child(-n + 2) { animation: chat-in 0.2s ease-out; }
+@keyframes chat-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-thread > *, .chat-queued, .chat-change-tick, .chat-text.live > :last-child::after, .chat-text.live li::after, .chat-dots::after { animation: none !important; }
+}
 .chat-for { align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-for b { color: var(--text); font-weight: 600; }
 .chat-for:hover b { text-decoration: underline; text-underline-offset: 2px; }

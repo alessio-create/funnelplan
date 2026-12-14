@@ -108,3 +108,12 @@ test('a change Claude draws keeps the id, goal, topic and plan of the open map',
   assert.deepEqual(keepRest(open, drawn), { ...open, name: 'New', description: 'Redrawn' });
   assert.equal(keepRest(null, drawn), drawn, 'a fresh drawing is returned as it is');
 });
+
+test('a goal saved red (the old colour of goals) opens green; other red cards stay red', () => {
+  const raw = { version: 1, name: 'm', nodes: [
+    { id: 'g', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Won', kind: 'goal', color: 'red' } },
+    { id: 'c', type: 'step', position: { x: 300, y: 0 }, data: { label: 'Call', kind: 'call', color: 'red' } },
+  ], edges: [] };
+  const colors = sanitize(raw).nodes.map((n) => (n.data as { color: string }).color);
+  assert.deepEqual(colors, ['green', 'red']);
+});

@@ -44,7 +44,7 @@ function systemMap(): MapDoc {
       s('rh', 1440, 780, 'Resource hub', 'content', 'gray'),
       s('q', 1960, 290, 'Questionnaire page', 'form', 'red', 'Typeform'),
       s('cal', 2200, 290, 'Calendar page', 'booking', 'red', 'Cal'),
-      s('pr', 2440, 290, 'Proposal', 'goal', 'red', 'Gamma'),
+      s('pr', 2440, 290, 'Proposal', 'goal', 'green', 'Gamma'),
     ],
     edges: [
       e('aw', 'br'), e('br', 'am'), e('br', 'cm'),
@@ -86,7 +86,7 @@ function launchFlow(): MapDoc {
       s('qp', 660, 830, 'Questionnaire page', 'form', 'yellow', 'Typeform'),
       s('fu', 240, 830, 'Follow-up automation', 'email', 'blue'),
       d('ql', 690, 1000, 'Qualified?'),
-      s('po', 660, 1180, 'Pre-order', 'goal', 'red', '€€€'),
+      s('po', 660, 1180, 'Pre-order', 'goal', 'green', '€€€'),
     ],
     edges: [
       e('st', 'hr', v), e('st', 'meta', v), e('st', 'oli', v), e('st', 'sn', v),
@@ -132,10 +132,10 @@ function launchPlan(): MapDoc {
       s('ap', 1280, top, 'Application page', 'form', 'yellow'),
       s('lt', 1280, low, 'Last touch (reminders) sequence', 'email', 'blue'),
       s('pay', 1520, top, 'Payment', 'payment', 'green'),
-      s('won', 1760, top, 'Paying clients', 'goal', 'red'),
+      s('won', 1760, top, 'Paying clients', 'goal', 'green'),
       s('ps', 2060, top, 'Purchasers sequence', 'email', 'blue'),
       s('com', 2300, top, 'Community', 'community', 'pink'),
-      s('in', 2540, top, 'Buyers onboarded', 'goal', 'red'),
+      s('in', 2540, top, 'Buyers onboarded', 'goal', 'green'),
       s('np', 2060, low, 'Not-purchasers sequence', 'email', 'blue'),
       s('nx', 2300, low, 'Next-opening page', 'form', 'yellow'),
       note('side', 0, 320, 'Webinars / lives (live sessions and webinars) and Google (traffic from search) have no task in any phase yet. Add a card in the phase where you plan one.', 120),
@@ -171,7 +171,7 @@ function touchpointMap(): MapDoc {
       s('bk', 1680, 260, 'Booking page', 'booking', 'yellow'),
       s('mb', 1920, 260, 'Meeting booked', 'booking', 'green'),
       s('ty', 1920, 100, 'Thank-you page', 'page', 'yellow'),
-      s('dc', 2160, 260, 'Discovery call', 'goal', 'red'),
+      s('dc', 2160, 260, 'Discovery call', 'goal', 'green'),
     ],
     edges: [
       e('st', 'ga'), e('st', 'os'), e('st', 'ma'), e('st', 'li'),
@@ -195,7 +195,7 @@ function deliveryTracker(): MapDoc {
   ];
   const nodes = phases.flatMap(([label, color, steps], p) =>
     steps.map((t, i) => (p === phases.length - 1 && i === steps.length - 1
-      ? s(`p${p}s${i}`, 30 + i * 230, p * 150, t, 'goal', color, label)
+      ? s(`p${p}s${i}`, 30 + i * 230, p * 150, t, 'goal', 'green', label)
       : s(`p${p}s${i}`, 30 + i * 230, p * 150, t, 'task', color, label))));
   const edges = phases.flatMap(([, , steps], p) => [
     ...steps.slice(1).map((_, i) => e(`p${p}s${i}`, `p${p}s${i + 1}`)),
