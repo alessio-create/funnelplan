@@ -213,8 +213,10 @@ export async function drawMap(prompt: string, current: MapDoc | null, signal: Ab
   const out = await ask(mapRequest(prompt, current), signal, (t) => { chars += t.length; onProgress(chars); });
   const doc = toDoc(parseMap(out), current?.nodes ?? []);
   if (!doc.nodes.some((n) => n.type === 'step' || n.type === 'decision')) throw new StudioError('Claude returned an empty map. Try describing it differently.');
-  return doc;
+  return keepRest(current, doc);
 }
+/** Claude draws the name, the description, the pieces and the arrows. A change keeps the rest of the open map: its id, goal, topic and plan. */
+export const keepRest = (current: MapDoc | null, drawn: MapDoc): MapDoc => (current ? { ...current, ...drawn } : drawn);
 
 const WRITE_SYSTEM = `You write the real content for one piece of a customer-journey map: the email itself, the ad copy, the page outline with its headline, the call script, the post, the form questions, whatever the piece is.
 Write the piece ready to use, not advice about it. No preamble, no closing remarks, no markdown headings.

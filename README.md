@@ -28,7 +28,8 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **Claude, on your computer.** Describe a strategy and Claude draws the map. Ask for a change and it edits it. Select a step and Claude writes it, streamed in place.
 - **Claude Code builds maps too (MCP).** 18 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
 - **Keyboard first.** P, M, F and S switch between Plan, Map, Feed and Simulate, 1 to 0 add touchpoints, D / L / N add a decision, lane or note, V / H switch between select and hand, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
-- **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
+- **Every map is kept.** The menu under the map's name lists every map you have made, the most recently edited first: open any of them, rename it where it stands, duplicate it, download it as `.json` or delete it. A new map, a template, a drawing by Claude, a `.json` file and a share link each open as a map of their own: nothing replaces the map you had.
+- **Share and export.** "Share" packs the whole map into a link (opening one adds it to your maps as a new map). Export PNG (2x), SVG or the map as `.json`.
 
 ## Requirements
 
@@ -124,8 +125,10 @@ Every default number is copied from a published report, never estimated.
 
 ## Where your map lives
 
-- In the browser (autosaved) and in `~/.sitemap-studio/map.json`, the one map the app and Claude share. Set `SITEMAP_STUDIO_HOME` to keep it somewhere else.
-- One map at a time: opening a template or a shared link keeps the map you had as "Bring back the previous map" in the Map menu. Save maps you want to keep as `.json` files.
+- Every map you make is kept, one file each, in `~/.sitemap-studio/maps/` (`<id>.json`: the map with its name, its number of pieces and when it was last edited). The map menu lists them and opens any of them.
+- `~/.sitemap-studio/map.json` is the open map: the one on screen, and the one Claude reads and edits through the MCP server. Opening another map writes that one there. Set `SITEMAP_STUDIO_HOME` to keep both somewhere else.
+- The browser also autosaves the open map. On the hosted copy (no local server) the maps live in that browser's storage instead of files: they stay on that browser, so download the ones you care about as `.json`.
+- The first time you run this version, the map you had open and the one "previous" map the app used to keep become the first two maps in the list.
 - A share link carries the whole map, content included: anyone with the link can read it.
 
 ## Security
@@ -134,7 +137,8 @@ The local server only answers this computer, even when started with `--host`: re
 
 ## Limits, said plainly
 
-- One map at a time (plus the previous one).
+- One map is open at a time; the others wait in the map menu. Undo does not travel from one map to another.
+- Maps are not synced between computers or browsers: move one with its `.json` file or a share link.
 - The forecast is an estimate from published averages and your own numbers, not a promise. A rate with no published figure is an example assumption and is marked as one.
 - Money is shown in the currency you pick; published figures are in US dollars and nothing is converted.
 - Very long maps make long share links; use a `.json` file for those.

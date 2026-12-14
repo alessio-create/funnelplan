@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { NOTE_COLORS, noteLook, sanitize, type NoteData } from './model.ts';
+import { MAP_ID, NOTE_COLORS, newMapId, noteLook, sanitize, type NoteData } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 
 test('every template is a valid map that survives save and share', async () => {
@@ -85,4 +85,26 @@ test('sticky notes keep one of the eight colours and who wrote them; old notes r
   assert.deepEqual(noteLook(data[0]), { fill: '#bae6fd', text: '#0c4a6e', by: 'Claude' });
   assert.equal(Object.keys(NOTE_COLORS).length, 8);
   assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc);
+});
+
+test('a map keeps its id through saving and a share link; an id that could name another file is dropped', async () => {
+  const doc = sanitize({ version: 1, id: 'a1b2c3d4', name: 'm', nodes: [], edges: [] });
+  assert.equal(doc.id, 'a1b2c3d4');
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc, 'a saved file opens with the same id');
+  assert.equal((await decodeMap(await encodeMap(doc))).id, 'a1b2c3d4', 'a share link carries it');
+  for (const bad of ['../map', '..\\map', 'a/b', 'abc', 'ABCDEF', 'a'.repeat(25), 'map.json', 'con:1', '', 42, null, { id: 'x' }]) {
+    assert.equal(sanitize({ id: bad, nodes: [], edges: [] }).id, undefined, `${JSON.stringify(bad)} is not an id`);
+  }
+  assert.equal(sanitize({ nodes: [], edges: [] }).id, undefined, 'a map from before ids gets none here: the app gives it one when it opens');
+  const made = new Set(Array.from({ length: 200 }, newMapId));
+  assert.equal(made.size, 200);
+  for (const id of made) assert.match(id, MAP_ID);
+});
+
+test('a change Claude draws keeps the id, goal, topic and plan of the open map', async () => {
+  const { keepRest } = await import('./studio.ts');
+  const open = { version: 1 as const, id: 'abcd1234', name: 'Old', goal: 'Sign-ups', topic: 'Launch', plan: { days: 30, target: 50 }, nodes: [], edges: [] };
+  const drawn = { version: 1 as const, name: 'New', description: 'Redrawn', nodes: [], edges: [] };
+  assert.deepEqual(keepRest(open, drawn), { ...open, name: 'New', description: 'Redrawn' });
+  assert.equal(keepRest(null, drawn), drawn, 'a fresh drawing is returned as it is');
 });

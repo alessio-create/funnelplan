@@ -8,12 +8,13 @@ import {
   FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, capturesLead, hasSections, makeEdge, needsLead, sitePages, toSections, unhook, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
-import { NICHES, compact, type Niche } from '../src/model.ts';
+import { NICHES, compact, newMapId, type Niche } from '../src/model.ts';
+import { isBlank } from '../src/mapLibrary.ts';
 import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
-import { readStore, writeStore } from './store.ts';
+import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'sitemap-studio', version: '0.1.0' });
@@ -77,11 +78,17 @@ server.registerTool('get_map', {
 }, async () => { const { doc } = readStore(); return text(`${describe(doc)}\n\n${planText(doc)}`); });
 
 server.registerTool('new_map', {
-  description: 'Start a new, empty map with a name and a one-line description. Replaces the map that is open (the person can undo in the app).',
+  description: 'Start a new, empty map with a name and a one-line description. It becomes the open map, the one every other tool works on. The map that was open is not replaced: it stays in the person\'s maps, and they open it again from the map menu in the app.',
   inputSchema: z.object({ name: z.string().min(1), description: z.string().optional() }),
 }, async ({ name, description }) => {
-  writeStore({ version: 1, name, description, nodes: [], edges: [] }, 'claude');
-  return text(`New map "${name}" started.`);
+  // The map that was open is filed in the library first (with the app closed nobody else would), or dropped while it
+  // is still blank, as the app does. Then the new one, with an id of its own, takes its place in map.json: the app
+  // sees the other id and opens it as another map.
+  const { doc: was } = readStore();
+  if (!isBlank(was)) writeMap(was.id ?? newMapId(), was);
+  else if (was.id && isBlank(readMap(was.id)?.doc ?? was)) deleteMap(was.id); // only an entry that is itself blank
+  writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude');
+  return text(`New map "${name}" started.${isBlank(was) ? '' : ` The map that was open ("${was.name}") is kept in the person's maps.`}`);
 });
 
 server.registerTool('set_brief', {
