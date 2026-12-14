@@ -198,7 +198,8 @@ function Editor() {
   if (talk.key !== chatId) setTalk({ key: chatId, turns: readTurns(chatId) });
   const turns = talk.key === chatId ? talk.turns : [];
   const setTurns = (fn: (t: ChatTurn[]) => ChatTurn[], key = chatId) => setTalk((c) => (c.key === key ? { key, turns: capTurns(fn(c.turns)) } : c));
-  useEffect(() => { try { localStorage.setItem(talk.key, JSON.stringify(storedTurns(talk.turns))); } catch { /* storage full or blocked */ } }, [talk]);
+  // An empty chat keeps no entry: every map has its own key now, and most maps never get a chat.
+  useEffect(() => { try { if (talk.turns.length) localStorage.setItem(talk.key, JSON.stringify(storedTurns(talk.turns))); else localStorage.removeItem(talk.key); } catch { /* storage full or blocked */ } }, [talk]);
 
   /** New content for the open map (Claude changed it). Another map taking the screen goes through openDoc, below. */
   const loadDoc = useCallback((d: MapDoc) => {
