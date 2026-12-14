@@ -1,4 +1,6 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { POST_FORMATS, addDays, channelName, cleanPosts, ownLabel, planWindow, postsInWindow, trafficOf, type Post } from './model.ts';
+import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
 import { emailChain, estimateHeight, feedOrder, layout, type PagePlan } from './flow.ts';
 import { libraryBrief } from './library.ts';
@@ -117,6 +119,7 @@ Each node is one touchpoint (an ad, a post, a page, a form, an email, a message,
 Rules:
 - 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
+- A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the channel's calendar, not on the map: never draw one node per post.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
@@ -155,11 +158,12 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
     const prevData = prev?.type === 'step' ? prev.data : undefined;
     return {
       id: n.id, type: 'step', position,
-      data: {
+      // A channel Claude still named by its posts is named by its channel here, as a map opened from a file is.
+      data: asChannel({
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
         sections: hasSections(kind) && aiSections(n.sections).length ? toSections(aiSections(n.sections)) : prevData?.sections,
-      },
+      }),
     };
   });
   // Lanes and sticky notes are the person's own: Claude never sees or removes them.
@@ -448,6 +452,134 @@ export async function drawSite(doc: MapDoc, stepId: string, prompt: string, sign
   const pages = Array.isArray(plan) ? plan.filter((p) => p && typeof p === 'object' && typeof p.title === 'string' && p.title.trim()).slice(0, 60) : [];
   if (!pages.length) throw new StudioError('Claude returned no pages. Try describing the site differently.');
   return pages.map((p) => ({ ...p, sections: aiSections(p.sections) }));
+}
+
+// ---------- The editorial calendar: one post written, a window planned ----------
+/** What Claude is told for a post or a schedule: the project and what it must reach, who it is for, the channel and where it sends people. */
+function channelBrief(doc: MapDoc, step: StepNode): string[] {
+  const d = step.data;
+  const plan = doc.plan ?? {};
+  const next = doc.edges.filter((e) => e.source === step.id && !e.data?.dashed).map((e) => doc.nodes.find((n) => n.id === e.target))
+    .flatMap((n) => (n?.type === 'step' || n?.type === 'decision' ? [n.data.label] : []));
+  const what = d.note || ownLabel(d);
+  return [
+    `Project: ${doc.name}${doc.description ? `. ${doc.description}` : ''}`,
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    plan.target !== undefined ? `Target: ${plan.target} people reach the goal in ${plan.days ?? 30} days` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+    plan.audience ? `Audience: ${plan.audience}` : '',
+    plan.niche && plan.niche !== 'all' ? `Niche: ${NICHE_NAMES[plan.niche]}` : '',
+    `The channel: ${channelName(d)}, ${trafficOf(d.kind) === 'Paid' ? 'paid traffic (ads)' : d.kind === 'content' ? 'organic content' : 'organic social'}.${what ? ` What it is for: ${what}` : ''}`,
+    next.length ? `From this channel people go to: ${next.join(', ')}.` : '',
+    plan.strategy ? `The plan's strategy:\n${clip(plan.strategy, 1500)}` : '',
+  ].filter(Boolean);
+}
+
+const POST_SYSTEM = `You write one post of an editorial calendar in Sitemap Studio: the caption, the script or the text itself, ready to publish on its channel.
+Write the post, not advice about it. No preamble, no closing remarks, no markdown headings. Short paragraphs; "- " for lists.
+Fit the channel and the format: a reel, a video or a story is a spoken script, hook first; a carousel is one short line per slide; a thread is numbered posts; an article is the article; an ad is its primary text.
+Serve the goal, the topic and the audience, and end by leading people to where the channel sends them.
+Never invent prices, numbers, results, client names or testimonials: where one belongs, say which real one to add there.
+Write in the language of the map.`;
+const HOOK_FORMAT = 'Format: a line "Hook: …" (the first line people read or hear, under 140 characters), a blank line, then the caption or script.';
+
+/**
+ * The request to write one post of a channel's calendar: the map's goal, topic and audience, the channel, the post
+ * (its day, format and hook), the posts around it, the current draft. A post with no hook gets one ("Hook: …").
+ */
+export function postRequest(doc: MapDoc, stepId: string, postId: string, instruction = ''): Ask {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  const post = step?.type === 'step' ? step.data.posts?.find((p) => p.id === postId) : undefined;
+  if (step?.type !== 'step' || !post) throw new StudioError('That post is gone. Pick another one.');
+  const hook = post.title.trim();
+  const near = (step.data.posts ?? []).filter((p) => p !== post && p.title.trim() && p.date >= addDays(post.date, -14) && p.date <= addDays(post.date, 14));
+  const parts = [
+    ...channelBrief(doc, step),
+    `The post: ${post.format ? `a ${post.format}` : 'its format is not chosen yet'}, going out on ${post.date}.${hook ? ` Its hook: "${hook}"` : ' It has no hook yet.'}`,
+    near.length ? `Around it on the calendar (do not repeat them):\n${near.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.trim()}`).join('\n')}` : '',
+    post.body?.trim() ? `Current draft, to improve:\n${post.body.trim()}` : '',
+    hook ? 'Write the caption or script only: the hook is given, start from it.' : HOOK_FORMAT,
+    instruction ? `Instruction: ${instruction}` : '',
+  ].filter(Boolean);
+  return { system: POST_SYSTEM, prompt: parts.join('\n\n') };
+}
+
+/** What Keep puts on a post from Claude's answer: the text becomes the caption or script; a "Hook: …" line becomes the title of a post that had none. */
+export function parsePost(post: Post, text: string): Partial<Post> {
+  const all = text.replace(/^```\w*\n?|```\s*$/g, '').trim();
+  const m = /^\**hook\**\s*:\s*(.*)(?:\n|$)/i.exec(all);
+  const hook = m?.[1].trim().replace(/^["“]([^"“”]*)["”]$/, '$1').trim().slice(0, 140); // quotes around the whole hook go; a quote inside it stays whole
+  const body = (m ? all.slice(m[0].length) : all).trim().slice(0, 5000);
+  return compact({ title: !post.title.trim() && hook ? hook : undefined, body: body || undefined });
+}
+
+/** Stream Claude's text for one post into `onText`. Returns the full text. */
+export async function writePost(doc: MapDoc, stepId: string, postId: string, instruction: string, signal: AbortSignal, onText: (full: string) => void): Promise<string> {
+  let full = '';
+  const out = await ask(postRequest(doc, stepId, postId, instruction), signal, (t) => { full += t; onText(full); });
+  if (out.text && out.text !== full) onText(out.text);
+  return out.text || full;
+}
+
+const POSTS_SYSTEM = `You plan the editorial calendar of one channel in Sitemap Studio: which posts go out on which days of the plan's window.
+Rules:
+- Each post has a date (yyyy-mm-dd, inside the window), a format from the list, and a title: its hook, the first line people read or hear, under 100 characters, specific to the topic and the audience.
+- Propose a rhythm a small team can keep, spread over the whole window. When the plan already counts a number of posts for this channel, propose that many, less the ones already on the calendar.
+- Vary the formats and the angles across the window: teach, answer an objection, show the method, invite to the next step of the journey. A paid channel gets ad creatives to test, a few at a time.
+- Do not repeat a post already on the calendar: plan around those.
+- Never invent a result, a number, a price, a client name or a testimonial, and promise no outcome.
+- Write in the language of the map.`;
+const POSTS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['posts'],
+  properties: {
+    posts: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['date', 'title', 'format'],
+        properties: { date: { type: 'string' }, title: { type: 'string' }, format: { type: 'string', enum: [...POST_FORMATS] } },
+      },
+    },
+  },
+} as const;
+
+/**
+ * The request to plan a channel's posts over the plan's window: the goal, the target, the audience, the niche, what
+ * the channel is for, the window's days, how many posts the plan counts (when typed) and the posts already there.
+ */
+export function postsRequest(doc: MapDoc, stepId: string, today?: string): Ask {
+  const step = doc.nodes.find((n) => n.id === stepId);
+  if (step?.type !== 'step' || !trafficOf(step.data.kind)) throw new StudioError('Pick a channel first: an ad, social or content step.');
+  const win = planWindow(doc.plan, today);
+  const have = postsInWindow(step.data, doc.plan, today);
+  const typed = step.data.reach?.posts;
+  const parts = [
+    ...channelBrief(doc, step),
+    `The window: ${win.start} to ${win.last} (${doc.plan?.days ?? 30} days). Every date must be inside it.${today && today > win.start && today <= win.last ? ` Today is ${today}: the days before it are gone, plan from today on.` : ''}`,
+    typed !== undefined ? `The plan counts ${typed} posts for this channel in the window.` : 'The plan sets no number of posts for this channel: choose a rhythm a small team can keep.',
+    have.length ? `Already on the calendar in the window:\n${have.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.trim() || '(no title yet)'}`).join('\n')}` : 'Nothing is on the calendar in the window yet.',
+    `Formats to choose from: ${POST_FORMATS.join(', ')}.`,
+  ];
+  return { system: POSTS_SYSTEM, prompt: parts.join('\n\n'), schema: POSTS_SCHEMA };
+}
+
+/**
+ * Claude's schedule as posts to lay on the calendar, in day order: a real day inside the window and a title, or the
+ * post is dropped; only the day, the title and the format are taken; 60 at most; each gets an id of its own.
+ */
+export function toPosts(out: { text: string; structured?: unknown }, win: { start: string; last: string }): Post[] {
+  let list: unknown = (out.structured as { posts?: unknown } | undefined)?.posts;
+  if (!Array.isArray(list)) { try { list = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).posts; } catch { list = null; } }
+  const clean = cleanPosts(Array.isArray(list) ? list.map((p) => ({ date: p?.date, title: p?.title, format: p?.format })) : []) ?? [];
+  return clean.filter((p) => p.date >= win.start && p.date <= win.last && p.title.trim()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 60)
+    .map((p) => ({ ...p, id: crypto.randomUUID().slice(0, 8) }));
+}
+
+/** Claude proposes a channel's posts for the plan's window. Nothing is added: the calendar shows them to keep or discard. */
+export async function planPosts(doc: MapDoc, stepId: string, signal: AbortSignal, today?: string): Promise<Post[]> {
+  const out = await ask(postsRequest(doc, stepId, today), signal, () => {});
+  const posts = toPosts(out, planWindow(doc.plan, today));
+  if (!posts.length) throw new StudioError('Claude returned no posts inside the window. Try again.');
+  return posts;
 }
 
 const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Sitemap Studio, from its own numbers.

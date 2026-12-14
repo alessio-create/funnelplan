@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -11,7 +11,7 @@ import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
 import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
-import { KINDS, KindChip } from './nodes.tsx';
+import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
 type Props = {
@@ -30,14 +30,20 @@ type Props = {
   onError: (message: string) => void;
 };
 
-// The channels offered by "Add a channel": each becomes a step on the map.
+// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (its posts go on its calendar).
+// label: the new step's title; a channel with no platform starts with its kind's name, as one added from the bar does.
 const CHANNELS: { label: string; kind: Kind; platform?: string }[] = [
-  { label: 'Meta ads', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn ads', kind: 'ad', platform: 'linkedin' },
-  { label: 'TikTok ads', kind: 'ad', platform: 'tiktok' }, { label: 'Google Ads', kind: 'ad', platform: 'googleads' }, { label: 'Other ads', kind: 'ad' },
-  { label: 'Instagram posts', kind: 'social', platform: 'instagram' }, { label: 'TikTok posts', kind: 'social', platform: 'tiktok' },
-  { label: 'Facebook posts', kind: 'social', platform: 'facebook' }, { label: 'LinkedIn posts', kind: 'social', platform: 'linkedin' }, { label: 'Other posts', kind: 'social' },
+  { label: 'Meta', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn', kind: 'ad', platform: 'linkedin' },
+  { label: 'TikTok', kind: 'ad', platform: 'tiktok' }, { label: 'Google Ads', kind: 'ad', platform: 'googleads' }, { label: 'Ad', kind: 'ad' },
+  { label: 'Instagram', kind: 'social', platform: 'instagram' }, { label: 'TikTok', kind: 'social', platform: 'tiktok' },
+  { label: 'Facebook', kind: 'social', platform: 'facebook' }, { label: 'LinkedIn', kind: 'social', platform: 'linkedin' }, { label: 'Social', kind: 'social' },
   { label: 'Email list', kind: 'email' }, { label: 'Messages', kind: 'message' },
 ];
+/** A choice as the menu names it: "Instagram · Organic", "Meta · Paid", "Another paid channel". */
+const choice = (c: (typeof CHANNELS)[number]) => {
+  const traffic = trafficOf(c.kind);
+  return !traffic ? c.label : c.platform ? `${c.label} · ${traffic}` : `Another ${traffic.toLowerCase()} channel`;
+};
 type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
 
 /**
@@ -55,9 +61,9 @@ export default function PlanView(p: Props) {
 
   // Run again only when a number the simulation reads changes, not on every word typed elsewhere.
   const key = JSON.stringify([niche, days,
-    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
+    nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed])]);
-  const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche }), [key]);
+  const result = useMemo(() => simulate(nodes, edges, { people: 0, days, niche, start: plan.start }), [key]);
   const f = useMemo(() => forecast(result, nodes, plan), [result, plan.target]);
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -119,7 +125,7 @@ export default function PlanView(p: Props) {
   const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
   const total = f.total;
   // What the forecast still rests on that nobody published and nobody typed.
-  const gaps = channels.filter((n) => { const o = reachOf(n, niche); return o.rateGap && !o.byClick && o.views > 0; }).length;
+  const gaps = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).length;
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
 
   return (
@@ -138,21 +144,24 @@ export default function PlanView(p: Props) {
             </label>
             <label><span>Topic</span><input value={p.topic} placeholder="What it is about" onChange={(e) => p.onTopic(e.target.value)} /></label>
             <label><span>Audience</span><input value={plan.audience ?? ''} placeholder="Who it is for" onChange={(e) => set({ audience: e.target.value || undefined })} /></label>
-            <label className="c6"><span>Niche</span>
+            <label className="c4"><span>Niche</span>
               <select value={niche} onChange={(e) => set({ niche: e.target.value as Niche })}>
                 {NICHES.map((n) => <option key={n} value={n}>{NICHE_NAMES[n]}</option>)}
               </select>
             </label>
+            <label className="c3"><span>Window starts</span>
+              <input type="date" min="2000-01-01" max="2199-12-31" value={plan.start ?? ''} title="Empty: the window opens today" onChange={(e) => set({ start: validDay(e.target.value) })} />
+            </label>
             <label className="c3"><span>Window (days)</span>
               <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />
             </label>
-            <label className="c3"><span>Currency</span>
+            <label className="c2"><span>Currency</span>
               <select value={cur} onChange={(e) => set({ currency: e.target.value as Currency })}>
                 {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>
           </div>
-          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted.</p>
+          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted. The window is what the forecast covers: with no first day it opens today, and the posts on a channel's calendar inside it are the ones counted.</p>
         </section>
 
         <section aria-label="Channels">
@@ -161,13 +170,14 @@ export default function PlanView(p: Props) {
           <ol className="plan-rows">
             {channels.map((n) => {
               const row = f.rows.find((r) => r.id === n.id);
-              const brand = platformOf(n.data)?.name;
+              const says = cardText(n.data);
               return (
                 <li key={n.id} id={`plan-row-${n.id}`} className="plan-row" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
-                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
-                    <span className="kind">{KINDS[n.data.kind].name}{brand ? ` · ${brand}` : ''}</span>
+                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
+                    {trafficOf(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
                     <Out label="Leads" value={row && row.clicks > 0 && !needsLead(n) ? count(row.leads) : '–'}
@@ -183,7 +193,7 @@ export default function PlanView(p: Props) {
           <label className="plan-add">
             <select value="" aria-label="Add a channel" onChange={(e) => add(Number(e.target.value))}>
               <option value="">+ Add a channel…</option>
-              {CHANNELS.map((c, i) => <option key={c.label} value={i}>{c.label}</option>)}
+              {CHANNELS.map((c, i) => <option key={choice(c)} value={i}>{choice(c)}</option>)}
             </select>
           </label>
           {channels.length > 0 && (

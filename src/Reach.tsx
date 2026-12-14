@@ -1,4 +1,5 @@
-import { useId, useRef, type ReactNode, type ToggleEvent } from 'react';
+import { useContext, useId, useRef, type ReactNode, type ToggleEvent } from 'react';
+import { CardActions } from './nodes.tsx';
 import { Activity, ExternalLink } from 'lucide-react';
 import { capturesLead, compact, isThankYou, type AppEdge, type AppNode, type DecisionNode, type Kind, type Niche, type Plan, type Reach, type StepData, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench, type Bench } from './benchmarks.ts';
@@ -121,10 +122,11 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
 }) {
   const niche = plan.niche ?? 'all';
   const cur = plan.currency ?? '€';
+  const { openCalendar } = useContext(CardActions);
   const d = node.data;
   const r = d.reach ?? {};
-  const out = reachOf(node, niche);
-  const src = sourceOf(node, nodes, edges, niche);
+  const out = reachOf(node, niche, plan);
+  const src = sourceOf(node, nodes, edges, niche, plan);
   const mode = reachMode(d.kind);
   const platform = platformOf(d)?.id;
   const set = (patch: Reach) => { const next = compact({ ...r, ...patch }); onData({ reach: Object.keys(next).length ? next : undefined }); };
@@ -145,7 +147,13 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
         </In>
       </>}
       {mode === 'posts' && <>
-        <In label="Posts" value={r.posts} max={1e5} whole onChange={(v) => set({ posts: v })} />
+        <In label="Posts" value={r.posts} placeholder={out.calendar ? String(out.calendar) : undefined} max={1e5} whole onChange={(v) => set({ posts: v })}>
+          {/* The calendar is where the posts are: its count inside the window is the number in use until one is typed. */}
+          {r.posts !== undefined && <span className="mark">yours</span>}
+          <button type="button" className="mark link" title="Open this channel's calendar" onClick={() => openCalendar?.(node.id)}>
+            {r.posts !== undefined ? (out.calendar ? `the calendar has ${out.calendar}` : 'open the calendar') : out.calendar ? 'from the calendar' : 'plan them on the calendar'}
+          </button>
+        </In>
         <In label="Followers" value={r.followers} step={100} max={1e10} whole onChange={(v) => set({ followers: v })} />
         <In label="Views per post" value={r.views} placeholder={out.perPost?.from === 'benchmark' ? shown(out.perPost.value) : undefined} step={10} max={1e10} onChange={(v) => set({ views: v })}>
           <Mark of={out.perPost} asked={niche} gap={noViews} />
@@ -158,7 +166,7 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
       </In>
     </div>
     <dl className="rf-out">
-      {mode !== 'list' && <Out label="Views" value={count(src.views)} how={mode === 'posts' ? 'Posts x views per post' : out.byClick ? 'Clicks / click rate' : `Budget / ${cost} x 1,000`} />}
+      {mode !== 'list' && <Out label="Views" value={count(src.views)} how={mode === 'posts' ? (r.posts === undefined && out.calendar ? 'Posts on the calendar inside the window x views per post' : 'Posts x views per post') : out.byClick ? 'Clicks / click rate' : `Budget / ${cost} x 1,000`} />}
       <Out label="Clicks" value={out.rateGap && !out.byClick ? '–' : count(src.clicks)} how={out.byClick ? `Budget / ${cost}` : src.emails > 1 ? 'The people who click any email of the sequence' : 'Views x click rate'}>
         {src.emails > 1 && <span className="mark">across {src.emails} emails</span>}
       </Out>
