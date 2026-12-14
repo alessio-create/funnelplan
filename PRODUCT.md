@@ -20,7 +20,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 ## Operating Context
 
-- Runs on the person's own computer (`npm run dev`); the map autosaves in the browser and in `~/.sitemap-studio/map.json`, shared with Claude.
+- Runs on the person's own computer (`npm run dev`); the open map autosaves in the browser and in `~/.sitemap-studio/map.json`, shared with Claude. Every map the person makes is kept, one file each, in `~/.sitemap-studio/maps/`; the map menu lists them and opens any of them (on the hosted copy they live in the browser's storage).
 - Claude runs through Claude Code, signed in with the person's subscription; Claude Code sessions in the repo get the `sitemap-studio` MCP tools.
 - Maps move as `.json` files, share links that carry the whole map in the URL, and PNG/SVG exports for decks and documents.
 - Replaces maps drawn by hand in whiteboard tools (FigJam). A static copy of the editor (no Claude) can be hosted at sitemapstudio.xyz.
@@ -29,10 +29,11 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 - Four views of one map: **Plan** (the goal and the target, the channels with their budgets and posts, the forecast, the strategy), **Map** (the canvas), **Feed** (every piece in the order people meet it, with its content), **Simulate** (a crowd moving through the journey).
 - Pieces: touchpoints (start, ad, social, content, email, message, page, form, call, booking, payment, community, list, system, task, goal), yes/no decisions, lanes, sticky notes; arrows can loop back (dashed).
-- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers: its rate and days, and for a step that brings people in its reach (budget, cost, posts, followers, people reached). Pages and forms also carry their sections, top to bottom.
+- Each step can carry a description, its written content, comments (from the person or from Claude), a channel (the platform, named on the card), and simulation numbers: its rate and days, whether people leave their contact there, and for a step that brings people in its reach (budget, cost, posts, followers, people reached). Pages and forms also carry their sections, top to bottom.
 - Copy as prompt: the pages of the map, in reading order with sections and copy, as a prompt for a vibe-coding tool (Lovable, v0, Bolt, Cursor). This carries over the core of the earlier hosted sitemap builder.
 - One map: every page of a site is a card on the journey map, joined to the ads and emails around it; the site board is a view of those same cards, and standard pages (404, privacy, cookies, terms) stay on the site's home. Any step can list what fires when someone gets there (a pixel event, a conversion, a contact saved): a note for whoever builds it, never a simulation number.
-- Map health: a 0-100 score and a list of what to fix (no goal, unconnected pieces, dead ends, decisions without Yes/No, unreachable loops, missing descriptions or content).
+- Leads: a person becomes a lead where they leave their contact (a form, a booking, a payment, a page with a form section, a thank-you page, or any step switched on). An email, a message or a call only reaches a lead, or the people of a list the person already owns (an email that opens the journey, or one with the people it reaches typed in). The simulation stops everyone else there, and the Plan and Simulate count the leads.
+- Map health: a 0-100 score and a list of what to fix (no goal, unconnected pieces, dead ends, decisions without Yes/No, unreachable loops, an email, message or call that people reach without an opt-in, a thank-you page nothing leads to, missing descriptions or content).
 - A number with no value of the person's own comes from a published benchmark where a verified one exists (`docs/benchmarks/research.json`), shown with its source; every other default rate and every default number of days is an example assumption. The app says which is which wherever a number appears, and a forecast is an estimate, never a promise.
 - Interface language: English only.
 - Undecided: importing a live page from its URL; benchmarks for YouTube and Google Display ads (the figures found are ranges with no stated method: too weak to start from).

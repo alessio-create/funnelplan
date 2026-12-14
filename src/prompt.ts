@@ -1,4 +1,4 @@
-import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, isPage, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
+import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, capturesLead, isPage, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
 import { platformOf } from './platforms.ts';
 import { shownStandard, standardPages } from './library.ts';
 
@@ -100,9 +100,11 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
     }
   }
   if (doc.plan?.strategy?.trim()) out.push('', '## The strategy behind it (context only)', doc.plan.strategy.trim());
+  const leads = pieces.filter((n) => capturesLead(n)).map((n) => one(n.data.label));
   out.push('', '## How to build it',
     '- One page per entry above, sections in the order given.',
     '- Link each page to the next pages in its journey; where the next step is a booking, payment or form tool, add a clear button for it.',
+    ...(leads.length ? [`- People leave their contact at: ${leads.join(', ')}. Save it there: the emails, messages and calls of this journey only go to the people who did.`] : []),
     '- Ask me before inventing prices, numbers or testimonials.');
   return out.join('\n');
 }

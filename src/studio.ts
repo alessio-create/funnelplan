@@ -119,6 +119,7 @@ const MAP_RULES = `- 8 to 30 nodes. Begin with one "start" node. End at the outc
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
+- An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
 - For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.`;
 const MAP_SYSTEM = `You design customer-journey and funnel maps for Sitemap Studio, a visual canvas used by marketers and builders.
@@ -231,7 +232,7 @@ export async function drawMap(prompt: string, current: MapDoc | null, signal: Ab
   if (!doc.nodes.some((n) => n.type === 'step' || n.type === 'decision')) throw new StudioError('Claude returned an empty map. Try describing it differently.');
   return keepRest(current, doc);
 }
-/** A map Claude drew for the one that is open is laid over it: the goal, the topic and the plan of the open map stay. */
+/** Claude draws the name, the description, the pieces and the arrows. A change keeps the rest of the open map: its id, goal, topic and plan. */
 export const keepRest = (current: MapDoc | null, drawn: MapDoc): MapDoc => (current ? { ...current, ...drawn } : drawn);
 
 const WRITE_SYSTEM = `You write the real content for one piece of a customer-journey map: the email itself, the ad copy, the page outline with its headline, the call script, the post, the form questions, whatever the piece is.

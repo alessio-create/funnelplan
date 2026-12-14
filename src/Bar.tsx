@@ -10,11 +10,12 @@ export function Popover({ label, children, align = 'left', className = '', trigg
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', away);
+    // On the way down (capture): the canvas keeps a press on the map to itself, so a click there never reached a listener on the way up and left the menu open.
+    document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc); };
   }, [open]);
   return (
     <div className={`pop ${className}`} ref={ref}>

@@ -8,6 +8,7 @@ import {
   type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode,
 } from './model.ts';
 import { KINDS, KindChip } from './nodes.tsx';
+import { edgeTypes } from './Edge.tsx';
 import { layout } from './flow.ts';
 import { PagePreview } from './Feed.tsx';
 import { Fires } from './StepEditor.tsx';
@@ -201,7 +202,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
       id: p.id, type: 'stdPage', position: { x: mid - row / 2 + i * (STD_W + STD_GAP), y: bottom + 40 + DIVIDER_H + 24 }, width: STD_W, height: STD_H,
       selected: view.page === p.id, draggable: false, connectable: false, data: { name: UTILITY_NAMES[p.utility] }, ariaLabel: `${p.title}, a standard page of the whole site`,
     }));
-    const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'smoothstep', selectable: false, focusable: false }));
+    const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'route', data: { dashed: false, tree: true }, selectable: false, focusable: false }));
     return { nodes: [...pages, divider, ...minis] as Node[], edges };
   }, [cards, view.step, view.page]);
   /*
@@ -276,7 +277,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     <div className="site-board">
       <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
         <CardActions.Provider value={cardActions}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={{ padding: { top: '80px', right: '40px', bottom: '110px', left: '40px' }, maxZoom: 1 }}
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} edgeTypes={edgeTypes} fitView fitViewOptions={{ padding: { top: '80px', right: '40px', bottom: '110px', left: '40px' }, maxZoom: 1 }}
           onNodeClick={(_, n) => { if (n.type !== 'stdDivider') setView({ ...view, page: n.id }); }} onPaneClick={() => setView({ ...view, page: null })}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
           forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>

@@ -10,7 +10,7 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 
 ## What it does
 
-- **Plan.** One page for what the project is and what it must reach: the goal and how many people should get there in how many days, the topic, the audience, the niche. Under it, every channel that brings people in: give an ad its budget, posts their number and your followers, a list the people it reaches, and the row shows its views, its clicks, how many of them reach the goal and what each one costs, with the totals against your target. Write the strategy there, or let Claude draft it from the plan's own numbers.
+- **Plan.** One page for what the project is and what it must reach: the goal and how many people should get there in how many days, the topic, the audience, the niche. Under it, every channel that brings people in: give an ad its budget, posts their number and your followers, a list the people it reaches, and the row shows its views, its clicks, how many of them become leads, how many reach the goal and what each one costs, with the totals against your target. Write the strategy there, or let Claude draft it from the plan's own numbers.
 - **Numbers with their source.** Where you have no number of your own, the app starts from a published figure and names it: the cost of 1,000 views on Meta, LinkedIn and TikTok, the cost of a search click, the click rate of an ad, the views of a post by follower bracket, the conversion of a landing page, the click rate of an email, by industry where the source has one. A tag under each number opens the figure with its period, its region and its source page. Every other default is an example and says so in amber. Where nothing is published the field stays empty.
 - **Map.** A dark canvas with 16 touchpoint types (ad, page, email, call, payment…), yes/no decisions, lanes, sticky notes and dashed loops back. Select a piece and its path lights up. Cards keep their size at every zoom; text never spills out of them.
 - **A brief for every map.** Set its goal (the outcome) and topic (what it is about) in Plan, with the audience next to them. Claude writes every step and every instruction from them.
@@ -22,12 +22,14 @@ Sitemap Studio is a free, open-source journey builder for the maps marketers and
 - **What fires here.** Each step can list what is tracked or triggered when someone gets there: a pixel event, a conversion, a contact saved in the CRM, an email sequence that starts. A thank-you page, a form, a payment and a booking suggest the usual ones in one tap. The card shows the first as a chip; it is a note for whoever builds it and changes no simulation number.
 - **Copy as prompt.** Export the pages, in the order visitors reach them, with their sections and copy, where each one sits in its site and what fires on it, as a prompt to paste into Lovable, v0, Bolt or Cursor. Plan first, build once.
 - **Feed.** The same map as a numbered list in the order a person meets each piece. A decision splits into its two ways, "If yes" and "If no". Write the real content of every step there: the email, the ad, the page.
-- **Health.** A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No. Content is counted on its own line ("0/14 written").
-- **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. With a budget or posts in the plan the crowd is the people who clicked; with none, a number you choose. Every rate is yours, a published figure or an example, and says which.
+- **Leads.** An email, a message or a call can only reach someone who left their contact. People become leads where they do: a form, a booking, a payment, a page with a form section, a thank-you page (the card says "Leads in"), or any step you switch on in its Simulation tab. An email that opens the journey, or one with the people it reaches typed in, is a list you already own: its people are leads from the start.
+- **Health.** A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No, an email, a message or a call that people can get to without an opt-in (it names the step they come from), a thank-you page nothing leads to. Content is counted on its own line ("0/14 written").
+- **Simulate.** Send a crowd through the map: dots travel along the arrows, each step lets a share of people through, every card counts who reached it, red puffs show where people drop out. With a budget or posts in the plan the crowd is the people who clicked; with none, a number you choose. Every rate is yours, a published figure or an example, and says which. Whoever is not a lead stops at an email, a message or a call, and the readout counts the leads next to the people who convert.
 - **Claude, on your computer.** "Ask Claude" (or "/") opens a chat in the right panel, next to the map. Describe a strategy and Claude draws the map. Ask a question about it and Claude answers without touching anything. Ask for a change and it lands as one undo step, with a card that says what changed and an Undo. Ask for the words of a step and the draft waits in the chat until you keep it. Click a card while you chat and it becomes what you are talking about. Each step also has its own Write button, streamed in place.
 - **Claude Code builds maps too (MCP).** 18 tools let a Claude Code session read and build the map; the open app shows each change within a second or two.
 - **Keyboard first.** P, M, F and S switch between Plan, Map, Feed and Simulate, 1 to 0 add touchpoints, D / L / N add a decision, lane or note, V / H switch between select and hand, "/" asks Claude, "." fits the whole map, Ctrl Z undoes, "?" lists every shortcut.
-- **Share and export.** "Share" packs the whole map into a link (opening it asks before replacing your map). Export PNG (2x), SVG or the map as `.json`.
+- **Every map is kept.** The menu under the map's name lists every map you have made, the most recently edited first: open any of them, rename it where it stands, duplicate it, download it as `.json` or delete it. A new map, a template, a drawing by Claude, a `.json` file and a share link each open as a map of their own: nothing replaces the map you had.
+- **Share and export.** "Share" packs the whole map into a link (opening one adds it to your maps as a new map). Export PNG (2x), SVG or the map as `.json`.
 
 ## Requirements
 
@@ -123,8 +125,10 @@ Every default number is copied from a published report, never estimated.
 
 ## Where your map lives
 
-- In the browser (autosaved) and in `~/.sitemap-studio/map.json`, the one map the app and Claude share. Set `SITEMAP_STUDIO_HOME` to keep it somewhere else.
-- One map at a time: opening a template or a shared link keeps the map you had as "Bring back the previous map" in the Map menu. Save maps you want to keep as `.json` files.
+- Every map you make is kept, one file each, in `~/.sitemap-studio/maps/` (`<id>.json`: the map with its name, its number of pieces and when it was last edited). The map menu lists them and opens any of them.
+- `~/.sitemap-studio/map.json` is the open map: the one on screen, and the one Claude reads and edits through the MCP server. Opening another map writes that one there. Set `SITEMAP_STUDIO_HOME` to keep both somewhere else.
+- The browser also autosaves the open map. On the hosted copy (no local server) the maps live in that browser's storage instead of files: they stay on that browser, so download the ones you care about as `.json`.
+- The first time you run this version, the map you had open and the one "previous" map the app used to keep become the first two maps in the list.
 - A share link carries the whole map, content included: anyone with the link can read it.
 
 ## Security
@@ -133,7 +137,8 @@ The local server only answers this computer, even when started with `--host`: re
 
 ## Limits, said plainly
 
-- One map at a time (plus the previous one).
+- One map is open at a time; the others wait in the map menu. Undo does not travel from one map to another.
+- Maps are not synced between computers or browsers: move one with its `.json` file or a share link.
 - The forecast is an estimate from published averages and your own numbers, not a promise. A rate with no published figure is an example assumption and is marked as one.
 - Money is shown in the currency you pick; published figures are in US dollars and nothing is converted.
 - Very long maps make long share links; use a `.json` file for those.

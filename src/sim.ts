@@ -1,4 +1,4 @@
-import { answerOf, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
+import { answerOf, capturesLead, isThankYou, needsLead, type AppEdge, type AppNode, type Kind, type Niche, type Plan, type StepNode } from './model.ts';
 import { bench, type Bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 
@@ -10,6 +10,10 @@ import { platformOf } from './platforms.ts';
  * Where the people come from: the plan. A step with a budget or posts brings in its own views, the people who
  * click enter the journey there, and `forecast` reads the result back as one row per channel. A map with no such
  * step still takes a plain number of people at the start.
+ *
+ * Leads: an email, a message or a call only reaches someone who left their contact. A person becomes a lead by moving
+ * on from a step that captures leads (a form, a booking, a payment) or by arriving on a thank-you page; people on a
+ * list the person owns are leads already. Whoever is not a lead stops at an email, a message or a call that is no such list.
  *
  * A rate with no number of the person's own comes from a published benchmark where one exists (src/benchmarks.ts).
  * Every other default rate, and every default number of days, is an EXAMPLE ASSUMPTION to get a first picture.
@@ -26,17 +30,22 @@ export const EXAMPLE_YES = 0.5;
 
 export type SimParams = { people: number; days: number; seed?: number; niche?: Niche };
 export type Hop = { edge: string; from: string; to: string; t0: number; t1: number };
-/** start: the piece the person entered at (with sources, the source they came from). */
-export type Journey = { start: string; entered: number; hops: Hop[]; converted: boolean; dropped: boolean };
+/**
+ * start: the piece the person entered at (with sources, the source they came from). lead: the day they left their
+ * contact and became a lead; unset for someone who never did, or who was on a list the person owns all along.
+ */
+export type Journey = { start: string; entered: number; hops: Hop[]; converted: boolean; dropped: boolean; lead?: number };
 /**
  * Every count is in real people. scale: how many people one journey stands for (1 without sources).
  * seen and clicks: the views and the clicks of each source over the window; empty when nobody comes in from the plan.
+ * leads: the people who became leads in the window.
  */
 export type SimResult = {
   journeys: Journey[];
   visits: Map<string, number>;
   entered: number;
   converted: number;
+  leads: number;
   medianDays: number | null;
   goals: Set<string>;
   scale: number;
@@ -71,6 +80,21 @@ export function isChannel(n: AppNode, nodes: AppNode[], edges: AppEdge[]): n is 
   if (reachMode(n.data.kind) !== 'list' || n.data.reach) return true;
   const starts = new Set(nodes.filter((x) => x.type === 'step' && x.data.kind === 'start').map((x) => x.id));
   return !edges.some((e) => e.target === n.id && e.source !== n.id && !e.data?.dashed && !starts.has(e.source));
+}
+
+/**
+ * Who can be written to. lists: the emails, messages and calls whose people are leads already, because the step is a
+ * channel of the plan (a list the person owns) or says so itself (`lead`). gated: every other email, message and call:
+ * only a lead receives it. captures: the steps where people leave their contact and become leads.
+ * One reading of the map for the health check and the simulation.
+ */
+export function leadSteps(nodes: AppNode[], edges: AppEdge[]) {
+  const lists = new Set<string>(), gated = new Set<string>(), captures = new Set<string>();
+  for (const n of nodes) {
+    if (n.type === 'step' && needsLead(n)) (n.data.lead === true || isChannel(n, nodes, edges) ? lists : gated).add(n.id);
+    else if (capturesLead(n)) captures.add(n.id);
+  }
+  return { lists, gated, captures };
 }
 
 /** A reach number in use: the person's own or the published one; undefined where neither exists. */
@@ -174,6 +198,10 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   let goals = new Set(pieces.filter((n) => n.type === 'step' && n.data.kind === 'goal').map((n) => n.id));
   if (!goals.size) goals = new Set(pieces.filter((n) => !out.has(n.id)).map((n) => n.id));
   const rate = new Map(pieces.map((n) => [n.id, rateOf(n, niche).value]));
+  // Leads: who can get an email, a message or a call. On a thank-you page people are leads as they arrive (the form
+  // is behind them); at every other step that captures leads, as they move on (they sent the form, booked, paid).
+  const { lists, gated, captures } = leadSteps(nodes, edges);
+  const onArrival = new Set([...captures].filter((id) => isThankYou(byId.get(id))));
 
   // The sources: steps whose budget or posts bring views in. Their clickers are the crowd.
   const seen = new Map<string, number>();
@@ -208,8 +236,14 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
     const j: Journey = { start, entered, hops: [], converted: false, dropped: false };
     let at = start;
     let t = entered;
+    let lead = false; // has left a contact, or is on a list the person owns
     bump(at);
     for (let guard = 0; guard < 60; guard++) {
+      if (!lead) {
+        if (lists.has(at)) lead = true; // on the list already: a lead, not a new one
+        else if (onArrival.has(at) || (captures.has(at) && goals.has(at))) { lead = true; j.lead = t; }
+        else if (gated.has(at)) { j.dropped = true; break; } // not a lead: this email, message or call cannot reach them
+      }
       if (goals.has(at)) { j.converted = true; times.push(t - entered); break; }
       const n = byId.get(at)!;
       const outs = out.get(at) ?? [];
@@ -228,6 +262,7 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
       }
       const t1 = t + wait(daysOf(n));
       if (t1 > days) break; // still on the way when the window closes
+      if (!lead && captures.has(at)) { lead = true; j.lead = t1; }
       j.hops.push({ edge: next.id, from: at, to: next.target, t0: t, t1 });
       at = next.target;
       t = t1;
@@ -263,22 +298,27 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
     visits: new Map([...count].map(([id, n]) => [id, Math.round(n * scale)])),
     entered: Math.round(journeys.length * scale),
     converted: Math.round(times.length * scale),
+    leads: Math.round(journeys.filter((j) => j.lead !== undefined).length * scale),
     medianDays: times.length ? times[Math.floor(times.length / 2)] : null,
   };
 }
 
-export type ForecastRow = { id: string; label: string; views: number; clicks: number; reached: number; cost: number; perResult: number | null };
+export type ForecastRow = { id: string; label: string; views: number; clicks: number; leads: number; reached: number; cost: number; perResult: number | null };
 /** short: how many people the forecast is under the target; 0 = on track; null = no target set. */
 export type Forecast = { rows: ForecastRow[]; total: Omit<ForecastRow, 'id' | 'label'>; target: number | null; short: number | null };
 
 /**
- * The simulation read back as a plan: one row per channel (its views, its clicks, how many of its people reached the
- * goal in the window, what it cost and the cost of each result), the totals, and the totals against the plan's target.
- * A channel with a budget but no views yet (no cost per 1,000 views to go by) still shows what it costs.
+ * The simulation read back as a plan: one row per channel (its views, its clicks, how many of its people became leads
+ * and how many reached the goal in the window, what it cost and the cost of each result), the totals, and the totals
+ * against the plan's target. A channel with a budget but no views yet (no cost per 1,000 views to go by) still shows what it costs.
  */
 export function forecast(result: SimResult, nodes: AppNode[], plan: Plan = {}): Forecast {
   const done = new Map<string, number>();
-  for (const j of result.journeys) if (j.converted) done.set(j.start, (done.get(j.start) ?? 0) + 1);
+  const leads = new Map<string, number>();
+  for (const j of result.journeys) {
+    if (j.converted) done.set(j.start, (done.get(j.start) ?? 0) + 1);
+    if (j.lead !== undefined) leads.set(j.start, (leads.get(j.start) ?? 0) + 1);
+  }
   const per = (cost: number, reached: number) => (cost > 0 && reached > 0 ? cost / reached : null);
   const rows: ForecastRow[] = [];
   for (const n of nodes) {
@@ -286,10 +326,10 @@ export function forecast(result: SimResult, nodes: AppNode[], plan: Plan = {}): 
     const cost = n.data.reach?.budget ?? 0;
     if (!result.seen.has(n.id) && !cost) continue;
     const reached = (done.get(n.id) ?? 0) * result.scale;
-    rows.push({ id: n.id, label: n.data.label, views: result.seen.get(n.id) ?? 0, clicks: result.clicks.get(n.id) ?? 0, reached, cost, perResult: per(cost, reached) });
+    rows.push({ id: n.id, label: n.data.label, views: result.seen.get(n.id) ?? 0, clicks: result.clicks.get(n.id) ?? 0, leads: (leads.get(n.id) ?? 0) * result.scale, reached, cost, perResult: per(cost, reached) });
   }
-  const sum = (k: 'views' | 'clicks' | 'reached' | 'cost') => rows.reduce((a, r) => a + r[k], 0);
-  const total = { views: sum('views'), clicks: sum('clicks'), reached: sum('reached'), cost: sum('cost'), perResult: per(sum('cost'), sum('reached')) };
+  const sum = (k: 'views' | 'clicks' | 'leads' | 'reached' | 'cost') => rows.reduce((a, r) => a + r[k], 0);
+  const total = { views: sum('views'), clicks: sum('clicks'), leads: sum('leads'), reached: sum('reached'), cost: sum('cost'), perResult: per(sum('cost'), sum('reached')) };
   const target = plan.target ?? null;
   return { rows, total, target, short: target === null ? null : Math.max(0, target - total.reached) };
 }
@@ -307,20 +347,22 @@ export function biggestDrop(r: SimResult): { id: string; left: number; reached: 
   return best && { ...best, left: Math.round(best.left * r.scale) };
 }
 
-/** How many people have reached each piece by day `t`. */
+/** How many people have reached each piece by day `t`, and how many have become leads. */
 export function visitsAt(result: SimResult, t: number) {
   const count = new Map<string, number>();
   const bump = (id: string) => count.set(id, (count.get(id) ?? 0) + 1);
   let converted = 0;
   let entered = 0;
+  let leads = 0;
   for (const j of result.journeys) {
     if (j.entered > t) continue;
     entered++;
+    if (j.lead !== undefined && j.lead <= t) leads++;
     bump(j.start);
     let last = j.start;
     for (const h of j.hops) { if (h.t1 > t) break; bump(h.to); last = h.to; }
     if (result.goals.has(last)) converted++;
   }
   const real = (n: number) => Math.round(n * result.scale);
-  return { seen: new Map([...count].map(([id, n]) => [id, real(n)])), converted: real(converted), entered: real(entered) };
+  return { seen: new Map([...count].map(([id, n]) => [id, real(n)])), converted: real(converted), entered: real(entered), leads: real(leads) };
 }

@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, compact, hasSections, makeEdge, sitePages, toSections, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, compact, hasSections, makeEdge, sitePages, toSections, treeLinks, type AppEdge, type AppNode, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -129,7 +129,8 @@ export function laneOf(node: AppNode, lanes: LaneNode[]): LaneNode | undefined {
 /**
  * A card's height before the browser has measured it (maps drawn by Claude, built over MCP, or opened from a file).
  * Measured on the real cards (264px wide): base 66, +18 per extra title line, description 10 + 19 per line (3 at most),
- * sections 41, a home's standard pages 30, what fires 32, the status chips 34, the latest comment 56; the start card 50.
+ * sections 41, a home's standard pages 30, "Leads in" and what fires (one row for both) 32, the status chips 34, the
+ * latest comment 56; the start card 50.
  * Too small an estimate made cards overlap.
  */
 export function estimateHeight(n: AppNode): number {
@@ -142,7 +143,7 @@ export function estimateHeight(n: AppNode): number {
   if (d.note) h += 10 + lines(d.note, 40, 3) * 19;
   if (d.sections?.length && hasSections(d.kind)) h += 41;
   if (d.site?.standard?.length && hasSections(d.kind)) h += 30;
-  if (d.fires?.length) h += 32;
+  if (d.fires?.length || capturesLead(n)) h += 32;
   if (d.kind !== 'goal' || d.comments?.length || d.rate !== undefined) h += 34;
   if (d.comments?.length) h += 56;
   return h;

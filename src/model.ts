@@ -39,6 +39,8 @@ export type Color = keyof typeof COLORS;
 // sections: a page's or form's own sections, top to bottom. page: where the page sits in its site. site: on a site's home
 // only, the library choice and the standard pages. fires: what is tracked or triggered when someone gets here.
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
+// lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
+// a message or a call, true says its people are contacts already: a list the person owns.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
@@ -46,7 +48,7 @@ export type StepData = {
   sections?: Section[]; page?: PageRef; fires?: string[];
   label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
-  reach?: Reach;
+  reach?: Reach; lead?: boolean;
 };
 /**
  * How a step brings people in by itself, over the plan's window. budget: money spent on it. cpm: cost per 1,000 views;
@@ -145,6 +147,23 @@ export function toSections(list: { type?: string; title: string; headline?: stri
 /** A page or form card: the pieces that have sections and can belong to a site. */
 export const isPage = (n: AppNode | undefined): n is StepNode => n?.type === 'step' && hasSections(n.data.kind);
 
+// ---------- Leads: an email, a message or a call only reaches someone who left their contact ----------
+type Card = { type?: string; data: object } | undefined;
+const stepData = (n: Card) => (n?.type === 'step' ? (n.data as StepData) : undefined);
+/** A thank-you page: people only get there by sending the form, so they are leads when they arrive. */
+export const isThankYou = (n: Card) => { const d = stepData(n); return !!d && hasSections(d.kind) && d.page?.kind === 'thank-you'; };
+/** Steps that need a contact to exist: an email, a message, a call. */
+export const needsLead = (n: Card) => ['email', 'message', 'call'].includes(stepData(n)?.kind ?? '');
+/**
+ * People leave their contact here and become leads. The step's own `lead` wins; unset, the default: a form, a booking,
+ * a payment, a page with a form section, a thank-you page. Never a step that itself needs a contact. The one place this rule lives.
+ */
+export function capturesLead(n: Card): boolean {
+  const d = stepData(n);
+  if (!d || needsLead(n)) return false;
+  return d.lead ?? (['form', 'booking', 'payment'].includes(d.kind) || (d.kind === 'page' && !!d.sections?.some((s) => s.type === 'form')) || isThankYou(n));
+}
+
 /**
  * The site tree as pairs: the page above (its parent, else its site's home) and the page. Derived from the pages, never
  * stored as arrows. With `edges`, the pairs an arrow already joins are left out.
@@ -227,8 +246,16 @@ export type Niche = (typeof NICHES)[number];
 /**
  * goal: what the journey is for, in one line (the outcome to reach). topic: what it is about and for whom.
  * Together they are the brief Claude writes every step and every instruction from.
+ * id: the map's own, made once and kept in files and share links. The library of maps files each map under it
+ * (src/mapLibrary.ts); a map from before ids, a template or a drawing by Claude has none until it is opened.
  */
-export type MapDoc = { version: 1; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+export type MapDoc = { version: 1; id?: string; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+/**
+ * What a map id looks like: 4 to 24 lowercase letters and digits. It names a file on disk, so it is checked wherever one
+ * comes from outside; "com1" to "lpt9" are left out because Windows reads those names as devices, not files.
+ */
+export const MAP_ID = /^(?!(?:com|lpt)\d$)[a-z0-9]{4,24}$/;
+export const newMapId = () => crypto.randomUUID().slice(0, 8);
 /**
  * The plan around the map. audience: who it is for. niche: picks the benchmark column. days: the window budgets and posts
  * are planned over (30 when unset). currency: how money is shown; nothing is converted. target: how many people should
@@ -469,7 +496,7 @@ function cleanNode(raw: unknown): AppNode | null {
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
-          reach: reach(d.reach),
+          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined,
         }),
       };
     case 'decision':
@@ -509,6 +536,7 @@ export function sanitize(raw: unknown): MapDoc {
       label: str(e.label, 200), dashed: obj(e.data).dashed === true,
     })];
   });
-  return compact({ version: 1 as const, name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
+  return compact({ version: 1 as const, id: typeof r.id === 'string' && MAP_ID.test(r.id) ? r.id : undefined,
+    name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
     goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, plan: plan(r.plan), nodes, edges });
 }

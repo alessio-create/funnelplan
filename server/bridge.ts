@@ -3,8 +3,8 @@
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
-import { readStore, writeStore } from './store.ts';
-import type { MapDoc } from '../src/model.ts';
+import { deleteMap, listMaps, readMap, readStore, writeMap, writeStore } from './store.ts';
+import { MAP_ID, type MapDoc } from '../src/model.ts';
 
 function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body: string) => void) {
   let body = '';
@@ -28,9 +28,31 @@ function trusted(req: Connect.IncomingMessage) {
   return req.headers['x-sitemap-studio'] === '1' && (!origin || origin === `http://${host}` || origin === `https://${host}`);
 }
 
-const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
+/** The library of maps: GET /api/maps lists them; GET, PUT and DELETE /api/maps/<id> read, file and remove one. */
+function library(req: Connect.IncomingMessage, res: ServerResponse) {
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('cache-control', 'no-store');
+  const end = (status: number, body: unknown = {}) => { res.statusCode = status; res.end(JSON.stringify(body)); };
+  const path = req.url!.split('?')[0];
+  if (path === '/api/maps') return req.method === 'GET' ? end(200, listMaps()) : end(405);
+  // The id becomes a file name: anything but a map id stops here ("../map", "a/b", an encoded slash, a longer path).
+  const id = path.slice('/api/maps/'.length);
+  if (!path.startsWith('/api/maps/') || !MAP_ID.test(id)) return end(400);
+  if (req.method === 'GET') { const entry = readMap(id); return entry ? end(200, entry) : end(404); }
+  if (req.method === 'DELETE') { deleteMap(id); return end(200); }
+  if (req.method !== 'PUT') return end(405);
+  readBody(req, res, (body) => {
+    try {
+      const input = JSON.parse(body) as { doc?: unknown; updatedAt?: unknown };
+      end(200, writeMap(id, input.doc, typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
+    } catch { end(400); } // not JSON, or not a map
+  });
+}
+
+export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
   if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/map')) return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
+  if (req.url.startsWith('/api/maps')) return library(req, res);
 
   // The map shared with Claude (MCP server): the app saves here and picks up Claude's edits.
   if (req.url.startsWith('/api/map')) {

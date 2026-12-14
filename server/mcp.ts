@@ -5,15 +5,16 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import {
-  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, sitePages, toSections, unhook, wordsOf,
+  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, capturesLead, hasSections, makeEdge, needsLead, sitePages, toSections, unhook, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
-import { NICHES, compact, type Niche } from '../src/model.ts';
+import { NICHES, compact, newMapId, type Niche } from '../src/model.ts';
+import { isBlank } from '../src/mapLibrary.ts';
 import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
-import { readStore, writeStore } from './store.ts';
+import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'sitemap-studio', version: '0.1.0' });
@@ -42,7 +43,7 @@ function describe(doc: MapDoc) {
     // Every page of a site is a card: say whose home this is, or which site it belongs to.
     const site = sitePages(doc.nodes, id);
     const where = site.length < 2 ? '' : site[0].node.id === id ? `, home of a website of ${site.length} pages (get_site)` : `, a page of the website "${site[0].node.data.label}" [${site[0].node.id}]`;
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${where}`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
@@ -77,11 +78,17 @@ server.registerTool('get_map', {
 }, async () => { const { doc } = readStore(); return text(`${describe(doc)}\n\n${planText(doc)}`); });
 
 server.registerTool('new_map', {
-  description: 'Start a new, empty map with a name and a one-line description. Replaces the map that is open (the person can undo in the app).',
+  description: 'Start a new, empty map with a name and a one-line description. It becomes the open map, the one every other tool works on. The map that was open is not replaced: it stays in the person\'s maps, and they open it again from the map menu in the app.',
   inputSchema: z.object({ name: z.string().min(1), description: z.string().optional() }),
 }, async ({ name, description }) => {
-  writeStore({ version: 1, name, description, nodes: [], edges: [] }, 'claude');
-  return text(`New map "${name}" started.`);
+  // The map that was open is filed in the library first (with the app closed nobody else would), or dropped while it
+  // is still blank, as the app does. Then the new one, with an id of its own, takes its place in map.json: the app
+  // sees the other id and opens it as another map.
+  const { doc: was } = readStore();
+  if (!isBlank(was)) writeMap(was.id ?? newMapId(), was);
+  else if (was.id && isBlank(readMap(was.id)?.doc ?? was)) deleteMap(was.id); // only an entry that is itself blank
+  writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude');
+  return text(`New map "${name}" started.${isBlank(was) ? '' : ` The map that was open ("${was.name}") is kept in the person's maps.`}`);
 });
 
 server.registerTool('set_brief', {
@@ -138,7 +145,7 @@ server.registerTool('add_decision', {
 }));
 
 server.registerTool('update_step', {
-  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
+  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, whether people leave their contact there (lead), or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
   inputSchema: z.object({
     id: z.string(), label: z.string().optional(), description: z.string().optional(), kind: kinds.optional(),
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
@@ -147,6 +154,7 @@ server.registerTool('update_step', {
     url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
     todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
     fires: z.array(z.string().max(80)).max(8).optional().describe('What is tracked or triggered when someone gets here, one short line each, such as "Meta Pixel: Lead", "Google Ads: conversion", "CRM: save the contact", "Email sequence starts"; [] removes them'),
+    lead: z.boolean().optional().describe('Whether people leave their contact here and become leads. Leave it out for the default: yes for a form, a booking, a payment, a page with a form section and a thank-you page, no for the rest. Only a lead can get an email, a message or a call. On an email, a message or a call, true says it goes to a list the person already owns (cold outreach): only when they said so'),
     reach: z.object({
       budget: z.number().min(0).optional().describe('Money spent on this step in the window'),
       cpm: z.number().positive().optional().describe('Cost per 1,000 views; leave it out to use the published figure for the platform'),
@@ -156,13 +164,13 @@ server.registerTool('update_step', {
       followers: z.number().min(0).optional().describe('Followers of the account: it picks the published views per post'),
     }).optional().describe('For an ad, posts, content, an email, a message, a community or a call: the numbers it brings people in with. The numbers given replace the ones there; {} removes them all. Never put a number the person did not give you: an empty one uses a published benchmark where there is one'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, reach }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, lead, reach }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(lead !== undefined && { lead }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 
@@ -242,7 +250,7 @@ server.registerTool('arrange', {
 }));
 
 server.registerTool('check_map', {
-  description: 'Run the map health check: a score out of 100 and what to fix (missing goal, dead ends, unconnected pieces, decisions without Yes/No...).',
+  description: 'Run the map health check: a score out of 100 and what to fix (missing goal, dead ends, unconnected pieces, decisions without Yes/No, an email, message or call that can reach people who never left their contact...).',
   inputSchema: z.object({}),
 }, async () => {
   const { doc } = readStore(); // one read: nodes and edges from the same version
