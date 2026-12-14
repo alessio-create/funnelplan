@@ -222,8 +222,13 @@ export type Niche = (typeof NICHES)[number];
 /**
  * goal: what the journey is for, in one line (the outcome to reach). topic: what it is about and for whom.
  * Together they are the brief Claude writes every step and every instruction from.
+ * id: the map's own, made once and kept in files and share links. The library of maps files each map under it
+ * (src/mapLibrary.ts); a map from before ids, a template or a drawing by Claude has none until it is opened.
  */
-export type MapDoc = { version: 1; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+export type MapDoc = { version: 1; id?: string; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+/** What a map id looks like. It names a file on disk, so it is checked wherever one comes from outside. */
+export const MAP_ID = /^[a-z0-9]{4,24}$/;
+export const newMapId = () => crypto.randomUUID().slice(0, 8);
 /**
  * The plan around the map. audience: who it is for. niche: picks the benchmark column. days: the window budgets and posts
  * are planned over (30 when unset). currency: how money is shown; nothing is converted. target: how many people should
@@ -502,6 +507,7 @@ export function sanitize(raw: unknown): MapDoc {
       label: str(e.label, 200), dashed: obj(e.data).dashed === true,
     })];
   });
-  return compact({ version: 1 as const, name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
+  return compact({ version: 1 as const, id: typeof r.id === 'string' && MAP_ID.test(r.id) ? r.id : undefined,
+    name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
     goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, plan: plan(r.plan), nodes, edges });
 }
