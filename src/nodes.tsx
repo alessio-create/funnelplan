@@ -131,11 +131,13 @@ export const pad = (n: number) => String(n).padStart(2, '0');
 const accent = (c: string) => ({ '--a': c }) as CSSProperties;
 
 /** Live count of people who reached this piece, shown while the simulation runs. */
-function SimBadge({ id, goal }: { id: string; goal?: boolean }) {
+function SimBadge({ id, goal, channel }: { id: string; goal?: boolean; channel?: boolean }) {
   const { counts } = useSim();
   if (!counts) return null;
   const n = counts.get(id) ?? 0;
-  return <span className={`sim-badge${goal ? ' goal' : ''}${n ? '' : ' zero'}`}>{n.toLocaleString()}</span>;
+  // A channel at 0 sends nobody on: most often it has views but no click rate yet, which the Plan asks for.
+  const why = channel && !n ? 'Nobody went on from this channel: a channel sends people only once its click rate (or a budget with a cost per click) is in its row of the Plan.' : undefined;
+  return <span className={`sim-badge${goal ? ' goal' : ''}${n ? '' : ' zero'}`} title={why}>{n.toLocaleString()}</span>;
 }
 
 /*
@@ -201,7 +203,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   return (
     <div className={`card${selected ? ' selected' : ''}${data.done ? ' done' : ''}`} style={accent(COLORS[data.color])}>
       <Handles id={id} />
-      <SimBadge id={id} goal={data.kind === 'goal'} />
+      <SimBadge id={id} goal={data.kind === 'goal'} channel={!!trafficOf(data.kind)} />
       <div className="card-head">
         {data.kind === 'task' ? (
           <button className="nodrag chip check" aria-label={data.done ? 'Mark as not done' : 'Mark as done'}

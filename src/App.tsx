@@ -16,7 +16,7 @@ import {
   COLORS, KIND_COLOR, KIND_KEYS, KIND_WORDS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, siteFolds, sitePages, stepState, treeLinks, unhook, withFold, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
-import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, nodeTypes, pad } from './nodes.tsx';
+import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
 import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
@@ -32,7 +32,7 @@ import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms
 import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter } from './Chat.tsx';
-import { AiConnected } from './claudeMark.tsx';
+import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
 import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
@@ -554,7 +554,7 @@ function Editor() {
     let k = Math.min(3, ordered.length);
     while (k < ordered.length && zoomFor(ordered.slice(0, k + 1)) >= READABLE) k++;
     fitTo(ordered.slice(0, k), duration);
-    if (!hinted.current) { hinted.current = true; setFitNote(fitHint(k, ordered.length)); } // said once, the first time
+    if (!hinted.current) { hinted.current = true; const note = fitHint(k, ordered.length); setFitNote(note); setTimeout(() => setFitNote((t) => (t === note ? '' : t)), 9000); } // said once, the first time, for a few seconds
   }, [rf, fitTo]);
   const hinted = useRef(false);
   const fitSoon = useRef(true); // fit as soon as the cards on screen are measured
@@ -1089,7 +1089,12 @@ function Editor() {
     // Branches read side by side, so a row cannot always sit where it was dropped: say where its arrows put it.
     const now = feedOrder(r.nodes, r.edges);
     const i = now.indexOf(id);
-    if (now[i - 1] !== was[(beforeId === null ? was.length : was.indexOf(beforeId)) - 1] && now[i + 1] !== beforeId) flash(`Moved. It reads as ${i + 1} of ${now.length}: that is where its arrows put it.`, 5000);
+    // Say what changed, with Undo: a drop can rewire arrows, and the map is not on screen to show it.
+    const title = (nid?: string) => { const n = nid ? r.nodes.find((x) => x.id === nid) : undefined; return n && (n.type === 'step' || n.type === 'decision') ? `"${n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled'}"` : ''; };
+    const rewired = r.edges.length !== es.length || r.edges.some((e) => !es.some((o) => o.source === e.source && o.target === e.target));
+    const where = now[i - 1] && now[i + 1] ? `between ${title(now[i - 1])} and ${title(now[i + 1])}` : now[i - 1] ? `after ${title(now[i - 1])}` : `before ${title(now[i + 1])}`;
+    const off = now[i - 1] !== was[(beforeId === null ? was.length : was.indexOf(beforeId)) - 1] && now[i + 1] !== beforeId;
+    flash(`${title(id)} now reads ${where}${rewired ? ': its arrows were rewired' : ''}${off ? `, as ${i + 1} of ${now.length}, where its arrows put it` : ''}.`, 6000, false, { label: 'Undo', run: () => travel('undo') });
   };
   // ---------- The chat (the right panel's Claude tab, on the map and on the site board) ----------
   const uid = () => crypto.randomUUID().slice(0, 8);
@@ -1515,7 +1520,7 @@ function Editor() {
           <div className="bar-right">
             <button className={`health-pill${overviewOpen ? ' on' : ''}`} style={{ '--a': healthTone(health) } as React.CSSProperties}
               onClick={() => setOverviewOpen(!overviewOpen)} title={health.score === null ? "Overview (O)" : `Structure ${health.score} / 100 · Content ${health.content.written} of ${health.content.total} steps written (O)`}>
-              <Gauge size={15} /> {health.score === null ? 'Overview' : <><span className="pill-word">Structure </span><span className="pill-short">Health </span><b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><span className="pill-word">Content </span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
+              <Gauge size={15} /> {health.score === null ? 'Overview' : <>Health <b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
             </button>
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {(close) => (
@@ -1735,7 +1740,7 @@ function Editor() {
                 {node?.type === 'step' ? (
                   <span className="d-kind" style={{ '--a': COLORS[node.data.color] } as React.CSSProperties}>
                     <KindChip kind={node.data.kind} emoji={node.data.emoji} size={17} />
-                    <span className="kind">{KINDS[node.data.kind].name}{platformOf(node.data) ? ` · ${platformOf(node.data)!.name}` : ''}</span>
+                    <span className="kind">{cardText(node.data).kind /* the card's own words: "Organic · Social", "Payment · Stripe" */}</span>
                   </span>
                 ) : <span className="kind">Arrow</span>}
                 <span className="spacer" />
@@ -1940,8 +1945,10 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   const names: { id: string; left: number; top: number; label: string }[] = [];
   /** `at`: the top left corner of what is named, on the map, and how wide it is. Past what is in its way the name slides right, along the edge. */
   const place = (id: string, label: string, at: { x: number; y: number }, wide: number) => {
-    const w = Math.min(240, label.length * 7.3 + 8), edge = at.y * zoom + y, end = (at.x + wide) * zoom + x - 8;
-    for (let top = edge - 18; top <= edge - 8; top += 2) {
+    // A frame one card wide is narrower than its name from afar: the name may run on past its right edge.
+    const w = Math.min(240, label.length * 7.3 + 8), edge = at.y * zoom + y, end = Math.max((at.x + wide) * zoom + x - 8, at.x * zoom + x + 8 + w);
+    // Just above the edge first; when cards take that room (stacked frames), on the edge line itself, where the tab is.
+    for (let top = edge - 18; top <= edge + 2; top += 2) {
       for (let left = at.x * zoom + x + 8, tries = 0; left + w <= end && tries < 6; tries++) {
         const hit = taken.find((o) => left < o.r && o.l < left + w && top < o.b && o.t < top + 16);
         if (hit) { left = hit.r + 6; continue; }
@@ -2075,7 +2082,7 @@ function NewMapDialog({ onClose, onDraw }: { onClose: () => void; onDraw: (text:
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={!text.trim()}><Sparkles size={15} /> Draw the map</button>
+          <button type="submit" className="primary" disabled={!text.trim()}><AiIcon size={15} /> Draw the map</button>
         </div>
       </form>
     </div>

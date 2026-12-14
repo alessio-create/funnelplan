@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, CircleDashed, CornerDownRight, ExternalLink, GripVertical, Map as MapIcon, Maximize2, PenLine, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, CircleDashed, CornerDownRight, ExternalLink, GripVertical, Map as MapIcon, Maximize2, PenLine, X } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import { COLORS, answerOf, stepState, takesContent, trafficOf, treeLinks, type AppEdge, type AppNode, type DecisionNode, type LaneNode, type Plan, type StepNode } from './model.ts';
 import { KindChip, StateChip, cardText, pad } from './nodes.tsx';
 import { platformOf } from './platforms.ts';
@@ -213,7 +214,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
         <p>The Feed is the journey in the order people meet it: an outline of every step, and the one you pick open beside it, to write. It fills as soon as the map has steps.</p>
         <div>
           <button className="primary" onClick={() => onStart('map')}><MapIcon size={15} /> Add steps on the Map</button>
-          <button className="ghost" onClick={() => onStart('claude')}><Sparkles size={15} /> Describe it to Claude</button>
+          <button className="ghost" onClick={() => onStart('claude')}><AiIcon size={15} /> Describe it to Claude</button>
           <button className="ghost" onClick={() => onStart('example')}>Open an example</button>
         </div>
       </div>
@@ -227,7 +228,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
           <h2 className="ol-h">Outline of {name || 'the journey'}</h2>
           <div className="ol-top">
             <textarea className="ol-name" rows={1} value={name} onChange={(e) => onName(e.target.value.replace(/\n/g, ' '))} aria-label="Map name" />
-            <button className="ghost small" disabled={busy || confirm} onClick={() => (counts.todo ? setConfirm(true) : onWriteAll())} title="Claude writes every step that has no content yet, one after another"><Sparkles size={13} /> Write all</button>
+            <button className="ghost small" disabled={busy || confirm} onClick={() => (counts.todo ? setConfirm(true) : onWriteAll())} title="Claude writes every step that has no content yet, one after another"><AiIcon size={13} /> Write all</button>
           </div>
           <button className="ol-goal" onClick={onPlan} title={`${topic ? `Topic: ${topic}. ` : ''}The goal and the topic are written in the Plan: open it`}>
             {goal || 'Set the goal in the Plan'}

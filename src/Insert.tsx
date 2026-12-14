@@ -75,12 +75,21 @@ export function InsertMenu({ where, after, onto, choice, opener, onPick, onClose
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || matchMedia(PHONE).matches) return setPlace({});
-    const { x, y, w = 0, h = 0, above } = where;
+    // Opened from a card's "+" (a dot on its edge): the menu keeps clear of the whole card, not only of the dot.
+    const card = opener?.closest('.react-flow__node')?.getBoundingClientRect();
+    const { y, h = 0, above } = where;
+    const x = card && !above ? card.left : where.x, w = card && !above ? card.width : where.w ?? 0;
     const [mw, mh, edge] = [el.offsetWidth, el.offsetHeight, 8];
     const fit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
     if (above) return setPlace({ left: fit(x + w / 2 - mw / 2, edge, innerWidth - mw - edge), bottom: innerHeight - y + 14 });
-    const right = x + w + 10;
-    setPlace({ left: fit(right + mw > innerWidth - edge ? x - mw - 10 : right, edge, innerWidth - mw - edge), top: fit(y + h / 2 - 30, 62, innerHeight - mh - edge) });
+    // The room on the right ends at the side panel when one is open (it covers the map there), else at the window.
+    const panel = document.querySelector('aside.detail')?.getBoundingClientRect();
+    const wall = (panel && panel.width && panel.left > x + w ? panel.left : innerWidth) - edge;
+    const right = x + w + 10, left = x - mw - 10;
+    // Right of the card when it fits there (nudged in by the gap at most, so it never covers the card); else left of it
+    // when it fits there; else on the side with more room, kept inside the window.
+    const side = right + mw <= wall + 10 ? Math.min(right, wall - mw) : left >= edge ? left : wall - right >= x - edge ? fit(right, edge, wall - mw) : edge;
+    setPlace({ left: side, top: fit(y + h / 2 - 30, 62, innerHeight - mh - edge) });
   }, []);
 
   const onKey = (e: KeyboardEvent) => {

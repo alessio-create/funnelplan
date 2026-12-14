@@ -1,8 +1,9 @@
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, ExternalLink, FileText, GalleryHorizontalEnd, Image, Keyboard, Megaphone,
-  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Sparkles, Square, Trash2, TriangleAlert, Type, Undo2, Video, X, type LucideIcon,
+  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Square, Trash2, TriangleAlert, Type, Undo2, Video, X, type LucideIcon,
 } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
   COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, hasCalendar, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
@@ -355,7 +356,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
             </div>
           ) : planning || ghost ? (
             <div className="cal-proposal" role="region" aria-label="Claude's plan of posts" aria-live="polite">
-              <Sparkles size={14} />
+              <AiIcon size={14} />
               <span className="cal-proposal-text">
                 {ghost
                   ? `Claude proposes ${ghost.length} post${ghost.length === 1 ? '' : 's'} for ${channelName(node.data)}${ghost.every((p) => monthOf(p.date) === month) ? '' : `, ${ghost.filter((p) => monthOf(p.date) === month).length} of them in ${monthName(month)}`}, dashed on their days. Nothing is added until you keep them.`
@@ -376,7 +377,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
               <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}{all ? `, on ${channelName(node.data)}` : ''}<kbd>N</kbd></span>
             </button>
             <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
-              <Sparkles size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
+              <AiIcon size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
             </button>
             <BarSep />
             <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
@@ -437,11 +438,11 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                 )}
                 <div className="se-claude">
                   <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
-                    placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
+                    placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
                   {draft?.id === selPost.id && !draft.done
                     ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop</button>
                     : <button className="claude-btn" disabled={claude.busy} onClick={() => runWrite(sel, instruction.trim())} title="From the map's goal, topic and audience, and this channel">
-                      <Sparkles size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
+                      <AiIcon size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
                     </button>}
                 </div>
               </section>

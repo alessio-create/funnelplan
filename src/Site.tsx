@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, Keyboard, ListPlus, Maximize2, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, Keyboard, ListPlus, Maximize2, Plus, Redo2, Trash2, Undo2, X } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { PanelTabs, type PanelTab } from './Chat.tsx';
 import {
@@ -446,7 +447,7 @@ function Board({ nodes: cards, edges: arrows, view, setView, onData, onAddPage, 
           <div className="lib-go">
             <span className="num lib-preview">{PAGE_KINDS[plan[0].kind].label}{plan.length > 1 && ` + ${plan.length - 1} page${plan.length > 2 ? 's' : ''}`}, {plan.reduce((n, x) => n + x.sections.length, 0)} sections</span>
             <span className="spacer" />
-            <button className="ghost" onClick={() => { setSkipStart(true); onSide('claude'); }}><Sparkles size={14} /> Describe it to Claude</button>
+            <button className="ghost" onClick={() => { setSkipStart(true); onSide('claude'); }}><AiIcon size={14} /> Describe it to Claude</button>
             <button className="ghost" onClick={() => setSkipStart(true)}>Start empty</button>
             <button className="primary" onClick={() => onStart(lib.project, lib.industry)}>Start</button>
           </div>
@@ -546,8 +547,8 @@ export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, o
             <small>{typeName ?? SECTION_NAMES[s.type]}{inline && s.headline && s.title && s.title !== SECTION_NAMES[s.type] ? ` · ${s.title}` : ''}</small>
             <b>{(inline && s.headline) || s.title || SECTION_NAMES[s.type]}</b>
             {inline && !open && s.subhead && <span className="sec-sub">{s.subhead}</span>}
+            {inline && !open && s.cta?.text && <span className="sec-cta">{s.cta.text}</span>}
           </span>
-          {inline && !open && s.cta?.text && <span className="sec-cta">{s.cta.text}</span>}
         </button>
         <button className="ghost icon small" aria-label="Move up" disabled={first} onClick={() => onMove(-1)}><ArrowUp size={13} /></button>
         <button className="ghost icon small" aria-label="Move down" disabled={last} onClick={() => onMove(1)}><ArrowDown size={13} /></button>

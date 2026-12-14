@@ -1,11 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
+import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import {
-  FIELDS, KIND_WORDS, SECTION_NAMES, SECTION_TYPES, hasCalendar, hasSections, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  FIELDS, KIND_WORDS, SECTION_NAMES, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
   type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { budgetLine } from './planText.ts';
 import { emailChain } from './flow.ts';
+
+/** The next posts of an organic channel, from today on: what it publishes is its content. */
+const nextPosts = (posts: StepData['posts'] = [], n = 3) => { const today = isoDay(new Date()); return posts.filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, n); };
 import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
 import { CardActions } from './nodes.tsx';
@@ -111,9 +115,16 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
       {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
       {hasCalendar(d.kind) ? (
-        <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
-          <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
-        </button>
+        <div className="se-posts">
+          {nextPosts(d.posts).map((p) => (
+            <button key={p.id} className="se-post" onClick={() => openCalendar?.(id)} title="Open it on the calendar">
+              <span className="num">{dayLabel(p.date)}</span><span className="se-post-title">{p.title || 'Untitled post'}</span>
+            </button>
+          ))}
+          <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
+            <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
+          </button>
+        </div>
       ) : trafficOf(d.kind) && (
         <button className="ghost small se-cal" onClick={() => openBudget?.([id])}>
           <Banknote size={13} /> Open the budget<span className="num">{budgetLine(d, plan) || 'No budget yet'}</span>
@@ -156,7 +167,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
             {writing
               ? <button className="claude-btn" onClick={x.stop}><Square size={13} /> Stop</button>
               : <button className="claude-btn" disabled={x.busy} onClick={run} title={`${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
-                <Sparkles size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
+                <AiIcon size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
               </button>}
           </div>
           {isWritten(d) && !x.busy && (
@@ -180,7 +191,7 @@ export function Preview({ draft }: { draft: Draft }) {
   return (
     <div className="se-preview" role="region" aria-label="Claude's draft" aria-live="polite">
       <div className="se-preview-head">
-        <Sparkles size={13} /> {draft.done ? (draft.texts.length > 1 ? `${draft.texts.length} variants: keep one` : 'Claude’s draft: nothing changes until you keep it') : 'Claude is writing…'}
+        <AiIcon size={13} /> {draft.done ? (draft.texts.length > 1 ? `${draft.texts.length} variants: keep one` : 'Claude’s draft: nothing changes until you keep it') : 'Claude is writing…'}
         <span className="spacer" />
         {!draft.done && <button className="ghost small" onClick={x.stop}><Square size={12} /> Stop</button>}
       </div>
@@ -283,7 +294,7 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
             onRemove={() => setSections((list) => list.filter((y) => y.id !== s.id))}>
             {x.draft?.id === id && x.draft.section === s.id
               ? <Preview draft={x.draft} />
-              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this {part}</button>}
+              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><AiIcon size={13} /> Write this {part}</button>}
           </SectionEditor>
         ))}
         {!sections.length && <p className="d-empty">{form
@@ -368,7 +379,7 @@ function Todo({ id, list, onChange }: { id: string; list?: string[]; onChange: (
       {open && <>
         <Lines list={list} onChange={onChange} name="How to do it" placeholder="First thing to do: Enter adds the next" max={10} len={300} focus={asked} />
         <button className="ghost small" disabled={x.busy} onClick={() => x.todo(id)}>
-          <Sparkles size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
+          <AiIcon size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
         </button>
       </>}
     </section>

@@ -3,7 +3,7 @@
  * Claude and its mark belong to Anthropic.
  */
 import { createContext, useContext } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, Sparkles } from 'lucide-react';
 
 /** Whether an AI is connected right now (Claude, through Claude Code on this computer). */
 export const AiConnected = createContext(false);
@@ -15,6 +15,11 @@ export function ClaudeMark({ size = 14 }: { size?: number }) {
 }
 
 /** The chat's icon: the mark of the AI that is connected, or a plain chat bubble when none is. */
+/** The mark of an action that asks Claude: Claude's own once it is connected, a sparkle before. */
+export function AiIcon({ size = 14 }: { size?: number }) {
+  return useContext(AiConnected) ? <ClaudeMark size={size} /> : <Sparkles size={size} />;
+}
+
 export function ChatIcon({ size = 14, className }: { size?: number; className?: string }) {
   return useContext(AiConnected) ? <span className={className}><ClaudeMark size={size} /></span> : <MessageSquare size={size} className={className} />;
 }

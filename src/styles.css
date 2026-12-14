@@ -591,8 +591,7 @@ input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its 
 .connect-to select { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); padding: 0 8px; font-size: 13px; color: var(--text); }
 .connect-to select:focus-visible { border-color: var(--line-strong); }
 /* The pill names both numbers when the bar has room; on smaller screens it says "100 · 0/26 written". */
-.health-pill .pill-word { display: none; }
-@media (min-width: 1500px) { .health-pill .pill-word { display: inline; } .health-pill .pill-short { display: none; } }
+
 
 /* ================= Critique round 2: text never leaves its card ================= */
 /* Titles: whole words, a word longer than the line breaks, three lines at most. Full title in the peek and panel. */
@@ -1013,7 +1012,7 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-row .diamond-chip { width: 10px; height: 10px; margin: 0 5px 0 calc(5px + var(--lv, 0) * 12px); border-radius: 2px; }
 .feed .diamond-chip { border: 0; background: #e9b949; }
 .ol-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ol-way, .ol-from { flex: none; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.ol-way, .ol-from { flex: 0 1 auto; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
 .ol-way.yes { color: #4ade80; }
 .ol-way.no { color: #ef6461; }
 .ol-from { display: inline-flex; align-items: center; gap: 2px; }
@@ -1141,7 +1140,9 @@ details.lib-note p { margin: 6px 0 0; }
   .doc-move > i { display: none; }
   .doc-move .ghost.small { width: auto; padding: 0 9px 0 6px; border-color: var(--line); }
   .doc-move span { display: inline; }
-  .feed-doc .k-ad .se-sheet { grid-template-columns: minmax(0, 1fr) 132px; }
+  .feed-doc .k-ad .se-sheet { grid-template-columns: minmax(0, 1fr); }
+  .feed-doc .k-ad .se-sheet .se-field { grid-row: auto; }
+  .feed-doc .k-ad .se-sheet .se-field:nth-of-type(2) { padding-left: 18px; padding-top: 0; }
   .doc-flow-name { width: 100%; }
 }
 
@@ -1321,3 +1322,16 @@ details.lib-note p { margin: 6px 0 0; }
 /* ---------- The mark of the connected AI (chat tab, chat pill, Claude's replies, the Claude switch) ---------- */
 .claude-mark { display: block; flex: none; }
 span.studio-icon { display: inline-flex; }
+
+/* An organic channel's next posts, above the way into its calendar. */
+.se-posts { display: grid; gap: 4px; justify-items: start; }
+.se-post { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 32px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--text); font-size: 13px; text-align: left; }
+.se-post:hover { border-color: var(--line-strong); }
+.se-post .num { flex: none; min-width: 50px; color: var(--muted); }
+.se-post-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A section's button text reads under its subhead, as on the page, and leaves the headline the row's width. */
+.sec-text .sec-cta { align-self: flex-start; margin: 5px 0 1px; }
+
+/* On a phone the Chat pill floats over the bottom of the Feed: the last row and the step's foot stay above it. */
+@media (max-width: 720px) { .feed-doc { padding-bottom: 96px; } } /* the outline already ends 110px under its last row */

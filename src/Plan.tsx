@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Sparkles, UserPlus } from 'lucide-react';
+import { ArrowDown, UserPlus } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import {
   COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, hasCalendar, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
@@ -138,7 +139,9 @@ export default function PlanView(p: Props) {
   const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
   const total = f.total;
   // What the forecast still rests on that nobody published and nobody typed.
-  const gaps = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).length;
+  const gapNames = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).map(title);
+  const gaps = gapNames.length;
+  const listed = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
   // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
   const short = f.target === null ? 0 : shortBy(f.target, total.reached);
@@ -148,7 +151,7 @@ export default function PlanView(p: Props) {
   // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
   const weak = [
     !result.seen.size && 'No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.',
-    gaps > 0 && `${gaps === 1 ? 'One channel has' : `${gaps} channels have`} views but no click rate, so ${gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for it: type yours.`,
+    gaps > 0 && `${listed(gapNames)} ${gaps === 1 ? 'has' : 'have'} views but no click rate, so ${gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for ${gaps === 1 ? 'it' : 'them'}: type yours in ${gaps === 1 ? 'its' : 'their'} row below.`,
     examples > 0 && `${examples === 1 ? 'One step' : `${examples} steps`} after the click still ${examples === 1 ? 'uses' : 'use'} an example number (in amber below): replace ${examples === 1 ? 'it' : 'them'} with yours.`,
   ].filter((x): x is string => !!x);
   const totals = useRef<HTMLDivElement>(null);
@@ -282,7 +285,7 @@ export default function PlanView(p: Props) {
               placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
           </div>
           {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
-          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><Sparkles size={14} /> Draft the strategy with Claude</button>
+          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
         </section>
       </div>
     </div>
