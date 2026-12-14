@@ -309,12 +309,13 @@ A line is drawn like a line on a metro map: thick, flat, in the colour of the ca
 - **Loop back.** Dashed: square dashes (8 with 6 between at 3px), fitted to the line's length so it leaves its ring and runs into its arrowhead on a dash, never on a space.
 - **Labels.** Mono, 10.5px, on a Card Charcoal tag in the middle of the longest straight stretch that holds it; 24 characters at most, the rest when the line is pointed at.
 - **Where a line runs.** Never across a card, a decision or a sticky note: it passes 8px clear. Across a lane only if one of its two cards is in that lane (the card's middle is inside it), and not through the lane's title strip; any other lane it goes around. A site's outline is no obstacle. Where no such way exists, the line first crosses the title of its own lane, then a lane that is not its own, then takes the plain route. Lines that would share a stretch run side by side.
+- **A site's tree lines** (below) are not arrows: no ring, no arrowhead, never thicker than they are at 3px. Under a weight of 3px they thin with it, down to 1px, so they stay quieter than the arrows.
 
 ### Sites on the map (one map)
 Every page of a site is a step card on the journey map, joined to the ads and emails around it by ordinary arrows. Nothing about a site lives in a second place: the site board is a view of these same cards.
 - **Outline.** A site of more than one page gets a quiet box behind its cards, 14px out: a solid 1px Hairline Strong border, 18px radius, a 2% white fill. Solid on purpose: a lane is dashed because it is drawn by hand; a site is structure. It is never picked, dragged or stored: it is drawn from where the cards are. Arrange lays each site out in a box of its own, so the outline holds its pages and nothing else.
 - **Name tab.** On the outline's top edge, left: Raised Graphite, Hairline Strong border, 8px radius, 24px high, with the site's name (its home's title, cut with an ellipsis), the page count in mono, and a small "Open site" button. Below 50% zoom the tab hides and the name floats at a fixed size, as lane names do.
-- **Tree lines.** A dotted connector (round 2.4px dots, 6px apart, #575757, no arrowhead; under a line weight of 3px the dots thin with it, down to 1px, so they stay quieter than the arrows) from a page to the page it hangs from, hidden where an arrow already joins the two. Dots mean "belongs to"; an arrow means "goes to"; long dashes still mean a loop back. Never picked, never part of the simulation.
+- **Tree lines.** A dotted connector (round 2.4px dots, 6px apart, #6a6a6a, no arrowhead) from a page to the page it hangs from, hidden where an arrow already joins the two. Dots mean "belongs to"; an arrow means "goes to"; long dashes still mean a loop back. Never picked, never part of the simulation.
 - **Standard pages** (404, privacy, cookies, terms) are not stages of a journey: they stay on the home, as chips, and never become cards.
 
 ### Feed fork
@@ -378,10 +379,10 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 - **Don't** use purple anywhere, including card accents.
 - **Don't** add a light theme or a theme toggle; Sitemap Studio is black only.
 - **Don't** give canvas cards shadows, gradients or glows (sticky notes keep their Sticky shadow).
+- **Don't** let an arrowhead leave its line, round a line's corners or run a line across a card, a note or a lane that is not its own.
 - **Don't** open the side panel for a decision, lane or note, or put anything on the left edge of the board.
 - **Don't** nest boxes inside boxes in panels (the overview is a score line, a fact list and an issue list, not cards in a card).
 - **Don't** color a selected state with the card's accent.
-- **Don't** let an arrowhead leave its line, round a line's corners or run a line across a card, a note or a lane that is not its own.
 - **Don't** put brand logos on cards; the platform is named in words in the kind line ("Ad · Google Ads").
 - **Don't** add text fields to the Start card.
 - **Don't** present an example as a benchmark, or a forecast as a promise.
