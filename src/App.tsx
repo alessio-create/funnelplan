@@ -87,7 +87,7 @@ const MARGIN = 24; // the least room between a card brought into view and what b
 /** Fits leave room for the floating bar at the bottom, measured, so it never covers a card (nor does the note above its zoom figure). */
 const fitPad = () => ({ side: 40, bottom: bottomRoom(document.querySelector('.canvas')) + 8 });
 /** What the opening fit says when it shows the first cards of a map too big to read whole. The one place for these words. */
-const fitHint = (shown: number, all: number) => `Showing the first ${shown} of ${all} pieces, readable. Press . to see the whole map.`;
+const fitHint = (shown: number, all: number) => `Showing the first ${shown} of ${all} pieces, readable. ${matchMedia('(hover: none)').matches ? 'Tap Fit' : 'Press .'} to see the whole map.`;
 const sameView = (a: Viewport, b: Viewport) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 0.001;
 const px = (n: number) => `${n}px` as const;
 const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.side), right: px(p.side), bottom: px(p.bottom), left: px(p.side) } }; };
@@ -136,8 +136,10 @@ function download(href: string, filename: string) {
 
 type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'plan' } | null;
 const tokens = (chars: number) => (chars ? ` ${Math.round(chars / 4)} tokens` : '');
-// Under 640px the chat is a sheet over the map (styles.css): then it takes no width from the canvas.
+// Under 640px a side panel (the step, the chat, the overview) is a sheet over the board (styles.css): then it takes no width from the canvas.
 const PHONE = '(max-width: 640px)';
+/** A dialog of the browser's own, opened as a modal: Tab stays inside it, and when it goes the focus is back where it was. */
+const asModal = (d: HTMLDialogElement | null) => { d?.showModal(); return () => d?.close(); };
 const usePhone = () => useSyncExternalStore((on) => { const m = matchMedia(PHONE); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, () => matchMedia(PHONE).matches);
 
 function Editor() {
@@ -166,7 +168,7 @@ function Editor() {
   const pointer = useRef({ x: -1, y: -1 }); // where the pointer last was on the canvas
   const parked = useRef<{ x: number; y: number } | null>(null); // where it was when the camera last moved
   const lastView = useRef<Viewport | undefined>(undefined); // the view the map last had, for a canvas that is built again
-  const [toast, setToast] = useState<{ text: string; map?: boolean }>({ text: '' });
+  const [toast, setToast] = useState<{ text: string; map?: boolean; act?: { label: string; run: () => void } }>({ text: '' });
   const [busy, setBusy] = useState<Busy>(null);
   // A step whose first content field should take the cursor (after an add, prev/next, Alt+arrows).
   const [focusReq, setFocusReq] = useState<{ id: string; at: number; title?: boolean } | null>(null);
@@ -199,9 +201,9 @@ function Editor() {
   const rf = useReactFlow<AppNode, AppEdge>();
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  /** mapOnly: about what the canvas shows, so never shown over the Feed. */
-  const flash = useCallback((msg: string, ms = 3200, mapOnly = false) => {
-    setToast({ text: msg, map: mapOnly });
+  /** mapOnly: about what the canvas shows, so never shown over the Feed. act: a button in the toast, for where there is no key to press. */
+  const flash = useCallback((msg: string, ms = 3200, mapOnly = false, act?: { label: string; run: () => void }) => {
+    setToast({ text: msg, map: mapOnly, act });
     setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
@@ -1301,7 +1303,34 @@ function Editor() {
   const tabNow: SideTab = side === 'claude' ? 'claude' : 'step';
   const chatShown = tabNow === 'claude' && (showSide || !!site);
   const phone = usePhone();
-  const panelOpen = view !== 'feed' && view !== 'plan' && !site && ((showSide && !(phone && tabNow === 'claude')) || overviewOpen);
+  const panelOpen = view !== 'feed' && view !== 'plan' && !site && !phone && (showSide || overviewOpen); // on a phone a side panel is a sheet over the board: it takes no width from the canvas
+  /*
+   * What a board covers cannot be reached with Tab or read by a screen reader: while the calendar, the site board, the Plan
+   * or (under 640px) a side panel's sheet is up, everything else in the main area is inert. The focus that was under it
+   * comes back when the board goes.
+   */
+  const mainRef = useRef<HTMLElement>(null);
+  const focusWas = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const kids = [...main.children] as HTMLElement[];
+    const board = kids.find((el) => el.matches('.cal-board')) ?? (phone ? kids.find((el) => el.matches('.detail')) : undefined) ?? kids.find((el) => el.matches('.site-board, .plan'));
+    const under = kids.filter((el) => board && el !== board);
+    const siteCanvas = main.querySelector<HTMLElement>(':scope > .site-board > .site-canvas'); // its own page panel is a sheet over it on a phone
+    if (siteCanvas && phone && siteCanvas.nextElementSibling) under.push(siteCanvas);
+    for (const el of [...kids, siteCanvas]) {
+      if (!el) continue;
+      const off = under.includes(el);
+      if (off && !el.inert && el.contains(document.activeElement)) focusWas.current = document.activeElement as HTMLElement;
+      el.inert = off;
+    }
+    const back = focusWas.current;
+    if (back && !back.closest('[inert]')) {
+      focusWas.current = null;
+      if (back.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
+    }
+  });
   /*
    * The side panel takes 380px from the canvas when it opens.
    * Opened for a selection (a card, an arrow), the map stays where it is, at its zoom: only the selected piece is
@@ -1503,7 +1532,7 @@ function Editor() {
             onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
         </header>
 
-        <main className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
+        <main ref={mainRef} className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
             <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
@@ -1548,7 +1577,7 @@ function Editor() {
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
                 <Outlines nodes={nodes} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
-                {display.minimap && (
+                {display.minimap && !phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />
                 )}
@@ -1675,7 +1704,7 @@ function Editor() {
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
-          {showSide && (
+          {showSide && !(cal && calStep) && ( // the calendar covers the whole area: the panel waits, and is back as it was when the calendar closes
             <aside className={`detail${tabNow === 'claude' ? ' on-claude' : ''}`} aria-label="Details">
               <PanelTabs tab={tabNow} first={view === 'feed' ? '' : 'Step'} closeLabel={view === 'feed' ? 'Close the chat' : 'Close details'} onTab={(t) => (t === 'claude' ? openChat() : setSide(side && 'step'))} onClose={() => { select(null); setSide(null); }} />
               {tabNow === 'claude' ? chatEl : !panelNode && !edge ? <div className="d-body-scroll"><p className="d-empty">Select a card to edit it.</p></div> : <>
@@ -1833,18 +1862,20 @@ function Editor() {
           </div>
         )}
         {keysOpen && (
-          <div className="modal-back" onClick={() => setKeysOpen(false)}>
-            <div className="modal keys" role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
+          <dialog ref={asModal} className="modal-back" aria-label="Keyboard shortcuts" onClose={() => setKeysOpen(false)} onClick={() => setKeysOpen(false)}>
+            <div className="modal keys" onClick={(e) => e.stopPropagation()}>
               <h2><Keyboard size={18} /> Shortcuts<span className="spacer" /><button className="ghost icon small" aria-label="Close shortcuts" onClick={() => setKeysOpen(false)}><X size={15} /></button></h2>
               <dl>{SHORTCUTS.map(([k, what]) => <div key={k}><dt>{k.split(' ').map((p) => <kbd key={p}>{p}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
             </div>
-          </div>
+          </dialog>
         )}
         {peek && view !== 'feed' && !site && (() => {
           const n = nodes.find((x) => x.id === peek.id);
           return n && !n.selected ? <Peek node={n} num={orderMap.get(n.id)} total={order.length} nodes={nodes} edges={edges} x={peek.x} y={peek.y} up={peek.up} /> : null;
         })()}
-        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal)) && <div className="toast" role="status">{toast.text}</div>}
+        {toast.text && !(toast.map && (view === 'feed' || view === 'plan' || !!site || !!cal || (phone && (showSide || overviewOpen)))) && ( // on a phone a panel's sheet covers the map the toast is about
+          <div className="toast" role="status">{toast.text}{toast.act && <button type="button" onClick={() => { toast.act!.run(); setToast({ text: '' }); }}>{toast.act.label}</button>}</div>
+        )}
       </div>
     </EditorContext.Provider>
     </EdgeActions.Provider>
