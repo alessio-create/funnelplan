@@ -60,6 +60,7 @@ const newId = () => crypto.randomUUID().slice(0, 8);
 
 // ---------- Page cards on the board: fixed width, one 52px row per section, then "+ Add section" ----------
 const READABLE = 0.55; // the journey map's floor for automatic fits
+const OPEN_ZOOM = 0.7; // the board never opens smaller than this: section names stay readable
 const CARD_W = 264;
 const ROW = 52;
 const STEP = ROW + 6; // a row and the gap under it
@@ -119,7 +120,7 @@ const PageCard = memo(function PageCard({ id, data, selected }: NodeProps<PageNo
 const STD_W = 140;
 const STD_H = 84;
 const STD_GAP = 24;
-const DIVIDER_H = 49; // "Main", the dashed line, "Section"
+const DIVIDER_H = 25; // the dashed line, then what it divides off
 type StdNode = Node<{ name: string }, 'stdPage'>;
 type DividerNode = Node<Record<string, never>, 'stdDivider'>;
 const StdCard = memo(function StdCard({ data, selected }: NodeProps<StdNode>) {
@@ -131,7 +132,7 @@ const StdCard = memo(function StdCard({ data, selected }: NodeProps<StdNode>) {
     </div>
   );
 });
-const Divider = () => <div className="std-divider" aria-hidden="true"><span>Main</span><i /><span>Section</span></div>;
+const Divider = () => <div className="std-divider"><i /><span>Standard pages · on every site</span></div>;
 const pageTypes = { sitePage: PageCard, stdPage: StdCard, stdDivider: Divider };
 
 /**
@@ -148,6 +149,8 @@ type Props = {
   onRemovePage: (id: string) => void;
   onStart: (project: ProjectId, industry: IndustryId) => void;
   onBack: () => void;
+  /** Where Back leads, as the calendar says it: "the Map", "the Feed". */
+  from?: string;
   /** Claude is at work: the library start steps aside. */
   busy: boolean;
   /** The right panel's tab, as on the journey map: Page (the page picked) or Claude (the same chat). null: it opens only for a page. */
@@ -165,7 +168,7 @@ export function SiteBoard(props: Props) {
   return <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 }
 
-function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, busy, side, onSide, chat, pill, undo, redo, onKeys }: Props) {
+function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, from = 'the Map', busy, side, onSide, chat, pill, undo, redo, onKeys }: Props) {
   // The site's page cards, home first; a page card on its own is a site of one.
   const tree = sitePages(cards, view.step).map((t) => t.node);
   const home = tree[0];
@@ -190,8 +193,8 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
       data: { d: n.data, root: n === home },
     }));
     /*
-     * Under the lowest page: "Main" above a dashed line as wide as the tree, "Section" below it, then the four standard
-     * pages as small cards in a centred row. They are part of the board: they move and zoom with it and count in a fit.
+     * Under the lowest page: a dashed line as wide as the tree, "Standard pages · on every site" under it, then the four
+     * standard pages as small cards in a centred row. They are part of the board: they move and zoom with it and count in a fit.
      */
     const left = Math.min(...pages.map((n) => n.position.x)), right = Math.max(...pages.map((n) => n.position.x)) + CARD_W;
     const bottom = Math.max(...pages.map((n) => n.position.y + n.height!));
@@ -205,31 +208,65 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'route', data: { dashed: false, tree: true }, selectable: false, focusable: false }));
     return { nodes: [...pages, divider, ...minis] as Node[], edges };
   }, [cards, view.step, view.page]);
-  /*
-   * A fit shows the whole height of the board (the tree, the divider, the standard pages) between the head and the
-   * floating bar, measured: nothing ends up under the bar. Sideways it shows everything when that leaves the cards
-   * readable; a site wider than that keeps the page being edited (or the entry page) in the middle.
-   */
-  const fitBoard = (duration: number) => {
+  /** The room a card has on the board: between the head and the floating bar, measured, so nothing ends up under the bar. */
+  const room = () => {
     const box = document.querySelector('.site-canvas')?.getBoundingClientRect();
-    if (!box || !nodes.length) return;
-    const b = getNodesBounds(nodes);
+    if (!box || !nodes.length) return null;
     const pad = { top: 80, side: 40, bottom: bottomRoom(document.querySelector('.site-canvas'), 110) };
-    const w = box.width - 2 * pad.side, h = box.height - pad.top - pad.bottom;
-    const zoom = Math.max(0.1, Math.min(1, h / b.height, Math.max(w / b.width, READABLE)));
+    return { box, pad, w: box.width - 2 * pad.side, h: box.height - pad.top - pad.bottom };
+  };
+  /*
+   * Fit (the button) shows the whole height of the board: the tree, the divider, the standard pages. Sideways it shows
+   * everything when that leaves the cards readable; a site wider than that keeps the page being edited (or the entry
+   * page) in the middle. The board opens the same way while that reads (70% or more); a taller site opens at 70% or
+   * more on its entry page and the pages right under it, and the rest is a pan away.
+   */
+  const fitBoard = (duration: number, whole = true) => {
+    const r = room();
+    if (!r) return;
+    const { box, pad, w, h } = r;
+    const b = getNodesBounds(nodes);
+    const all = Math.max(0.1, Math.min(1, h / b.height, Math.max(w / b.width, READABLE)));
+    const top = getNodesBounds(nodes.filter((n) => n.id === home.id || (n.type === 'sitePage' && edges.some((e) => e.source === home.id && e.target === n.id))));
+    const reads = whole || all >= OPEN_ZOOM;
+    const zoom = reads ? all : Math.min(1, Math.max(OPEN_ZOOM, Math.min(h / top.height, w / top.width)));
     const focus = nodes.find((n) => n.id === view.page && n.type === 'sitePage') ?? nodes[0];
     const centred = pad.side + (w - b.width * zoom) / 2 - b.x * zoom;
     // Wider than the window: the page in focus in the middle, without showing empty board past either end.
     const onFocus = Math.max(box.width - pad.side - (b.x + b.width) * zoom, Math.min(pad.side - b.x * zoom, box.width / 2 - (focus.position.x + CARD_W / 2) * zoom));
-    rf.setViewport({ x: b.width * zoom <= w ? centred : onFocus, y: pad.top + (h - b.height * zoom) / 2 - b.y * zoom, zoom }, { duration });
+    rf.setViewport({ x: b.width * zoom <= w ? centred : onFocus, y: reads ? pad.top + (h - b.height * zoom) / 2 - b.y * zoom : pad.top - b.y * zoom, zoom }, { duration });
   };
-  // Fit when pages or sections come or go; typing inside a page leaves the view alone.
+  /** Bring a card into view at the zoom the person has: a slide, never a fit. A card larger than the room is left where it is while any of it shows. */
+  const reveal = (id: string, duration = 300) => {
+    const r = room(), n = nodes.find((x) => x.id === id);
+    if (!r || !n) return;
+    const v = rf.getViewport();
+    const slide = (at: number, size: number, lo: number, hi: number) => (size > hi - lo ? (at > hi || at + size < lo ? lo - at : 0) : at < lo ? lo - at : at + size > hi ? hi - at - size : 0);
+    const dx = slide(n.position.x * v.zoom + v.x, n.width! * v.zoom, r.pad.side, r.pad.side + r.w);
+    const dy = slide(n.position.y * v.zoom + v.y, n.height! * v.zoom, r.pad.top, r.pad.top + r.h);
+    if (dx || dy) rf.setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration });
+  };
+  /*
+   * The board opens readable, on the page it was opened for. After that the zoom is the person's: when pages or sections
+   * come or go, or the panel opens for a page, the page being edited slides into view; with no page picked, the board
+   * shows its opening view again. Typing inside a page, and closing the panel, leave the view alone.
+   */
   const shape = tree.map((n) => n.data.sections?.length ?? 0).join();
   const fitted = useRef(false);
   useEffect(() => {
-    const t = setTimeout(() => { fitBoard(fitted.current ? 300 : 0); fitted.current = true; }, 40);
+    const t = setTimeout(() => {
+      const first = !fitted.current;
+      if (first || !view.page) fitBoard(first ? 0 : 300, false);
+      if (view.page) reveal(view.page, first ? 0 : 300);
+      fitted.current = true;
+    }, 40);
     return () => clearTimeout(t);
   }, [shape, rf]);
+  useEffect(() => {
+    if (!view.page || !fitted.current) return;
+    const t = setTimeout(() => reveal(view.page!), 40);
+    return () => clearTimeout(t);
+  }, [view.page]);
 
   // The page open in the panel: a page card of the site, or one of its standard pages.
   const card = tree.find((n) => n.id === view.page);
@@ -277,7 +314,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     <div className="site-board">
       <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
         <CardActions.Provider value={cardActions}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} edgeTypes={edgeTypes} fitView fitViewOptions={{ padding: { top: '80px', right: '40px', bottom: '110px', left: '40px' }, maxZoom: 1 }}
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} edgeTypes={edgeTypes} onInit={() => fitBoard(0, false)}
           onNodeClick={(_, n) => { if (n.type !== 'stdDivider') setView({ ...view, page: n.id }); }} onPaneClick={() => setView({ ...view, page: null })}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
           forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>
@@ -303,7 +340,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
         </CardActions.Provider>
 
         <div className="site-head">
-          <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to the journey</button>
+          <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to {from}</button>
           <span className="site-name">{d.label || 'Untitled page'}</span>
           <span className="num">{tree.length} page{tree.length === 1 ? '' : 's'}</span>
         </div>
@@ -325,9 +362,17 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
             <textarea className="d-title" rows={1} value={page.title} aria-label="Page title"
               onChange={(e) => (card ? onData(card.id, { label: e.target.value }) : setStd(page.id, { title: e.target.value }))} />
             <section className="site-fields">
-              {card && <label>Kind<input value={card.data.page?.kind ?? ''} placeholder="landing, about, pricing, contact…"
-                onChange={(e) => { const ref = compact({ ...card.data.page, kind: e.target.value || undefined }); onData(card.id, { page: Object.keys(ref).length ? ref : undefined }); }} /></label>}
-              {card && <label>Goal<input value={card.data.note ?? ''} placeholder="What this page must get done" onChange={(e) => onData(card.id, { note: e.target.value || undefined })} /></label>}
+              {card && <label>Kind of page
+                <select value={card.data.page?.kind ?? ''}
+                  onChange={(e) => { const ref = compact({ ...card.data.page, kind: e.target.value || undefined }); onData(card.id, { page: Object.keys(ref).length ? ref : undefined }); }}>
+                  <option value="">Not set</option>
+                  {/* A kind typed when this was a text field (or sent by Claude) stays as it is, under its own words. */}
+                  {card.data.page?.kind && !Object.hasOwn(PAGE_KINDS, card.data.page.kind) && <option value={card.data.page.kind}>{card.data.page.kind}</option>}
+                  <optgroup label="Website">{WEBSITE_KINDS.map((k) => <option key={k} value={k}>{PAGE_KINDS[k].label}</option>)}</optgroup>
+                  <optgroup label="Funnel">{FUNNEL_KINDS.map((k) => <option key={k} value={k}>{PAGE_KINDS[k].label}</option>)}</optgroup>
+                </select>
+              </label>}
+              {card && <label>What it is for<input value={card.data.note ?? ''} placeholder="What this page must get done" onChange={(e) => onData(card.id, { note: e.target.value || undefined })} /></label>}
               <label>Live address
                 <input type="url" value={page.url ?? ''} placeholder="https://… the page, once it is online"
                   onChange={(e) => { const url = e.target.value.trim() || undefined; if (card) onData(card.id, { url }); else setStd(page.id, { url }); }} />

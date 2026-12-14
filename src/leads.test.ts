@@ -97,8 +97,8 @@ test('health: a list the person owns raises nothing', () => {
   assert.deepEqual(leadIssues(withReach, after), []);
   // Cold outreach to a list they own: the step says so itself.
   assert.deepEqual(leadIssues(nodes.map((n) => (n.id === 'news' ? step('news', 'call', { lead: true }) : n)), after), []);
-  for (const id of ['system', 'flow', 'touch', 'delivery']) {
-    const doc = TEMPLATES.find((t) => t.id === id)!.build();
+  for (const { id, build } of TEMPLATES) {
+    const doc = build();
     assert.deepEqual(leadIssues(doc.nodes, doc.edges), [], id);
   }
 });

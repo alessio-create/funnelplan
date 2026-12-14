@@ -261,6 +261,7 @@ function Editor() {
   // Undo history: a snapshot each time the map settles (selection and hover are not changes).
   // seq: a mark that moves with every step of the history (it starts at the clock, so a mark kept from an earlier visit never matches).
   const hist = useRef({ past: [] as string[], future: [] as string[], last: '', skip: false, seq: Date.now() });
+  const histFrom = useRef(hist.current.seq); // the mark this history starts from: a change in the chat with an older one is out of undo's reach
   const [, setHistoryTick] = useState(0);
   const live = useRef({ nodes, edges });
   live.current = { nodes, edges };
@@ -328,6 +329,7 @@ function Editor() {
     setMapId(id);
     filed.current = inLibrary ? JSON.stringify(sanitize({ ...d, id })) : '';
     hist.current = { past: [], future: [], last: '', skip: false, seq: hist.current.seq + 1 }; // the mark moves on: an Undo on a card of the map that left never matches
+    histFrom.current = hist.current.seq;
     // What pointed into the map that leaves: a draft by Claude, a site board, a text being edited, the step in focus.
     kept.current = null;
     setDraft(null);
@@ -1198,7 +1200,7 @@ function Editor() {
         : order.length ? 'Ask a question, ask for a change to the map, or ask for the words of a step. A change shows here with Undo, and what Claude writes waits for you to keep it.'
         : 'Describe a strategy and Claude draws the map. An example to start from:'}
       starters={starters} emptySteps={toWrite().length} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn }} hostedLink={hosted ? `${REPO_URL}#quick-start` : null}
-      mark={hist.current.seq} undoKeys={`${MOD} Z`} focusAt={chatFocus}
+      mark={hist.current.seq} since={histFrom.current} undoKeys={`${MOD} Z`} focusAt={chatFocus}
       onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onUndo={undoChat} onKeep={keepChatDraft} onDiscard={(id) => patchTurn(id, { draft: undefined })}
       onClear={() => setTurns(() => [])} onWriteAll={chatWriteAll}
       onShow={(id) => { if (!site) focus(id); else if (sitePages(nodes, site.step).some((x) => x.node.id === id)) setSite({ ...site, page: id }); }} />
@@ -1458,7 +1460,7 @@ function Editor() {
           )}
 
           {site && siteStep && (
-            <SiteBoard nodes={nodes} view={site} onData={patchData} onBack={closeSite}
+            <SiteBoard nodes={nodes} view={site} onData={patchData} onBack={closeSite} from={siteFrom.current.view === 'feed' ? 'the Feed' : 'the Map'}
               setView={(v) => { setSite(v); if (chatShown && v.page && v.page !== site.page) setChatFocus(Date.now()); }}
               onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
               busy={!!busy} side={side} onSide={(t) => (t === 'claude' ? openChat() : setSide(t))} chat={chatEl} pill={pill}
