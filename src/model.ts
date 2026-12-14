@@ -42,7 +42,7 @@ export type Color = keyof typeof COLORS;
 // url: the live address of a page or form, shown embedded in the panel. todo: how to carry the step out, three short instructions.
 // lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
 // a message or a call, true says its people are contacts already: a list the person owns.
-// posts: on a channel (an ad, social, content), the posts of its editorial calendar, each on the day it goes out.
+// posts: on an organic channel (social, content), the posts of its editorial calendar, each on the day it goes out.
 export type Comment = { id: string; text: string; at: number; by?: 'claude' };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
@@ -69,8 +69,15 @@ export type PostStatus = (typeof POST_STATUSES)[number];
  * status: unset means an idea. body: the caption or script. url: where it lives once it is out (https only).
  */
 export type Post = { id: string; date: string; title: string; format?: PostFormat; status?: PostStatus; body?: string; url?: string };
-/** Whether a channel is paid for or earned: an ad is paid, social and content are organic. Derived, never stored; no other step has a calendar. */
+/** Whether a channel is paid for or earned: an ad is paid, social and content are organic. Derived, never stored. */
 export const trafficOf = (k: Kind): 'Paid' | 'Organic' | undefined => (k === 'ad' ? 'Paid' : k === 'social' || k === 'content' ? 'Organic' : undefined);
+/** Posts and their calendar belong to the organic channels. A paid channel has a budget in the Plan; no other step has either. */
+export const hasCalendar = (k: Kind) => trafficOf(k) === 'Organic';
+/**
+ * The posts a step shows and counts: an organic channel's. Posts saved on any other step (an ad, from when ads had a
+ * calendar) stay in the file and come back if the step is made organic again; nothing reads them meanwhile.
+ */
+export const postsOf = (d: Pick<StepData, 'kind' | 'posts'>): Post[] => (hasCalendar(d.kind) ? d.posts ?? [] : []);
 /** A channel's name: its platform's ("Instagram", "Meta") when it has one, else the step's own label. */
 export const channelName = (d: { label: string; note?: string; platform?: string }) => platformOf(d)?.name ?? d.label;
 /** The person's own label where it says more than the channel's name or the kind's ("Instagram reels", not "Instagram" or "Social"); else empty. */
@@ -102,10 +109,9 @@ export function planWindow(plan: Pick<Plan, 'start' | 'days'> = {}, today = isoD
   return { start, last: addDays(start, (plan.days ?? 30) - 1) };
 }
 /** The posts of a calendar that go out inside the plan's window: the ones the forecast counts. */
-export function postsInWindow(d: { posts?: Post[] }, plan?: Pick<Plan, 'start' | 'days'>, today?: string): Post[] {
-  if (!d.posts?.length) return [];
+export function postsInWindow(d: Pick<StepData, 'kind' | 'posts'>, plan?: Pick<Plan, 'start' | 'days'>, today?: string): Post[] {
   const w = planWindow(plan, today);
-  return d.posts.filter((p) => p.date >= w.start && p.date <= w.last);
+  return postsOf(d).filter((p) => p.date >= w.start && p.date <= w.last);
 }
 /** The days a month's grid shows, from the first of the month given: whole weeks, Monday first, the days of the months around it included. */
 export function monthDays(first: string): string[] {
@@ -170,11 +176,76 @@ export const FIELDS: Partial<Record<Kind, { key: string; name: string; soft: num
 };
 const fieldName = (k: string) => Object.values(FIELDS).flat().find((f) => f!.key === k)?.name ?? k;
 
+/**
+ * What a step's text is, in the words of its kind, one line per kind and written by hand (a kind's name dropped into a
+ * sentence gives "the social itself"). write: the hint in its empty text field. ask: the hint in the chat's field while the
+ * chat is about that step, for the kinds that take content.
+ */
+export const KIND_WORDS: Record<Kind, { write: string; ask?: string }> = {
+  start: { write: 'Notes on where people start.' },
+  ad: { write: 'Primary text: what the ad says.', ask: 'What should this ad say? Or ask about it' },
+  social: { write: 'What this channel posts about, and for whom. The posts are on its calendar.', ask: 'What should this channel post about? Or ask about it' },
+  content: { write: 'What this channel publishes, and for whom. The posts are on its calendar.', ask: 'What should this channel publish? Or ask about it' },
+  email: { write: 'The email itself: write it here, or let Claude draft it.', ask: 'What should this email say? Or ask about it' },
+  message: { write: 'The message people get: write it here, or let Claude draft it.', ask: 'What should this message say? Or ask about it' },
+  page: { write: 'Notes on this page', ask: 'What should this page say? Or ask about it' },
+  form: { write: 'Notes on this form', ask: 'What should this form ask? Or ask about it' },
+  call: { write: 'The call script: how it opens, what to ask, how it ends.', ask: 'What should be said on this call? Or ask about it' },
+  booking: { write: 'What people read when they book: what the meeting is, how long it takes, what comes next.', ask: 'What should people read when they book? Or ask about it' },
+  payment: { write: 'What people read at the checkout: what they pay for, and what happens after.', ask: 'What should the checkout say? Or ask about it' },
+  community: { write: 'What people find when they join: the welcome, the rules, what happens there.', ask: 'What should people find when they join? Or ask about it' },
+  data: { write: 'What this list holds, and where it comes from.' },
+  system: { write: 'What happens here by itself.' },
+  task: { write: 'What has to be done here.' },
+  goal: { write: 'What counts as reaching the goal.' },
+};
+
 /** A section is written once any of its words are. */
 const sectionWritten = (s: Section) => !!(s.copy?.trim() || s.headline?.trim() || s.subhead?.trim());
-/** Written: the body, any field, or (a page) any section with words. */
+/** Words on the step itself: the body, any field, or (a page) any section with words. Whether a step counts as written is `stepState`. */
 export const isWritten = (d: StepData) =>
   !!d.body?.trim() || Object.values(d.fields ?? {}).some((v) => v.trim()) || (hasSections(d.kind) && !!d.sections?.some(sectionWritten));
+
+/**
+ * Where a step stands: one rule for the card's footer, the Feed and the Health count. A ticked task is done. An organic
+ * channel's content is its posts (`posts`): it is written as soon as one goes out inside the plan's window, the posts
+ * the forecast counts, and it says how many do ("7 posts in plan", "5 of 12 in plan"); words typed on the channel
+ * itself are a note, not its content. Any other step with words on it is written, and says how many. A step that takes
+ * content and has none is to write; every other step (a goal, a list, a task not ticked) has no state.
+ */
+export function stepState(d: StepData, plan?: Pick<Plan, 'start' | 'days'>, today?: string): { is: 'done' | 'written' | 'todo'; text: string; posts?: true } | null {
+  if (d.kind === 'task' && d.done) return { is: 'done', text: 'Done' };
+  if (hasCalendar(d.kind)) {
+    const all = postsOf(d).length, inside = postsInWindow(d, plan, today).length;
+    return { is: inside ? 'written' : 'todo', posts: true, text: !all ? 'No posts yet' : inside === all ? `${all} post${all === 1 ? '' : 's'} in plan` : `${inside} of ${all} in plan` };
+  }
+  const words = wordsOf(d);
+  if (isWritten(d)) return { is: 'written', text: `${words} word${words === 1 ? '' : 's'}` };
+  return takesContent(d.kind) ? { is: 'todo', text: 'To write' } : null;
+}
+
+const firstLine = (text?: string) => text?.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+/**
+ * The hook: a step's real words once they exist, for the second row of its card. An organic channel's next post (the
+ * first one from today on: its day and its title, from its calendar), an ad's headline, an email's subject, a page's or
+ * a form's first section headline. For every other step, and where those are still empty, the first line of what is
+ * written. what: the name of those words. An empty text: nothing is written yet, and the card shows the description alone.
+ */
+export function cardHook(d: StepData, today = isoDay(new Date())): { what: string; text: string; day?: string } {
+  const next = postsOf(d).filter((p) => p.date >= today && p.title.trim()).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (next?.title.trim()) return { what: 'Next post', text: next.title.trim(), day: dayLabel(next.date) };
+  const named = d.kind === 'ad' ? d.fields?.headline : d.kind === 'email' ? d.fields?.subject : undefined;
+  if (named?.trim()) return { what: d.kind === 'ad' ? 'Headline' : 'Subject', text: named.trim() };
+  const sections = hasSections(d.kind) ? d.sections ?? [] : [];
+  const headline = sections.find((s) => s.headline?.trim())?.headline;
+  if (headline) return { what: 'Headline', text: headline.trim() };
+  return { what: 'First line', text: firstLine(sections.flatMap((s) => [s.subhead, s.copy]).find((x) => x?.trim())) || firstLine(d.body) };
+}
+/**
+ * The description a card shows, under the hook or in its place: the person's own line. On a channel their own label
+ * comes first where it says more than the channel's name ("Instagram reels · Three a week"): it is never thrown away.
+ */
+export const cardDesc = (d: StepData) => (trafficOf(d.kind) ? [ownLabel(d), d.note?.trim()].filter(Boolean).join(' · ') : d.note ?? '');
 
 /** Everything written on a step as plain lines: its fields, the page's sections, then the body. For copying, counting and Claude. */
 export function stepText(d: StepData): string {
@@ -212,13 +283,17 @@ export type UtilityKind = (typeof UTILITY_KINDS)[number];
 export type StandardPage = { id: string; utility: UtilityKind; title: string; sections: Section[]; url?: string };
 /** The id of a standard page nobody edited yet (it is not stored): a button can already point at it. */
 export const standardId = (kind: UtilityKind) => `std-${kind}`;
-/** What a site's home carries. project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude. */
-export type Site = { project?: string; industry?: string; standard?: StandardPage[] };
+/**
+ * What a site's home carries. project and industry: the library choice the site started from (src/library.ts), kept for suggestions and Claude.
+ * fold: on the map the site shows its main pages only (`siteFolds`, below).
+ */
+export type Site = { project?: string; industry?: string; standard?: StandardPage[]; fold?: boolean };
 /**
  * Where a page sits. kind: its library kind (landing, thank-you, pricing...). site: the card id of its site's home; unset
  * means this page is a home, or a page on its own. parent: the page above it in the site; unset means it hangs from the home.
+ * keep: the page stays on the map when its site is folded.
  */
-export type PageRef = { kind?: string; site?: string; parent?: string };
+export type PageRef = { kind?: string; site?: string; parent?: string; keep?: boolean };
 
 export const SECTION_NAMES: Record<SectionType, string> = {
   hero: 'Hero', features: 'Features', testimonials: 'Testimonials', cta: 'Call to action', pricing: 'Pricing', faq: 'FAQ', form: 'Form',
@@ -270,16 +345,66 @@ export function capturesLead(n: Card): boolean {
 /**
  * The site tree as pairs: the page above (its parent, else its site's home) and the page. Derived from the pages, never
  * stored as arrows. With `edges`, the pairs an arrow already joins are left out.
+ * `shown`: the tree as the map draws it. A page a folded site keeps off the map (`hidden`) has no pair, and a page that
+ * shows under one hangs from the nearest page above it that shows (the home always does), so a folded site still reads as one tree.
  */
-export function treeLinks(nodes: AppNode[], edges: { source: string; target: string }[] = []): { source: string; target: string }[] {
+export function treeLinks(nodes: AppNode[], edges: { source: string; target: string }[] = [], shown = false): { source: string; target: string }[] {
   const pages = new Map(nodes.filter(isPage).map((n) => [n.id, n]));
   const joined = new Set(edges.flatMap((e) => [`${e.source}>${e.target}`, `${e.target}>${e.source}`]));
+  const above = (n: StepNode, site: string) => { const { parent } = n.data.page!; return parent && parent !== n.id && pages.get(parent)?.data.page?.site === site ? parent : site; };
   return [...pages.values()].flatMap((n) => {
-    const { site, parent } = n.data.page ?? {};
-    if (!site || site === n.id || !pages.has(site)) return [];
-    const up = parent && parent !== n.id && pages.get(parent)?.data.page?.site === site ? parent : site;
+    const site = n.data.page?.site;
+    if (!site || site === n.id || !pages.has(site) || (shown && n.hidden)) return [];
+    let up = above(n, site);
+    // Parents that loop never reach a page that shows: then the home.
+    for (let i = 0; shown && up !== site && pages.get(up)!.hidden; i++) up = i < 60 ? above(pages.get(up)!, site) : site;
     return joined.has(`${up}>${n.id}`) ? [] : [{ source: up, target: n.id }];
   });
+}
+
+/**
+ * Folding a site. On the map a folded site keeps its main pages: its entry page, every page an arrow touches (solid or
+ * dashed, in or out: those are part of the journey) and every page marked to stay (`page.keep`). The others are its side
+ * pages: not drawn on the map, and nothing else changes. They stay on the site board, in the Feed, in the Plan, in the
+ * file and in what Claude is told.
+ * Each site of more than one page: its home's id, how many pages it has, its side pages, and whether it is folded
+ * (`site.fold` on its home). A site with no side page has nothing to fold.
+ */
+export function siteFolds(nodes: AppNode[], edges: { source: string; target: string }[]): { id: string; pages: number; side: string[]; folded: boolean }[] {
+  const pages = new Map(nodes.filter(isPage).map((n) => [n.id, n]));
+  const touched = new Set(edges.flatMap((e) => [e.source, e.target]));
+  const sites = new Map<string, { id: string; pages: number; side: string[]; folded: boolean }>();
+  for (const { target } of treeLinks(nodes)) {
+    const page = pages.get(target)!.data.page!;
+    const home = page.site!;
+    const s = sites.get(home) ?? sites.set(home, { id: home, pages: 1, side: [], folded: !!pages.get(home)!.data.site?.fold }).get(home)!;
+    s.pages++;
+    if (!page.keep && !touched.has(target)) s.side.push(target);
+  }
+  return [...sites.values()];
+}
+/**
+ * The pages off the map right now: the side pages of every folded site, but for one that is selected. Whatever leads to
+ * a page (a list, the panel's arrows, Claude) selects it, so it shows while it is the one being looked at, and the fold
+ * the person chose for the other pages stays as it is.
+ */
+export function foldedAway(nodes: AppNode[], edges: { source: string; target: string }[]): Set<string> {
+  const picked = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
+  return new Set(siteFolds(nodes, edges).flatMap((s) => (s.folded ? s.side.filter((id) => !picked.has(id)) : [])));
+}
+/**
+ * One line for whoever reads the map as text (Claude over MCP or in the chat, the build prompt): which sites are folded on
+ * the map, and that none of their pages is missing. Empty when no site is folded.
+ */
+export function foldNote(nodes: AppNode[], edges: { source: string; target: string }[]): string {
+  const label = (id: string) => (nodes.find((n) => n.id === id) as StepNode).data.label.replace(/\s+/g, ' ');
+  const list = siteFolds(nodes, edges).filter((s) => s.folded && s.side.length).map((s) => `"${label(s.id)}" shows ${s.pages - s.side.length} of its ${s.pages} pages`);
+  return list.length ? `Folded on the journey map, by the person's choice: ${list.join('; ')} (its entry page, the pages an arrow touches and the ones marked to stay). No page is missing: the others are only not drawn there, and every page is listed here.` : '';
+}
+/** A home's data with its site folded, or not. */
+export function withFold(d: StepData, on: boolean): StepData {
+  const site = compact({ ...d.site, fold: on || undefined });
+  return compact({ ...d, site: Object.keys(site).length ? site : undefined });
 }
 
 /** The pages of the site `id` belongs to: the home first, then each page under the page above it, with its depth. A page on its own is a site of one. */
@@ -473,12 +598,12 @@ export function sanitizeSite(raw: unknown): Site | undefined {
     seen.add(utility);
     return [compact({ id: pageId(p.id) || `std${i + 1}`, utility, title: str(p.title, 120), sections: sectionList(p.sections) ?? [], url: webUrl(p.url) })];
   });
-  const site = compact({ project: slug(r.project), industry: slug(r.industry), standard: standard.length ? standard : undefined });
+  const site = compact({ project: slug(r.project), industry: slug(r.industry), standard: standard.length ? standard : undefined, fold: r.fold === true ? true : undefined });
   return Object.keys(site).length ? site : undefined;
 }
 const pageRef = (v: unknown): PageRef | undefined => {
   const p = obj(v);
-  const ref = compact({ kind: str(p.kind, 40) || undefined, site: str(p.site, 100) || undefined, parent: str(p.parent, 100) || undefined });
+  const ref = compact({ kind: str(p.kind, 40) || undefined, site: str(p.site, 100) || undefined, parent: str(p.parent, 100) || undefined, keep: p.keep === true ? true : undefined });
   return Object.keys(ref).length ? ref : undefined;
 };
 
@@ -532,7 +657,8 @@ function unnest(rawNodes: unknown[]): unknown[] {
 /**
  * Page links that hold, the rest dropped. A site names a home: another page card that is itself in no site. A parent
  * is another page of the same site, and parents never loop. A button goes to a page of its own site, one of the site's
- * standard pages or an https address. Only a home keeps a library choice and standard pages.
+ * standard pages or an https address. Only a home keeps a library choice, a fold and standard pages; only a page of a
+ * site keeps its mark to stay on the map.
  */
 function linkPages(nodes: AppNode[]): AppNode[] {
   const steps = new Map(nodes.filter((n): n is StepNode => n.type === 'step').map((n) => [n.id, n]));
@@ -552,7 +678,7 @@ function linkPages(nodes: AppNode[]): AppNode[] {
     // Walk up: a parent chain that never ends (a loop) is cut, so the page hangs from the home.
     let up = parentOf.get(n.id);
     for (let i = 0; up && i <= steps.size; i++) up = parentOf.get(up);
-    const ref = compact({ kind: n.data.page.kind, site, parent: up ? undefined : parentOf.get(n.id) });
+    const ref = compact({ kind: n.data.page.kind, site, parent: up ? undefined : parentOf.get(n.id), keep: site ? n.data.page.keep : undefined });
     n.data = compact({ ...n.data, page: Object.keys(ref).length ? ref : undefined, site: site ? undefined : n.data.site });
   }
   for (const n of steps.values()) {

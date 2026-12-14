@@ -1,12 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, UserPlus } from 'lucide-react';
+import { ArrowDown, UserPlus } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, hasCalendar, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
-import { count, money } from './planText.ts';
+import { count, gapLine, money, shortBy, shortText } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
@@ -24,13 +25,15 @@ type Props = {
   onAdd: (node: StepNode, edge?: AppEdge) => void;
   /** Show a step on the Map, with its panel. */
   onOpen: (id: string) => void;
+  /** The rows to show and mark: the paid channels whose budget was asked for on the Map. at: when, so asking again marks again. */
+  mark?: { ids: string[]; at: number } | null;
   /** Claude: ready() says why not when it cannot run; busy while any request is out. */
   claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
   doc: () => MapDoc;
   onError: (message: string) => void;
 };
 
-// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (its posts go on its calendar).
+// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (an organic one's posts go on its calendar).
 // label: the new step's title; a channel with no platform starts with its kind's name, as one added from the bar does.
 const CHANNELS: { label: string; kind: Kind; platform?: string }[] = [
   { label: 'Meta', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn', kind: 'ad', platform: 'linkedin' },
@@ -86,6 +89,17 @@ export default function PlanView(p: Props) {
     el.querySelector('input')?.focus({ preventScroll: true });
     setFresh(null);
   }, [fresh, nodes]);
+  // Rows asked for from the Map (a paid card, a Paid frame): the first comes into view with the cursor in its budget, and each is marked for a moment.
+  const [marked, setMarked] = useState<string[]>([]);
+  useEffect(() => {
+    if (!p.mark) return;
+    const el = document.getElementById(`plan-row-${p.mark.ids[0]}`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.querySelector('input')?.focus({ preventScroll: true });
+    setMarked(p.mark.ids);
+    const t = setTimeout(() => setMarked([]), 1800);
+    return () => clearTimeout(t);
+  }, [p.mark]);
   const add = (i: number) => {
     const c = CHANNELS[i];
     if (!c) return;
@@ -125,11 +139,34 @@ export default function PlanView(p: Props) {
   const title = (n: Piece) => n.data.label.replace(/\s+/g, ' ') || 'Untitled';
   const total = f.total;
   // What the forecast still rests on that nobody published and nobody typed.
-  const gaps = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).length;
+  const gapNames = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).map(title);
+  const gaps = gapNames.length;
+  const listed = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
+  // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
+  const short = f.target === null ? 0 : shortBy(f.target, total.reached);
+  const verdict = f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
+    : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {shortText(short)}</span> : <span className="ok">on track</span>}</>;
+  const gap = gapLine(f, cur);
+  // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
+  const weak = [
+    !result.seen.size && 'No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.',
+    gaps > 0 && `${listed(gapNames)} ${gaps === 1 ? 'has' : 'have'} views but no click rate, so ${gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for ${gaps === 1 ? 'it' : 'them'}: type yours in ${gaps === 1 ? 'its' : 'their'} row below.`,
+    examples > 0 && `${examples === 1 ? 'One step' : `${examples} steps`} after the click still ${examples === 1 ? 'uses' : 'use'} an example number (in amber below): replace ${examples === 1 ? 'it' : 'them'} with yours.`,
+  ].filter((x): x is string => !!x);
+  const totals = useRef<HTMLDivElement>(null);
 
   return (
     <div className="plan">
+      {/* The verdict first: one line that stays under the top bar and leads to the totals it sums up. */}
+      <div className="plan-verdict">
+        {channels.length > 0
+          ? <button type="button" onClick={() => totals.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Go to the totals">
+            <span className="plan-verdict-text">{verdict}{f.target === null && <span className="plan-verdict-hint"> · no target set</span>}</span>
+            <span className="plan-verdict-go">Totals <ArrowDown size={13} /></span>
+          </button>
+          : <p>No forecast yet: add a channel that brings people in.</p>}
+      </div>
       <div className="plan-inner">
         <section aria-label="The project">
           <h2 className="plan-h">The project</h2>
@@ -172,11 +209,11 @@ export default function PlanView(p: Props) {
               const row = f.rows.find((r) => r.id === n.id);
               const says = cardText(n.data);
               return (
-                <li key={n.id} id={`plan-row-${n.id}`} className="plan-row" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
+                <li key={n.id} id={`plan-row-${n.id}`} className={`plan-row${marked.includes(n.id) ? ' marked' : ''}`} style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
                     <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
-                    {trafficOf(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
                     <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
@@ -197,7 +234,7 @@ export default function PlanView(p: Props) {
             </select>
           </label>
           {channels.length > 0 && (
-            <div className="plan-total">
+            <div className="plan-total" ref={totals}>
               <h3 className="plan-h">Total</h3>
               <dl className="rf-out">
                 <Out label="Views" value={count(total.views)} />
@@ -207,17 +244,16 @@ export default function PlanView(p: Props) {
                 <Out label="Cost" value={money(total.cost, cur)} />
                 <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
               </dl>
-              <p className="plan-target" role="status">
-                {f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
-                  : <>Target {count(f.target)} · forecast {count(total.reached)} · {f.short ? <span className="short">short by {count(f.short)}</span> : <span className="ok">on track</span>}</>}
-              </p>
+              <p className="plan-target" role="status">{verdict}</p>
+              {gap && <p className="plan-note">{gap}</p>}
               {f.target === null && <p className="plan-note">Set how many people should reach the goal, at the top, to see the forecast against it.</p>}
-              {!result.seen.size && <p className="plan-note">No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.</p>}
-              {gaps > 0 && <p className="plan-note"><span className="short">{gaps === 1 ? 'One channel has' : `${gaps} channels have`} views but no click rate</span>, so {gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for it: type yours.</p>}
-              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{' '}
-                {examples > 0
-                  ? <><span className="short">{examples === 1 ? 'One step' : `${examples} steps`} after the click still {examples === 1 ? 'uses' : 'use'} an example number</span> (in amber below): replace {examples === 1 ? 'it' : 'them'} with yours.</>
-                  : 'Every number in it is yours or names its source.'}</p>
+              {weak.length > 0 && (
+                <details className="plan-weak">
+                  <summary>{weak.length === 1 ? '1 thing weakens' : `${weak.length} things weaken`} this forecast</summary>
+                  <ul>{weak.map((w) => <li key={w}>{w}</li>)}</ul>
+                </details>
+              )}
+              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{examples > 0 ? '' : ' Every number in it is yours or names its source.'}</p>
             </div>
           )}
         </section>
@@ -249,7 +285,7 @@ export default function PlanView(p: Props) {
               placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
           </div>
           {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
-          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><Sparkles size={14} /> Draft the strategy with Claude</button>
+          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
         </section>
       </div>
     </div>

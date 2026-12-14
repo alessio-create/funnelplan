@@ -97,8 +97,8 @@ test('health: a list the person owns raises nothing', () => {
   assert.deepEqual(leadIssues(withReach, after), []);
   // Cold outreach to a list they own: the step says so itself.
   assert.deepEqual(leadIssues(nodes.map((n) => (n.id === 'news' ? step('news', 'call', { lead: true }) : n)), after), []);
-  for (const id of ['system', 'flow', 'touch', 'delivery']) {
-    const doc = TEMPLATES.find((t) => t.id === id)!.build();
+  for (const { id, build } of TEMPLATES) {
+    const doc = build();
     assert.deepEqual(leadIssues(doc.nodes, doc.edges), [], id);
   }
 });
@@ -225,12 +225,12 @@ test('the plan in words counts the leads and says where they are captured; the b
   assert.equal(toPrompt({ ...doc(noForm), edges: [] }, noForm.map((n) => n.id))!.includes('leave their contact'), false, 'nothing to say where nobody does');
 });
 
-test('a card\'s height: "Leads in" shares the row of what fires, so the two together add one row', () => {
+test('a card\'s height: leads and what fires are marks in the footer, so they never add a row to a card that has one', () => {
   const plain = estimateHeight(step('p', 'page'));
-  const fires = estimateHeight(step('p', 'page', { fires: ['CRM: save the contact'] }));
-  assert.equal(estimateHeight(step('p', 'page', { lead: true })), fires);
-  assert.equal(estimateHeight(step('p', 'page', { lead: true, fires: ['CRM: save the contact'] })), fires);
-  assert.equal(estimateHeight(step('f', 'form')), fires);
+  for (const extra of [{ fires: ['CRM: save the contact'] }, { lead: true }, { lead: true, fires: ['CRM: save the contact'] }]) assert.equal(estimateHeight(step('p', 'page', extra)), plain);
+  assert.equal(estimateHeight(step('f', 'form')), plain);
   assert.equal(estimateHeight(step('f', 'form', { lead: false })), plain);
+  // A list has no state to show: what fires there is what draws its footer.
+  assert.equal(estimateHeight(step('l', 'data', { fires: ['CRM: save the contact'] })) - estimateHeight(step('l', 'data')), 34);
   assert.equal(estimateHeight(step('e', 'email', { lead: true })), estimateHeight(step('e', 'email')), 'an email shows no chip');
 });

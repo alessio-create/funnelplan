@@ -1,14 +1,15 @@
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, ExternalLink, FileText, GalleryHorizontalEnd, Image, Keyboard, Megaphone,
-  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Sparkles, Square, Trash2, Type, Undo2, Video, X, type LucideIcon,
+  MessagesSquare, Plus, Redo2, RotateCcw, Smartphone, Square, Trash2, TriangleAlert, Type, Undo2, Video, X, type LucideIcon,
 } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
-  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
+  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, hasCalendar, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type MapDoc, type Plan, type Post, type PostFormat, type PostStatus, type StepData, type StepNode,
 } from './model.ts';
-import { reachMode, reachOf, sourceOf } from './sim.ts';
+import { reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
 import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
@@ -22,7 +23,10 @@ const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
 };
 const STATUS_NAMES: Record<PostStatus, string> = { idea: 'Idea', draft: 'Draft', ready: 'Ready', out: 'Out' };
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** A day's cell shows three chips at most: with more posts than that, two and "+N". */
+/**
+ * A day's cell shows the posts it has room for at 24px each (calendar.css): two where the row is short, three where it
+ * is tall, and "+N" beside the day's number for the rest. One post, or two in a tall row, read on two lines.
+ */
 const LIMIT = 3;
 
 const monthOf = (day: string) => `${day.slice(0, 7)}-01`;
@@ -37,8 +41,10 @@ type Item = { p: Post; n: StepNode; ghost?: boolean };
 type Sel = { step: string; id: string };
 
 type Props = {
-  /** The channel the calendar was opened from: new posts go on it. */
+  /** The organic channel the calendar was opened from: new posts go on it. */
   step: string;
+  /** It opens on every organic channel at once (from an Organic frame on the map). */
+  all?: boolean;
   nodes: AppNode[]; edges: AppEdge[];
   plan: Plan; onPlan: (p: Plan) => void;
   onData: (id: string, patch: Partial<StepData>) => void;
@@ -58,17 +64,18 @@ type Props = {
 };
 
 /**
- * The editorial calendar of a channel: its posts on their days, a month at a time, with the plan's window tinted.
+ * The editorial calendar of an organic channel: its posts on their days, a month at a time, with the plan's window tinted.
  * It reads and writes the posts on the channel's own card through the editor's card updates, so undo, redo and the
- * shared map cover it. "All channels" lays every channel's posts on the one calendar.
+ * shared map cover it. "All organic" lays every organic channel's posts on the one calendar. A paid channel is never
+ * here: it has a budget in the Plan, and posts a map saved on one are not shown or counted.
  */
-export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys, doc, claude }: Props) {
+export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan, onPlan, onData, onBack, from, paused, onError, undo, redo, onKeys, doc, claude }: Props) {
   const x = useContext(EditorContext)!;
-  const channels = useMemo(() => nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind)), [nodes]);
+  const channels = useMemo(() => nodes.filter((n): n is StepNode => n.type === 'step' && hasCalendar(n.data.kind)), [nodes]);
   const node = channels.find((n) => n.id === step)!;
   const today = isoDay(new Date());
   const win = planWindow(plan, today);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(openOnAll && channels.length > 1); // with one organic channel, "all" is that channel
   const [month, setMonth] = useState(() => monthOf(win.start <= today && today <= win.last ? today : win.start));
   // The day the keyboard is on: arrows move it, N adds a post there.
   const [focus, setFocus] = useState(() => (monthOf(today) === month ? today : win.start));
@@ -88,6 +95,8 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
   const [instruction, setInstruction] = useState('');
   const [ghost, setGhost] = useState<Post[] | null>(null);
   const [planning, setPlanning] = useState(false);
+  // A request to Claude that failed: its real message stays where it was asked (the bar for a plan, the post's Claude row), with the way to ask again, until it is dismissed.
+  const [fail, setFail] = useState<({ plan: true } | { plan?: undefined; s: Sel; text: string }) & { message: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -138,12 +147,13 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     claude.setBusy(true);
     draftFor.current = s;
     setInstruction('');
+    setFail(null);
     setDraft({ id: s.id, instruction: text, variants: false, texts: [''], done: false });
     try {
       const full = await writePost(doc(), s.step, s.id, text, ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
       setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
     } catch (err) {
-      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) setFail({ s, text, message: err instanceof StudioError ? err.message : 'Something went wrong while writing.' });
       // Stopped half way: what came so far stays in the preview, to keep or discard.
       setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
     } finally {
@@ -164,12 +174,13 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     claude.setBusy(true);
     setPlanning(true);
     setGhost(null);
+    setFail(null);
     try {
       const list = await planPosts(doc(), node.id, ctrl.signal, today);
       setGhost(list);
       if (!list.some((p) => monthOf(p.date) === month)) go(monthOf(list[0].date)); // the month where the plan starts
     } catch (err) {
-      if (!ctrl.signal.aborted) onError(err instanceof StudioError ? err.message : 'Something went wrong while planning.');
+      if (!ctrl.signal.aborted) setFail({ plan: true, message: err instanceof StudioError ? err.message : 'Something went wrong while planning.' });
     } finally {
       claude.setBusy(false);
       setPlanning(false);
@@ -217,14 +228,14 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     const src = sourceOf(n, nodes, edges, niche, plan);
     return { posts: postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
   }).reduce((a, b) => ({ posts: a.posts + b.posts, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, views: 0, clicks: 0 });
-  const typed = !all && reachMode(node.data.kind) === 'posts' ? node.data.reach?.posts : undefined;
+  const typed = all ? undefined : node.data.reach?.posts;
   const says = [
     `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window`,
     typed !== undefined && `the Plan counts ${typed}, typed there`,
-    sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}${!all && reachMode(node.data.kind) === 'ad' ? ' from its budget' : ''}`,
+    sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}`,
   ].filter(Boolean).join(' · ');
 
-  const chip = (it: Item, more = false) => {
+  const chip = (it: Item, more = '') => {
     const { p, n } = it;
     const Icon = p.format ? FORMATS[p.format].icon : CircleDashed;
     const status = p.status ?? 'idea';
@@ -232,12 +243,12 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
     const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}`;
     // Proposed by Claude, not on the calendar yet: dashed ("not yet"), and nothing to open or drag.
     if (it.ghost) return (
-      <span key={`ghost-${p.id}`} className={`cal-chip ghost${more ? ' more' : ''}`} title={`Proposed by Claude: ${label}`}>
+      <span key={`ghost-${p.id}`} className={`cal-chip ghost${more}`} title={`Proposed by Claude: ${label}`}>
         <Icon size={12} strokeWidth={1.9} /><span className="cal-title">{p.title}</span>
       </span>
     );
     return (
-      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more ? ' more' : ''}`} title={label} aria-label={label} aria-pressed={on}
+      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
         draggable onDragStart={(e) => { drag.current = { step: n.id, id: p.id }; e.dataTransfer.setData('text/plain', p.title); e.dataTransfer.effectAllowed = 'move'; }}
         onDragEnd={() => { drag.current = null; setOver(null); }}
         onClick={(e) => { e.stopPropagation(); open(it); }}>
@@ -265,10 +276,14 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to {from}</button>
             <span className="cal-name" style={{ '--a': COLORS[node.data.color] } as CSSProperties}>
               {!all && <KindChip kind={node.data.kind} emoji={node.data.emoji} size={14} />}
-              <b>{all ? 'All channels' : channelName(node.data) || 'Untitled'}</b>
+              <b>{all ? 'All organic channels' : channelName(node.data) || 'Untitled'}</b>
               <span className="kind">{all ? `${channels.length} channel${channels.length === 1 ? '' : 's'}` : `${trafficOf(node.data.kind)} · ${KINDS[node.data.kind].name}`}</span>
             </span>
             <span className="cal-stats" role="status">{says}</span>
+            {/* What the dot at the end of a post means. With a post open its panel names the four, so the legend steps aside. */}
+            <span className="cal-legend" role="group" aria-label="The status of a post">
+              {POST_STATUSES.map((s) => <span key={s}><i className={`cal-st ${s}`} /> {STATUS_NAMES[s]}</span>)}
+            </span>
           </div>
           <div className="cal-row">
             <div className="cal-nav">
@@ -279,7 +294,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             </div>
             <div className="seg" role="tablist" aria-label="Which posts the calendar shows">
               <button role="tab" aria-selected={!all} className={all ? '' : 'on'} onClick={() => { setAll(false); if (sel && sel.step !== node.id) setSel(null); }}>This channel</button>
-              <button role="tab" aria-selected={all} className={all ? 'on' : ''} onClick={() => setAll(true)}>All channels</button>
+              <button role="tab" aria-selected={all} className={all ? 'on' : ''} title="Every organic channel on the one calendar. A paid channel has a budget in the Plan, not posts." onClick={() => setAll(true)}>All organic</button>
             </div>
             <span className="spacer" />
             <div className="cal-win" title="The plan's window: the posts dated inside it are the ones the forecast counts">
@@ -287,7 +302,7 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
                 <input type="date" value={win.start} min="2000-01-01" max="2199-12-31" onChange={(e) => { const start = validDay(e.target.value); if (start) onPlan({ ...plan, start }); }} />
               </label>
               <span className="mark">to {shortDay(win.last)}, {plan.days ?? 30} days</span>
-              {plan.start
+              {plan.start && plan.start !== today
                 ? <button className="ghost small" title="The window opens today again, and moves with it" onClick={() => onPlan(compact({ ...plan, start: undefined }))}>Use today</button>
                 : <span className="mark">from today</span>}
             </div>
@@ -295,26 +310,30 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
         </header>
 
         <div className="cal-weekdays" aria-hidden="true">{WEEKDAYS.map((d) => <span key={d}>{d}</span>)}</div>
-        <div className="cal-grid" role="grid" aria-label={`${monthName(month)}, ${all ? 'all channels' : channelName(node.data)}`} ref={grid}>
+        <div className="cal-grid" role="grid" aria-label={`${monthName(month)}, ${all ? 'all organic channels' : channelName(node.data)}`} ref={grid}>
           {Array.from({ length: days.length / 7 }, (_, w) => (
             <div key={w} role="row" className="cal-week">
               {days.slice(w * 7, w * 7 + 7).map((day) => {
                 const items = byDay.get(day) ?? [];
-                const cut = items.length > LIMIT ? LIMIT - 1 : LIMIT;
+                const more = (shown: number) => items.length > shown && (
+                  <button className={`cal-more m${shown}`} aria-label={`${items.length - shown} more post${items.length - shown === 1 ? '' : 's'} on ${longDay(day)}: open the day`} onClick={() => setDayList(day)}>+{items.length - shown}</button>
+                );
                 const edge = day === win.start ? 'Plan starts' : day === win.last ? 'Plan ends' : '';
                 return (
                   <div key={day} role="gridcell" data-day={day} tabIndex={day === focus ? 0 : -1}
-                    className={`cal-day${inMonth(day) ? '' : ' out'}${day === today ? ' today' : ''}${day >= win.start && day <= win.last ? ' in' : ''}${items.length ? ' has' : ''}${day === over ? ' over' : ''}${day === focus ? ' focus' : ''}`}
+                    className={`cal-day${inMonth(day) ? '' : ' out'}${day === today ? ' today' : ''}${day >= win.start && day <= win.last ? ' in' : ''}${items.length ? ` has p${Math.min(items.length, LIMIT)}` : ''}${day === over ? ' over' : ''}${day === focus ? ' focus' : ''}`}
                     aria-label={`${longDay(day)}${day === today ? ', today' : ''}${edge ? `, the ${edge.toLowerCase()}` : ''}, ${items.length} post${items.length === 1 ? '' : 's'}`}
                     onFocus={() => setFocus(day)} onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) addPost(day); }} {...dropOn(day)}>
                     <div className="cal-day-head">
                       <span className="cal-wd">{dayLabel(day).split(' ')[0]}</span>
-                      <span className="cal-num">{dateOf(day).getDate()}</span>
+                      {/* A day of another month says which: its number is as readable as the others. */}
+                      <span className="cal-num">{inMonth(day) ? dateOf(day).getDate() : shortDay(day)}</span>
                       {edge && <span className="cal-edge">{edge}</span>}
+                      <span className="spacer" />
+                      {more(LIMIT - 1)}{more(LIMIT)}
                       <button className="cal-add" aria-label={`Add a post on ${longDay(day)}`} title="Add a post here" onClick={() => addPost(day)}><Plus size={12} /></button>
                     </div>
-                    {items.map((it, i) => chip(it, i >= cut))}
-                    {items.length > cut && <button className="cal-more" aria-label={`${items.length - cut} more posts on ${longDay(day)}: open the day`} onClick={() => setDayList(day)}>+{items.length - cut}</button>}
+                    {items.map((it, i) => chip(it, i >= LIMIT ? ' more' : i === LIMIT - 1 ? ' third' : ''))}
                   </div>
                 );
               })}
@@ -326,9 +345,18 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
 
         <div className="cal-dock">
           {/* While Claude's plan waits, its question takes the bar's place: keep the posts, or not. */}
-          {planning || ghost ? (
+          {fail?.plan ? (
+            <div className="cal-proposal cal-fail" role="alert">
+              <TriangleAlert size={14} />
+              <span className="cal-proposal-text">{fail.message}</span>
+              <span className="cal-proposal-actions">
+                <button className="ghost small" disabled={claude.busy} onClick={runPlan}><RotateCcw size={13} /> Try again</button>
+                <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
+              </span>
+            </div>
+          ) : planning || ghost ? (
             <div className="cal-proposal" role="region" aria-label="Claude's plan of posts" aria-live="polite">
-              <Sparkles size={14} />
+              <AiIcon size={14} />
               <span className="cal-proposal-text">
                 {ghost
                   ? `Claude proposes ${ghost.length} post${ghost.length === 1 ? '' : 's'} for ${channelName(node.data)}${ghost.every((p) => monthOf(p.date) === month) ? '' : `, ${ghost.filter((p) => monthOf(p.date) === month).length} of them in ${monthName(month)}`}, dashed on their days. Nothing is added until you keep them.`
@@ -344,11 +372,12 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
             </div>
           ) : (
           <FloatBar label="Calendar tools">
-            <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}`}>
-              <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}<kbd>N</kbd></span>
+            {/* With every organic channel on screen, a new post still goes on one: the tip says which. */}
+            <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}${all ? `, on ${channelName(node.data)}` : ''}`}>
+              <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}{all ? `, on ${channelName(node.data)}` : ''}<kbd>N</kbd></span>
             </button>
             <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
-              <Sparkles size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
+              <AiIcon size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
             </button>
             <BarSep />
             <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
@@ -400,13 +429,20 @@ export function CalendarBoard({ step, nodes, edges, plan, onPlan, onData, onBack
                 </div>
                 <div className="se-meta"><span className="num">{(selPost.body ?? '').split(/\s+/).filter(Boolean).length} words · {(selPost.body ?? '').length.toLocaleString('en-US')} of 5,000 characters</span></div>
                 {draft?.id === selPost.id && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
+                {fail && !fail.plan && fail.s.id === selPost.id && (
+                  <div className="cal-fail" role="alert">
+                    <span className="cal-fail-text">{fail.message}</span>
+                    <button className="ghost small" disabled={claude.busy} onClick={() => runWrite(fail.s, fail.text)}><RotateCcw size={13} /> Try again</button>
+                    <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
+                  </div>
+                )}
                 <div className="se-claude">
                   <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
-                    placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
+                    placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
                   {draft?.id === selPost.id && !draft.done
                     ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop</button>
                     : <button className="claude-btn" disabled={claude.busy} onClick={() => runWrite(sel, instruction.trim())} title="From the map's goal, topic and audience, and this channel">
-                      <Sparkles size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
+                      <AiIcon size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
                     </button>}
                 </div>
               </section>

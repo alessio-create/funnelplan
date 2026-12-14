@@ -4,7 +4,18 @@
  */
 
 /* ---------- The view: one readable column over the canvas, like the Feed ---------- */
-.main > .plan { position: absolute; inset: 0; z-index: 9; overflow-y: auto; background: var(--bg); scroll-padding: 24px 0; }
+.main > .plan { position: absolute; inset: 0; z-index: 9; overflow-y: auto; background: var(--bg); scroll-padding: 64px 0 24px; }
+/* The verdict: one line that stays under the top bar, on the column's edges. It leads to the totals it sums up. */
+.plan .plan-verdict { position: sticky; top: 0; z-index: 3; background: var(--bg); border-bottom: 1px solid var(--line); }
+.plan .plan-verdict > * { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 840px; min-height: 40px; margin: 0 auto; padding: 0 24px; border: 0; background: none; font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: left; color: var(--text); }
+.plan .plan-verdict > p { font-weight: 400; color: var(--muted); }
+.plan .plan-verdict-text { flex: 1; min-width: 0; }
+.plan .plan-verdict-hint { font-weight: 400; color: var(--muted); }
+.plan .plan-verdict-go { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.plan .plan-verdict > button:hover .plan-verdict-go { color: var(--text); }
+.plan .plan-verdict > button:focus-visible { outline-offset: -3px; }
+.plan .plan-verdict .short { color: #e9b949; }
+.plan .plan-verdict .ok { color: #3fbf7f; }
 /* The Plan has its own Claude button (the strategy): the bar that draws and changes the map waits on the other views, so nothing floats over a number. */
 .main:has(> .plan) > .studio { display: none; }
 .plan .plan-inner { max-width: 840px; margin: 0 auto; padding: 36px 24px 96px; display: flex; flex-direction: column; gap: 36px; }
@@ -13,7 +24,7 @@
 .plan .plan-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 
 /* The project: the name, then labelled fields on a 12-column grid. */
-.plan .plan-name { display: block; width: 100%; min-width: 0; border: 0; background: none; padding: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; outline: none; }
+.plan .plan-name { display: block; width: 100%; min-width: 0; border: 0; background: none; padding: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .plan .plan-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px 10px; }
 .plan .plan-fields label { grid-column: span 12; display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
 .plan .plan-fields .c8 { grid-column: span 8; }
@@ -22,17 +33,20 @@
 .plan .plan-fields .c3 { grid-column: span 3; }
 .plan .plan-fields input, .plan .plan-fields select, .plan .plan-fields textarea, .plan .plan-add select {
   width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
-  font-size: 13.5px; color: var(--text); outline: none;
+  font-size: 13.5px; color: var(--text);
 }
 .plan .plan-fields textarea { height: auto; min-height: 34px; padding: 7px 11px; line-height: 1.5; resize: none; field-sizing: content; }
-.plan .plan-fields input:focus, .plan .plan-fields select:focus, .plan .plan-fields textarea:focus, .plan .plan-add select:focus { border-color: var(--line-strong); }
 
 /* Channels: one card each. The title opens the step on the Map. */
 .plan .plan-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.plan .plan-row { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
-.plan .plan-row-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.plan .plan-row { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); transition: border-color 0.5s ease-out, box-shadow 0.5s ease-out; }
+/* A row opened from the Map (a paid card, a Paid frame) wears a card's selection for a moment, then lets it go. */
+.plan .plan-row.marked { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); transition-duration: 0s; }
+/* The head wraps before the name is squeezed: the name keeps its own width, and only a name longer than the row breaks. */
+.plan .plan-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; min-width: 0; }
 .plan .plan-row-head .kind { flex: none; margin-left: auto; }
-.plan .plan-open { min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.plan .plan-row-head .plan-open { flex: 0 0 auto; max-width: calc(100% - 41px); }
+.plan .plan-open { min-width: 0; border: 0; background: none; padding: 2.5px 0; text-align: left; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .plan .plan-open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .plan .plan-add select { width: auto; max-width: 100%; }
 
@@ -42,15 +56,27 @@
 .plan .plan-target { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .plan .plan-target .short, .plan .plan-note .short { color: #e9b949; }
 .plan .plan-target .ok { color: #3fbf7f; }
+/* What the forecast still rests on: one amber line with the count, the sentences behind it. */
+.plan .plan-weak { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.plan .plan-weak summary { width: fit-content; min-height: 24px; padding: 2px 0; cursor: pointer; color: #e9b949; }
+.plan .plan-weak summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan .plan-weak ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 
-/* The rest of the journey: a quiet list, the name left, its two numbers right. */
+/* The rest of the journey: a quiet list, the name, then its two numbers in two columns that line up down the list. */
 .plan .plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.plan .plan-step { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
-.plan .plan-step-name { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 34px; margin-top: 21px; }
+.plan .plan-step { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 420px); gap: 12px 24px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.plan .plan-step-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-width: 0; min-height: 36px; }
 .plan .plan-step-name .chip { flex: none; }
 .plan .plan-step-name .kind { flex: none; }
+.plan .plan-step-name .plan-open { max-width: calc(100% - 41px); }
 .plan .plan-step-name .leads-in { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.35 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
-.plan .plan-step .rf { grid-template-columns: 1fr 1fr; }
+/* A number here is one line: its label and where it comes from at the left, the field at the right. */
+.plan .plan-step .rf { grid-template-columns: minmax(0, 210px) minmax(0, 150px); gap: 12px 20px; }
+.plan .plan-step .rf-cell { display: grid; grid-template-columns: minmax(0, 1fr) 76px; grid-template-rows: auto auto; column-gap: 10px; row-gap: 0; align-items: center; }
+.plan .plan-step .rf-cell label { display: contents; }
+.plan .plan-step .rf-cell .rf-label { grid-column: 1; grid-row: 1; align-self: end; }
+.plan .plan-step .rf-cell input[type='number'] { grid-column: 2; grid-row: 1 / span 2; }
+.plan .plan-step .rf-cell .rf-sub { grid-column: 1; grid-row: 2; align-self: start; }
 
 /* Strategy */
 .plan .plan-strategy .feed-body { margin-top: 0; }
@@ -63,9 +89,8 @@
 .rf .rf-cell .rf-label { font-size: 12px; line-height: 16px; color: var(--muted); }
 .rf .rf-cell input[type='number'] {
   width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise);
-  font-size: 13.5px; line-height: normal; color: var(--text); outline: none; font-variant-numeric: tabular-nums;
+  font-size: 13.5px; line-height: normal; color: var(--text); font-variant-numeric: tabular-nums;
 }
-.rf .rf-cell input[type='number']:focus { border-color: var(--line-strong); }
 .rf .rf-cell .rf-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-height: 20px; }
 .rf .mark, .rf .src-all, .rf-out .mark { font: 500 11px/1.35 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
 .rf .mark.example { color: #e9b949; }
@@ -89,7 +114,9 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 
 /* The source of a number: a small tag that opens the figure. */
 .src { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-width: 0; }
-.src .src-tag { height: 20px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); color: var(--text); font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
+/* The tag reads 20px tall; its hit area is 24px. */
+.src .src-tag::before { content: ''; position: absolute; inset: -3px 0; }
+.src .src-tag { position: relative; height: 20px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); color: var(--text); font: 500 11px/1 'JetBrains Mono Variable', ui-monospace, monospace; white-space: nowrap; }
 .src .src-tag:hover { border-color: var(--line-strong); }
 .src .src-tag.flagged::after { content: ' !'; color: #e9b949; }
 .src .src-pop {
@@ -117,23 +144,61 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 .simbar .sim-plan { flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .simbar .sim-plan:hover { border-color: var(--line-strong); }
 .simbar .sim-plan b { color: var(--text); font-weight: 600; }
-/* The reading is never cut: when it does not fit beside the controls it drops under them, and the close button keeps its corner. */
-@media (min-width: 721px) {
-  .simwrap .studio.simbar { flex-wrap: wrap; row-gap: 0; padding-right: 47px; }
-  .simwrap .simbar .sim-read { line-height: 1; } /* a second line as low as its text: the note above stays clear of the floating bar */
-  .simwrap .studio.simbar > .ghost.icon:last-child { position: absolute; top: 9px; right: 7px; }
+/*
+ * Simulate has one bar. The map's edit tools are put away there (zoom and fit move into the bar), and a blank map says
+ * so in the bar alone: one line and the way back to the Map.
+ */
+.main.sim .react-flow__panel.floatdock { display: none; }
+.app > .main.sim ~ .start-screen { display: none; }
+/* The controls on one line, the reading on its own line under them, so it is never cut; the close button keeps its corner. */
+.simwrap .studio.simbar { flex-wrap: wrap; row-gap: 2px; padding: 7px 47px 8px 10px; overflow: visible; }
+.simwrap .studio.simbar > .ghost.icon:last-child { position: absolute; top: 9px; right: 7px; }
+.simwrap .simbar .sim-read { flex: 1 1 100%; min-width: 0; min-height: 26px; justify-content: flex-start; align-items: center; padding-left: 4px; }
+.simbar .sim-track { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; }
+.simbar .sim-track .sim-progress { position: static; height: 100%; border-radius: 2px; }
+/* People and Days: the person's own number, or empty with the example in use, which says it is one. */
+.simbar .sim-field { gap: 8px; }
+.simbar .sim-label { display: flex; flex-direction: column; line-height: 1.25; }
+.simbar .sim-label .mark { font: 500 11px/1.25 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
+.simbar .sim-label .mark.example { color: #e9b949; }
+/* Where the rates come from: a note behind an info button, shown on hover, on focus and on a tap. */
+.simbar .sim-tip {
+  position: absolute; right: -6px; bottom: calc(100% + 14px); width: min(300px, 80vw); padding: 9px 11px; border-radius: 9px; opacity: 0; pointer-events: none;
+  font: 400 12.5px/1.45 'Inter Variable', system-ui, sans-serif; text-align: left; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); transition: opacity 0.12s;
 }
+.simbar .sim-info:hover .sim-tip, .simbar .sim-info:focus .sim-tip { opacity: 1; }
+/* The run ended: its result stays in the reading's place, with the step most people left at and the way to run it again. */
+.simbar .sim-read.done { gap: 10px; color: var(--text); }
+.simbar .sim-read.done > span { flex: none; }
+.simbar .sim-drop { flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12.5px; color: var(--muted); }
+.simbar .sim-drop > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.simbar .sim-drop:hover { border-color: var(--line-strong); color: var(--text); }
+.simbar .sim-drop b { color: #ef6461; }
+.simbar .sim-read.done .ghost.small { flex: none; border-color: var(--line-strong); color: var(--text); }
+/* Nothing to simulate: the bar is that one line and the way back. */
+.main .simwrap .studio.simbar.blocked { width: auto; max-width: 100%; justify-content: center; gap: 6px 14px; padding: 8px 8px 8px 16px; font-size: 13px; }
+.simbar.blocked .sim-line { min-width: 0; }
+.simbar.blocked .ghost { flex: none; border-color: var(--line-strong); }
+/* A count on a card is never smaller than it is at 100%: it grows from the corner it hangs on (SimZoom sets the factor). */
+.canvas .react-flow__node .sim-badge { transform: scale(var(--sim-badge, 1)); transform-origin: 100% 100%; }
 
 @media (max-width: 720px) {
-  /* The simulation bar wraps: the controls on one line, the reading under them. */
-  .simwrap .studio.simbar { flex-wrap: wrap; row-gap: 6px; padding: 7px 10px 9px; }
-  .simwrap .simbar .sim-read { flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; gap: 2px 14px; }
+  /* The simulation bar on a phone: play, the numbers, fit; pinching zooms, so the zoom buttons wait for a wider screen. */
+  .simwrap .studio.simbar { row-gap: 6px; padding-right: 10px; }
+  .simwrap .studio.simbar > .ghost.icon:last-child { position: relative; order: 1; margin-left: auto; } /* in the row, so no line gives up room to it; relative, so its 40px tap area (styles.css) is its own, not the whole bar */
+  .simwrap .simbar .sim-read { order: 2; flex-wrap: wrap; gap: 2px 14px; white-space: normal; }
+  .simwrap .simbar .sim-plan { flex: 1 1 0; }
+  .simbar .tool:not(.sim-info):not([aria-label='Fit']) { display: none; }
   .simwrap .simbar .sim-plan { white-space: normal; height: auto; min-height: 30px; padding: 4px 10px; text-align: left; }
   .plan .plan-inner { padding: 24px 14px 72px; gap: 28px; }
   .plan .plan-fields .c8, .plan .plan-fields .c6, .plan .plan-fields .c4 { grid-column: span 12; }
   .plan .plan-fields .c3 { grid-column: span 6; }
   .plan .plan-step { grid-template-columns: minmax(0, 1fr); }
-  .plan .plan-step-name { margin-top: 0; }
+  /* The share's source tag is the wide one: its cell takes the room the days do not need. */
+  .plan .plan-step .rf { grid-template-columns: minmax(0, 1fr) 132px; gap: 12px 16px; }
+  .plan .plan-step .rf-cell { grid-template-columns: minmax(0, 1fr) 64px; }
+  .plan .plan-verdict > * { padding: 0 14px; }
 }
 
 /* ---------- The top bar with four views ---------- */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeEdge, sanitize, type AppNode, type Kind, type MapDoc, type StepData } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { isChannel } from './sim.ts';
-import { count, money, pct, planLines } from './planText.ts';
+import { count, gapLine, money, pct, planLines, shortBy } from './planText.ts';
 import { strategyRequest } from './studio.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'ad', color: 'blue', ...data } });
@@ -56,7 +56,13 @@ test('the channels of a plan: ads and posts anywhere, a list when it opens the j
 });
 
 test('numbers read the same everywhere', () => {
-  assert.deepEqual([count(20283.98), count(391.48), count(41.8), count(3.72), count(0), count(100)], ['20,284', '391', '41.8', '3.7', '0', '100']);
+  // People are whole from 1 up; under 1 a forecast keeps one figure.
+  assert.deepEqual([count(20283.98), count(391.48), count(41.8), count(3.72), count(1.4), count(0.72), count(0.04), count(0), count(100)], ['20,284', '391', '42', '4', '1', '0.7', '0.04', '0', '100']);
+  // Target 40, forecast 5.5: shown as 6, so short by 34 (the three numbers add up); 39.6 shows as 40 and is on track.
+  assert.deepEqual([shortBy(40, 5.5), shortBy(40, 39.6), shortBy(40, 0.4), shortBy(40, 52)], [34, 0, 39.6, 0]);
+  // Under one person the forecast shows one figure: the shortfall is taken from that figure, so the line adds up.
+  assert.deepEqual([count(0.96), shortBy(1, 0.96)], ['1', 0], 'shown as 1: on track, not short by 0.04');
+  assert.deepEqual([count(0.44), shortBy(5, 0.44)], ['0.4', 4.6], '0.4 + 4.6 = 5');
   assert.deepEqual([money(31.757), money(400), money(1500, '$'), money(0.6, '£')], ['€31.76', '€400', '$1,500', '£0.60']);
   assert.deepEqual([pct(0.0193), pct(0.066), pct(0.5), pct(0.003)], ['1.93%', '6.6%', '50%', '0.3%']);
 });
@@ -83,6 +89,25 @@ test('the plan in words, for Claude: every number with where it comes from', () 
   assert.deepEqual(forecast.rows.map((r) => r.id), ['meta', 'ig']);
   // 359 clicks (Instagram has no click rate yet, so it adds none), 6.3% through the page, 40% through the form: 9.05, less the few still on their way when the window closes.
   assert.ok(forecast.total.reached > 8.5 && forecast.total.reached < 9.06, String(forecast.total.reached));
+});
+
+test('what would close the gap comes only from the plan\'s own numbers, or says what to type', () => {
+  const row = { id: 'meta', label: 'Meta', views: 30000, clicks: 500, leads: 30, reached: 5, cost: 600, perResult: 120 as number | null };
+  const of = (rows: (typeof row)[], target: number | null) => {
+    const sum = (k: 'views' | 'clicks' | 'leads' | 'reached' | 'cost') => rows.reduce((a, r) => a + r[k], 0);
+    return { rows, target, short: null, total: { views: sum('views'), clicks: sum('clicks'), leads: sum('leads'), reached: sum('reached'), cost: sum('cost'), perResult: null } };
+  };
+  // 35 short at €120 a result is €4,200; 5 of 500 clicks reach the goal, so 40 take 4,000 clicks.
+  assert.equal(gapLine(of([row], 40)), 'To close the gap at today\'s rates: about €4,200 more budget (at €120 per result), or 4,000 clicks instead of 500 (1 click in 100 reaches the goal).');
+  // An organic channel has no budget to scale: only the clicks. The paid cost per result counts the paid channels alone.
+  const posts = { ...row, id: 'ig', cost: 0, perResult: null };
+  assert.equal(gapLine(of([posts], 40)), 'To close the gap at today\'s rates: about 4,000 clicks instead of 500 (1 click in 100 reaches the goal).');
+  assert.match(gapLine(of([row, posts], 40))!, /about €3,600 more budget \(at €120 per result\), or 4,000 clicks instead of 1,000 /);
+  assert.equal(gapLine(of([row], null)), null, 'no target, no gap');
+  assert.equal(gapLine(of([row], 5)), null, 'on track');
+  assert.match(gapLine(of([{ ...row, views: 0, clicks: 0, reached: 0 }], 40))!, /^Nothing to scale yet: give a channel a budget/);
+  assert.match(gapLine(of([{ ...row, clicks: 0, reached: 0 }], 40))!, /type a click rate/);
+  assert.match(gapLine(of([{ ...row, reached: 0 }], 40))!, /^Nobody reaches the goal yet/);
 });
 
 test('the strategy request gives Claude the plan, the map and the current text, and forbids invented numbers', () => {

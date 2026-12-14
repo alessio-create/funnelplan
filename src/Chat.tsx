@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { ArrowRight, RotateCcw, Sparkles, Square, Undo2, X } from 'lucide-react';
+import { ArrowRight, Check, RotateCcw, Square, Undo2, X } from 'lucide-react';
 import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
-import type { ChatTurn } from './studio.ts';
-import { EditorContext, Preview } from './StepEditor.tsx';
+import { FIELDS, type Kind } from './model.ts';
+import { parseDraft, previewText, type ChatTurn } from './studio.ts';
+import { EditorContext } from './StepEditor.tsx';
 
 export type PanelTab = 'step' | 'claude';
 
@@ -11,7 +12,7 @@ export function PanelTabs({ tab, first, onTab, onClose, closeLabel }: { tab: Pan
   return (
     <div className="d-tabs">
       <div className="tabs" role="tablist" aria-label="Panel">
-        <button role="tab" aria-selected={tab === 'step'} className={tab === 'step' ? 'on' : ''} onClick={() => onTab('step')}>{first}</button>
+        {first && <button role="tab" aria-selected={tab === 'step'} className={tab === 'step' ? 'on' : ''} onClick={() => onTab('step')}>{first}</button>}
         <button role="tab" aria-selected={tab === 'claude'} className={tab === 'claude' ? 'on' : ''} onClick={() => onTab('claude')}><ChatIcon size={13} /> Chat</button>
       </div>
       <span className="spacer" />
@@ -28,7 +29,7 @@ export function AskPill({ busy, keyHint, onOpen, onStop }: { busy: string | null
   if (busy) {
     return (
       <div className="studio docked busy" role="status">
-        <Sparkles size={17} className="studio-icon" />
+        <ChatIcon size={17} className="studio-icon" />
         <button type="button" className="ask-status" onClick={onOpen} title="Open the chat">{busy}</button>
         <button type="button" className="send" onClick={onStop} aria-label="Stop"><Square size={14} /></button>
       </div>
@@ -63,6 +64,11 @@ type Props = {
   hostedLink: string | null;
   /** The map's history mark now: a change can be undone from its card while its own mark is still this one. */
   mark: number; undoKeys: string;
+  /**
+   * The mark the undo history starts from. A change with an older mark is out of its reach (the page was loaded again,
+   * another map was opened in between). Not given: when this page loaded, which is where the marks of a visit start.
+   */
+  since?: number;
   /** Changes when the message field should take the cursor. */
   focusAt: number;
   onSend: (text: string) => void; onStop: () => void; onRetry: (turn: string) => void; onUndo: (turn: string) => void;
@@ -71,10 +77,26 @@ type Props = {
 };
 
 /**
- * The chat with Claude, the right panel's second tab: the thread (your messages in a tonal box, Claude's as plain
- * text under a spark, a card for each change with Undo, a preview for each step it wrote), then the message field.
+ * One text Claude wrote for a step, as it will sit on the step: an email's subject and preview line, an ad's headline
+ * and button under their names (the step's own fields), then the body. Any other step shows its text as it is.
  */
-export function Chat(p: Props) {
+function DraftText({ kind, text }: { kind: Kind; text: string }) {
+  const got = FIELDS[kind] ? parseDraft({ label: '', kind, color: 'gray' }, text) : {};
+  const fields = (FIELDS[kind] ?? []).filter((f) => got.fields?.[f.key]);
+  if (!fields.length) return <p>{previewText(text) || '…'}</p>;
+  return (
+    <>
+      <dl>{fields.map((f) => <div key={f.key}><dt>{f.name}</dt><dd>{got.fields![f.key]}</dd></div>)}</dl>
+      {got.body && <p>{got.body}</p>}
+    </>
+  );
+}
+
+/**
+ * The chat with Claude, the right panel's second tab: the thread (your messages in a tonal box, Claude's as plain
+ * text under its mark, a card for each change with Undo, one box for each step it wrote), then the message field.
+ */
+export function Chat({ since = performance.timeOrigin, ...p }: Props) {
   const x = useContext(EditorContext)!;
   const thread = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -82,7 +104,6 @@ export function Chat(p: Props) {
   const [confirm, setConfirm] = useState<{ text: string; yes: string; run: () => void } | null>(null);
   const { busy } = p;
   const { on, state } = p.claude;
-  const status = !on ? 'Claude is off' : !state ? 'Checking…' : state.connected ? 'Connected through Claude Code' : 'Claude Code was not found';
   const tone = on && state?.connected ? ' on' : on && state ? ' off' : '';
 
   useEffect(() => { const el = thread.current; if (el) el.scrollTop = el.scrollHeight; }, [p.turns, p.working?.chars]);
@@ -95,18 +116,10 @@ export function Chat(p: Props) {
     else if (p.emptySteps) setConfirm({ text: `Let Claude write ${p.emptySteps} ${p.emptySteps === 1 ? 'piece' : 'pieces, one after another'}? It uses your Claude subscription.`, yes: 'Write them', run: p.onWriteAll });
     else p.onWriteAll();
   };
-  const label = (id: string) => { const n = x.nodes.find((m) => m.id === id); return n?.type === 'step' ? n.data.label.replace(/\s+/g, ' ') : 'a step'; };
+  const step = (id: string) => { const n = x.nodes.find((m) => m.id === id); return n?.type === 'step' ? n.data : undefined; };
 
   return (
     <div className="chat">
-      <div className="chat-head">
-        <span className={`chat-dot${tone}`} aria-hidden="true" />
-        {on && state?.connected && !p.hostedLink && <ClaudeMark size={14} />}
-        <span className="chat-status">{p.hostedLink ? 'Claude runs on your computer' : status}</span>
-        <span className="spacer" />
-        <button className="ghost small" disabled={!p.turns.length || busy} onClick={() => setConfirm({ text: 'Clear this chat? The map stays as it is.', yes: 'Clear', run: p.onClear })}>Clear chat</button>
-      </div>
-
       <div className="chat-thread" ref={thread} role="log" aria-label="Chat with Claude">
         {p.hostedLink ? (
           <div className="chat-empty">
@@ -126,7 +139,7 @@ export function Chat(p: Props) {
           </div>
         ) : (
           <div key={t.id} className="chat-claude">
-            <Sparkles size={14} className={t.state === 'working' ? 'pulse' : ''} aria-label="Claude" />
+            <ChatIcon size={14} className={`chat-mark${t.state === 'working' ? ' pulse' : ''}`} />
             <div className="chat-body">
               {t.text && <p className={`chat-text${t.state === 'error' ? ' err' : ''}`}>{t.text}</p>}
               {t.state === 'working' && (
@@ -142,15 +155,27 @@ export function Chat(p: Props) {
                   <span>{t.change.summary}</span>
                   {t.change.undo === -1 ? <small>Undone</small>
                     : t.change.undo === p.mark ? <button className="ghost small" onClick={() => p.onUndo(t.id)}><Undo2 size={13} /> Undo</button>
+                    : t.change.undo < since ? <small>Part of the map now</small>
                     : <small>Changed since: use {p.undoKeys}</small>}
                 </div>
               )}
               {t.draft && (
-                <div className="chat-draft">
-                  <button className="chat-for" onClick={() => p.onShow(t.draft!.id)} title="Show this step">For <b>{label(t.draft.id)}</b></button>
-                  <EditorContext.Provider value={{ ...x, keep: (i) => p.onKeep(t.id, i), discard: () => p.onDiscard(t.id), retry: () => p.onRetry(t.id) }}>
-                    <Preview draft={t.draft} />
-                  </EditorContext.Provider>
+                <div className="chat-draft" role="region" aria-label="Claude's draft">
+                  <div className="chat-draft-head">
+                    <button className="chat-for" onClick={() => p.onShow(t.draft!.id)} title="Show this step">For <b>{step(t.draft.id)?.label.replace(/\s+/g, ' ') ?? 'a step'}</b></button>
+                    <span>{t.draft.texts.length > 1 ? `${t.draft.texts.length} variants: keep one` : 'A draft: nothing changes until you keep it'}</span>
+                  </div>
+                  {t.draft.texts.map((text, i) => (
+                    <div key={i} className="chat-draft-text">
+                      <DraftText kind={step(t.draft!.id)?.kind ?? 'task'} text={text} />
+                      {t.draft!.texts.length > 1 && <button className="ghost small" onClick={() => p.onKeep(t.id, i)}><Check size={13} /> Keep this one</button>}
+                    </div>
+                  ))}
+                  <div className="chat-draft-actions">
+                    {t.draft.texts.length === 1 && <button className="primary small" onClick={() => p.onKeep(t.id, 0)}><Check size={13} /> Keep</button>}
+                    <button className="ghost small" onClick={() => p.onDiscard(t.id)}><X size={13} /> Discard</button>
+                    <button className="ghost small" disabled={busy} onClick={() => p.onRetry(t.id)}><RotateCcw size={13} /> Try again</button>
+                  </div>
                 </div>
               )}
             </div>
@@ -190,6 +215,7 @@ export function Chat(p: Props) {
               <span>{!on ? 'Claude off' : !state ? 'Checking…' : state.connected ? 'Claude' : 'Not connected'}</span>
               <input type="checkbox" className="switch" checked={on} onChange={(e) => p.claude.toggle(e.target.checked)} aria-label="Use Claude" />
             </label>
+            {p.turns.length > 0 && <button type="button" className="ghost small" disabled={busy} onClick={() => setConfirm({ text: 'Clear this chat? The map stays as it is.', yes: 'Clear', run: p.onClear })}>Clear chat</button>}
             <span className="spacer" />
             {busy
               ? <button type="button" className="send" onClick={p.onStop} aria-label="Stop"><Square size={14} /></button>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useReactFlow } from '@xyflow/react';
 import { Activity, Gauge, X } from 'lucide-react';
 import { COLORS, stepText, takesContent, type AppEdge, type AppNode } from './model.ts';
 import type { Health } from './health.ts';
@@ -28,8 +28,6 @@ type Props = {
   name: string; description: string; goal: string; topic: string; health: Health; nodes: AppNode[]; simOn: boolean;
   onPick: (id: string) => void; onSim: () => void; onClose: () => void;
 };
-
-let whyShown = 0;
 
 /** The strategy at a glance: what is on the map, how sound it is, and what to fix first. */
 export default function Overview({ name, description, goal, topic, health, nodes, simOn, onPick, onSim, onClose }: Props) {
@@ -109,11 +107,18 @@ export default function Overview({ name, description, goal, topic, health, nodes
   );
 }
 
-/** Hover preview of a piece: what it is, what it holds, and where it sits in the journey. */
-export function Peek({ node, num, total, nodes, edges, x, y }: {
-  node: AppNode; num?: number; total: number; nodes: AppNode[]; edges: AppEdge[]; x: number; y: number;
+export const PEEK_NEAR = 0.6; // from this zoom up a card can be read where it stands
+
+/**
+ * Hover preview of a piece. On a map too small to read (under 60% zoom) it is the whole piece: what it is, what it
+ * holds, where it sits in the journey. On a readable map it adds only what the card does not show: a name or a
+ * description the card cuts or leaves out, the first lines of its content, where it comes from and where it leads.
+ * up: it stands above the point it is given (y is then measured from the bottom of the window).
+ */
+export function Peek({ node, num, total, nodes, edges, x, y, up }: {
+  node: AppNode; num?: number; total: number; nodes: AppNode[]; edges: AppEdge[]; x: number; y: number; up?: boolean;
 }) {
-  const [why] = useState(() => whyShown++ < 3);
+  const near = useReactFlow().getZoom() >= PEEK_NEAR;
   if (node.type !== 'step' && node.type !== 'decision') return null;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const name = (id: string) => { const n = byId.get(id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label : null; };
@@ -121,24 +126,36 @@ export function Peek({ node, num, total, nodes, edges, x, y }: {
   const to = edges.filter((e) => e.source === node.id).map((e) => `${e.label ? `${e.label}: ` : ''}${name(e.target) ?? ''}`);
   const color = node.type === 'step' ? COLORS[node.data.color] : COLORS.yellow;
   const body = node.type === 'step' ? stepText(node.data) : undefined;
+  const note = node.type === 'step' ? node.data.note : undefined;
+  /** The card on the board shows these words whole: the same text, on screen, with no line cut. */
+  const onCard = (part: string, text: string) => {
+    const el = near ? document.querySelector(`.canvas .react-flow__node[data-id="${CSS.escape(node.id)}"] ${part}`) : null;
+    return !!el && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1 && el.textContent?.trim() === text.trim();
+  };
+  const title = !onCard(node.type === 'step' ? '.card-title > span:first-child' : '.decision-text', node.data.label);
+  const desc = !!note && !onCard('.card-desc', note);
+  if (near && !title && !desc && !body && !from.length && !to.length) return null;
   return (
-    <div className="peek" style={{ left: x, top: y, '--a': color } as React.CSSProperties} role="tooltip">
-      <div className="card-top">
-        {node.type === 'step' ? <KindChip kind={node.data.kind} emoji={node.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}
-        <span className="kind">{node.type === 'step' ? KINDS[node.data.kind].name : 'Decision'}{node.type === 'step' && platformOf(node.data) ? ` · ${platformOf(node.data)!.name}` : ''}</span>
-        {num !== undefined && <span className="num">{pad(num)} / {pad(total)}</span>}
-      </div>
-      <div className="peek-title">{node.data.label}</div>
-      {node.type === 'step' && node.data.note && <p className="peek-desc">{node.data.note}</p>}
-      {node.type === 'step' && node.data.comments?.length ? <div className="peek-comment">“{node.data.comments[node.data.comments.length - 1].text}” <span>· {node.data.comments.length} comment{node.data.comments.length > 1 ? 's' : ''}</span></div> : null}
+    <div className={`peek${near ? ' near' : ''}`} style={{ left: x, [up ? 'bottom' : 'top']: y, '--a': color } as React.CSSProperties} role="tooltip">
+      {!near && (
+        <div className="card-top">
+          {node.type === 'step' ? <KindChip kind={node.data.kind} emoji={node.data.emoji} /> : <span className="chip"><span className="diamond-chip" /></span>}
+          <span className="kind">{node.type === 'step' ? KINDS[node.data.kind].name : 'Decision'}{node.type === 'step' && platformOf(node.data) ? ` · ${platformOf(node.data)!.name}` : ''}</span>
+          {num !== undefined && <span className="num">{pad(num)} / {pad(total)}</span>}
+        </div>
+      )}
+      {title && <div className="peek-title">{node.data.label}</div>}
+      {desc && <p className="peek-desc">{note}</p>}
+      {!near && node.type === 'step' && node.data.comments?.length ? <div className="peek-comment">“{node.data.comments[node.data.comments.length - 1].text}” <span>· {node.data.comments.length} comment{node.data.comments.length > 1 ? 's' : ''}</span></div> : null}
       {node.type === 'step' && (body
         ? <div className="peek-body">{body.length > 260 ? `${body.slice(0, 260)}…` : body}</div>
-        : takesContent(node.data.kind) && <div className="peek-empty">No content yet. Click the card to write it.</div>)}
-      <div className="peek-flow">
-        {from.length > 0 && <div><span>From</span>{from.join(', ')}</div>}
-        {to.length > 0 && <div><span>To</span>{to.join(', ')}</div>}
-      </div>
-      {why && num !== undefined && <div className="peek-why">{pad(num)} is its place in the order people meet the pieces, counting from the start.</div>}
+        : !near && takesContent(node.data.kind) && <div className="peek-empty">No content yet. Click the card to write it.</div>)}
+      {(from.length > 0 || to.length > 0) && (
+        <div className="peek-flow">
+          {from.length > 0 && <div><span>From</span>{from.join(', ')}</div>}
+          {to.length > 0 && <div><span>To</span>{to.join(', ')}</div>}
+        </div>
+      )}
     </div>
   );
 }

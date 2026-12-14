@@ -1,8 +1,8 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
-import { POST_FORMATS, addDays, channelName, cleanPosts, ownLabel, planWindow, postsInWindow, trafficOf, type Post } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
-import { emailChain, estimateHeight, feedOrder, layout, type PagePlan } from './flow.ts';
+import { emailChain, estimateHeight, feedOrder, layout, trafficGroups, type PagePlan } from './flow.ts';
 import { libraryBrief } from './library.ts';
 import { planLines } from './planText.ts';
 import type { Draft } from './StepEditor.tsx';
@@ -119,7 +119,7 @@ const MAP_SHAPE = `A map is a set of pieces a person meets on the way to buying,
 Each node is one touchpoint (an ad, a post, a page, a form, an email, a message, a call, a booking, a payment, a community space, a list, an internal system, a task, a goal) or a yes/no decision (kind "decision", label phrased as a short question).`;
 const MAP_RULES = `- 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
-- A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the channel's calendar, not on the map: never draw one node per post.
+- A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the calendar of an organic channel (social, content), not on the map: never draw one node per post. A paid channel (ad) has no posts and no calendar: it has a budget in the plan.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
@@ -156,13 +156,15 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
   const clean = nodesIn.filter((n) => typeof n?.id === 'string' && n.id && !ids.has(n.id) && ids.add(n.id));
   const edgesIn = (Array.isArray(ai.edges) ? ai.edges : []).filter((e) => ids.has(e?.source) && ids.has(e?.target));
   const old = new Map(keep.map((n) => [n.id, n]));
+  const arrows = edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed }));
   const fresh = layout(
     // Sized like the cards will be, so a map drawn by Claude opens with no card on top of another.
     clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : {
       id: n.id, w: 264,
       h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, sections: toSections(aiSections(n.sections)) } }),
     })),
-    edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed })),
+    // Channels of the same traffic that feed the same step are laid side by side, so each set gets one frame.
+    arrows, 'LR', trafficGroups(clean, arrows),
   );
   const anchor = keep.length ? { x: Math.max(...keep.map((n) => n.position.x)) + 320, y: 0 } : { x: 0, y: 0 };
 
@@ -494,7 +496,7 @@ function channelBrief(doc: MapDoc, step: StepNode): string[] {
     doc.topic ? `Topic: ${doc.topic}` : '',
     plan.audience ? `Audience: ${plan.audience}` : '',
     plan.niche && plan.niche !== 'all' ? `Niche: ${NICHE_NAMES[plan.niche]}` : '',
-    `The channel: ${channelName(d)}, ${trafficOf(d.kind) === 'Paid' ? 'paid traffic (ads)' : d.kind === 'content' ? 'organic content' : 'organic social'}.${what ? ` What it is for: ${what}` : ''}`,
+    `The channel: ${channelName(d)}, ${d.kind === 'content' ? 'organic content' : 'organic social'}.${what ? ` What it is for: ${what}` : ''}`,
     next.length ? `From this channel people go to: ${next.join(', ')}.` : '',
     plan.strategy ? `The plan's strategy:\n${clip(plan.strategy, 1500)}` : '',
   ].filter(Boolean);
@@ -514,10 +516,10 @@ const HOOK_FORMAT = 'Format: a line "Hook: …" (the first line people read or h
  */
 export function postRequest(doc: MapDoc, stepId: string, postId: string, instruction = ''): Ask {
   const step = doc.nodes.find((n) => n.id === stepId);
-  const post = step?.type === 'step' ? step.data.posts?.find((p) => p.id === postId) : undefined;
+  const post = step?.type === 'step' ? postsOf(step.data).find((p) => p.id === postId) : undefined;
   if (step?.type !== 'step' || !post) throw new StudioError('That post is gone. Pick another one.');
   const hook = post.title.trim();
-  const near = (step.data.posts ?? []).filter((p) => p !== post && p.title.trim() && p.date >= addDays(post.date, -14) && p.date <= addDays(post.date, 14));
+  const near = postsOf(step.data).filter((p) => p !== post && p.title.trim() && p.date >= addDays(post.date, -14) && p.date <= addDays(post.date, 14));
   const parts = [
     ...channelBrief(doc, step),
     `The post: ${post.format ? `a ${post.format}` : 'its format is not chosen yet'}, going out on ${post.date}.${hook ? ` Its hook: "${hook}"` : ' It has no hook yet.'}`,
@@ -546,11 +548,11 @@ export async function writePost(doc: MapDoc, stepId: string, postId: string, ins
   return out.text || full;
 }
 
-const POSTS_SYSTEM = `You plan the editorial calendar of one channel in Sitemap Studio: which posts go out on which days of the plan's window.
+const POSTS_SYSTEM = `You plan the editorial calendar of one organic channel in Sitemap Studio: which posts go out on which days of the plan's window.
 Rules:
 - Each post has a date (yyyy-mm-dd, inside the window), a format from the list, and a title: its hook, the first line people read or hear, under 100 characters, specific to the topic and the audience.
 - Propose a rhythm a small team can keep, spread over the whole window. When the plan already counts a number of posts for this channel, propose that many, less the ones already on the calendar.
-- Vary the formats and the angles across the window: teach, answer an objection, show the method, invite to the next step of the journey. A paid channel gets ad creatives to test, a few at a time.
+- Vary the formats and the angles across the window: teach, answer an objection, show the method, invite to the next step of the journey.
 - Do not repeat a post already on the calendar: plan around those.
 - Never invent a result, a number, a price, a client name or a testimonial, and promise no outcome.
 - Write in the language of the map.`;
@@ -568,12 +570,13 @@ const POSTS_SCHEMA = {
 } as const;
 
 /**
- * The request to plan a channel's posts over the plan's window: the goal, the target, the audience, the niche, what
+ * The request to plan an organic channel's posts over the plan's window: the goal, the target, the audience, the niche, what
  * the channel is for, the window's days, how many posts the plan counts (when typed) and the posts already there.
  */
 export function postsRequest(doc: MapDoc, stepId: string, today?: string): Ask {
   const step = doc.nodes.find((n) => n.id === stepId);
-  if (step?.type !== 'step' || !trafficOf(step.data.kind)) throw new StudioError('Pick a channel first: an ad, social or content step.');
+  if (step?.type !== 'step' || !trafficOf(step.data.kind)) throw new StudioError('Pick an organic channel first: a social or content step.');
+  if (!hasCalendar(step.data.kind)) throw new StudioError(`${channelName(step.data)} is a paid channel: it has a budget in the Plan, not a calendar. Posts go on an organic channel.`);
   const win = planWindow(doc.plan, today);
   const have = postsInWindow(step.data, doc.plan, today);
   const typed = step.data.reach?.posts;
@@ -704,6 +707,7 @@ export function chatRequest(doc: MapDoc, turns: ChatTurn[], message: string, abo
   const said = turns.filter((t) => t.text.trim() && (t.role === 'you' || t.state === 'done' || t.state === 'stopped')).slice(-6);
   const parts = [
     `The map:\n${mapForPrompt(doc)}`,
+    foldNote(doc.nodes, doc.edges),
     doc.plan?.audience ? `Audience: ${doc.plan.audience}` : '',
     doc.plan?.target !== undefined ? `Target: ${doc.plan.target} people reach the goal in ${doc.plan.days ?? 30} days` : '',
     ...site,

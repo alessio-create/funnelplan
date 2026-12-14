@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { ViewportPortal, useReactFlow } from '@xyflow/react';
-import { Pause, Play, RotateCcw, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { ViewportPortal, useReactFlow, useViewport } from '@xyflow/react';
+import { ArrowLeft, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
 import { visitsAt, type SimResult } from './sim.ts';
 import { count } from './planText.ts';
@@ -32,6 +32,21 @@ export function SimClock({ result, days, playing, speed, onEnd }: { result: SimR
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, result, days, speed, onEnd]);
+  return null;
+}
+
+/**
+ * The counts on the cards stay readable when the map is zoomed out: a badge is never drawn smaller than it is at 100%
+ * (its 11px mono, the app's floor for small type), as a lane's name floats at a fixed size. The canvas carries the
+ * factor; the badge grows from the corner it hangs on (plan.css).
+ */
+export function SimZoom() {
+  const { zoom } = useViewport();
+  useEffect(() => {
+    const canvas = document.querySelector<HTMLElement>('.canvas');
+    canvas?.style.setProperty('--sim-badge', String(Math.max(1, 1 / zoom)));
+    return () => { canvas?.style.removeProperty('--sim-badge'); };
+  }, [zoom]);
   return null;
 }
 
@@ -97,38 +112,94 @@ export function SimDots({ result, days, colorOf }: { result: SimResult; days: nu
   return <ViewportPortal>{dots}</ViewportPortal>;
 }
 
+/** The people a run starts with when the plan has no budget and no posts to work them out from: an example, and marked as one. */
+export const EXAMPLE_PEOPLE = 10000;
+
+/** How a finished run ended: the people who converted, of those who came in, in how many days, and the step most of them left at. */
+export type SimEnd = { converted: number; entered: number; days: number | null; drop?: { id: string; label: string; left: number; reached: number } };
+
 type BarProps = {
-  people: number; days: number; speed: number; playing: boolean;
-  onPeople: (n: number) => void; onDays: (n: number) => void; onSpeed: (n: number) => void;
+  /** The numbers in use, and whether the person typed them (else they are examples, and say so). */
+  people: number; ownPeople: boolean; days: number; ownDays: boolean; speed: number; playing: boolean;
+  onPeople: (n: number | undefined) => void; onDays: (n: number | undefined) => void; onSpeed: (n: number) => void;
   onPlay: () => void; onReset: () => void; onClose: () => void;
-  blocked?: string; // why there is nothing to simulate; Play stays off
+  blocked?: string; // why there is nothing to simulate: the bar is that one line and the way back to the Map
   fromPlan?: { views: number; clicks: number }; // the people come from the plan's budgets and posts: People is read-only
   onPlan?: () => void;
+  /** Zoom and fit: the map's edit bar is put away in Simulate, these stay. */
+  tools?: ReactNode;
+  /** The run's result, kept in the bar once the last day has played. */
+  end?: SimEnd;
+  /** Show the step most people left at. */
+  onDrop?: (id: string) => void;
 };
 
-export function SimBar({ people, days, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan }: BarProps) {
+/** A number of the run: the person's own, or empty with the example in use shown in it and marked in amber. */
+function Field({ label, value, example, min, max, step, onChange }: { label: string; value: number | undefined; example: number; min: number; max: number; step?: number; onChange: (n: number | undefined) => void }) {
+  return (
+    <label className="sim-field">
+      <span className="sim-label">{label}<span className={`mark${value === undefined ? ' example' : ''}`}>{value === undefined ? 'example' : 'yours'}</span></span>
+      <input type="number" min={min} max={max} step={step} value={value ?? ''} placeholder={String(example)}
+        onChange={(e) => onChange(e.target.value === '' ? undefined : Math.max(min, Math.min(max, Math.round(Number(e.target.value)) || min)))} />
+    </label>
+  );
+}
+const share = (pct: number) => (pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : String(Math.round(pct)));
+
+/**
+ * The one bar of Simulate: play, the run's numbers, the speed, zoom and fit, and under them the reading, which becomes
+ * the result when the run ends and stays until it is run again.
+ */
+export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan, tools, end, onDrop }: BarProps) {
   const { t, entered, converted, leads } = useSim();
+  const tip = useId();
+  if (blocked) return (
+    <div className="simwrap">
+      <div className="studio simbar blocked" role="status">
+        <span className="sim-line">{blocked}</span>
+        <button type="button" className="ghost" onClick={onClose}><ArrowLeft size={15} /> Back to the Map</button>
+      </div>
+    </div>
+  );
   const pct = entered ? (converted / entered) * 100 : 0;
+  const done = !!end && !playing && t >= days;
   return (
     <div className="simwrap">
-      <div className={`sim-note${blocked ? " blocked" : ""}`} role={blocked ? "status" : undefined}>{blocked ?? (fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.')}</div>
-      <div className="studio simbar">
-        <button type="button" className="send" onClick={onPlay} disabled={!!blocked} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
+      <div className="studio simbar" role="group" aria-label="Simulation">
+        <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
         <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>
         {fromPlan
           ? <button type="button" className="sim-plan" onClick={onPlan} title="Open the plan">From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</button>
-          : <label className="sim-field">People<input type="number" min={10} max={20000} step={100} value={people} onChange={(e) => onPeople(Math.max(10, Math.min(20000, Number(e.target.value) || 10)))} /></label>}
-        <label className="sim-field">Days<input type="number" min={1} max={365} value={days} onChange={(e) => onDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} /></label>
+          : <Field label="People" value={ownPeople ? people : undefined} example={people} min={10} max={20000} step={100} onChange={onPeople} />}
+        <Field label="Days" value={ownDays ? days : undefined} example={days} min={1} max={365} onChange={onDays} />
         <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Speed">
           {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
         </select>
-        {!blocked && <div className="sim-read">
-          <span className="mono">Day {Math.floor(t)} / {days}</span>
-          <span><b>{entered.toLocaleString()}</b> in</span>
-          <span title="People who left their contact: only they can get an email, a message or a call"><b>{leads.toLocaleString()}</b> leads</span>
-          <span className="sim-conv"><b>{converted.toLocaleString()}</b> converted · {pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)}%</span>
-        </div>}
-        <div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} />
+        <span className="spacer" />
+        {tools}
+        <button type="button" className="tool sim-info" aria-label="Where these numbers come from" aria-describedby={tip}>
+          <Info size={16} strokeWidth={1.9} />
+          <span id={tip} role="tooltip" className="sim-tip">{fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.'}</span>
+        </button>
+        {done ? (
+          <div className="sim-read done" role="status">
+            <span><b>{count(end.converted)}</b> of <b>{count(end.entered)}</b> converted ({share(end.entered ? (end.converted / end.entered) * 100 : 0)}%){end.days !== null && `, typically in ${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}</span>
+            {end.drop && (
+              <button type="button" className="sim-drop" onClick={() => onDrop?.(end.drop!.id)} title="Show this step and its numbers">
+                <span>Most leave at "{end.drop.label}": <b>{count(end.drop.left)}</b> of {count(end.drop.reached)}</span>
+              </button>
+            )}
+            <button type="button" className="ghost small" onClick={onPlay}><RotateCcw size={13} /> Run again</button>
+          </div>
+        ) : (
+          <div className="sim-read">
+            <span className="mono">Day {Math.floor(t)} / {days}</span>
+            <span><b>{count(entered)}</b> in</span>
+            <span title="People who left their contact: only they can get an email, a message or a call"><b>{count(leads)}</b> leads</span>
+            <span className="sim-conv"><b>{count(converted)}</b> converted · {share(pct)}%</span>
+          </div>
+        )}
+        <div className="sim-track"><div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} /></div>
         <button type="button" className="ghost icon" onClick={onClose} aria-label="Close simulation"><X size={15} /></button>
       </div>
     </div>

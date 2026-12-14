@@ -1,13 +1,39 @@
-import { capturesLead, channelName, planWindow, postsInWindow, trafficOf, type Currency, type MapDoc, type Niche, type Post, type StepNode } from './model.ts';
+import { capturesLead, channelName, planWindow, postsInWindow, postsOf, type Currency, type MapDoc, type Niche, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
 
-/** People and views: whole from 100 up, one decimal under (3.7 people is a forecast, not a head count). */
-export const count = (n: number) => (n >= 100 ? Math.round(n) : +n.toFixed(1)).toLocaleString('en-US');
+/** People and views: whole from 1 up (nobody is half a person), one figure under 1 (0.4 is a forecast, not a head count). */
+export const count = (n: number) => (n >= 1 ? Math.round(n) : +n.toPrecision(1)).toLocaleString('en-US');
+/** How far a forecast is under its target, in the people as count() shows them: the three numbers on screen add up. 0 = on track. */
+export const shortBy = (target: number, reached: number) => Math.max(0, +(target - +count(reached).replace(/,/g, '')).toFixed(1));
+/** A shortfall as shortBy gives it: whole when the forecast is, else with the one decimal that makes the line add up. */
+export const shortText = (short: number) => short.toLocaleString('en-US');
+/**
+ * What would close the gap to the target, worked out only from numbers already in the plan, with every rate as it is:
+ * the budget at the paid channels' own cost per result, and the clicks at the share of clicks that reaches the goal today.
+ * With nothing reaching the goal yet there is nothing to scale: it says what to type. Null with no target, or on track.
+ */
+export function gapLine(f: Forecast, cur: Currency = '€'): string | null {
+  if (f.target === null) return null;
+  const { views, clicks, reached } = f.total;
+  const short = shortBy(f.target, reached);
+  if (!short) return null;
+  if (!views && !clicks) return 'Nothing to scale yet: give a channel a budget, posts or the people it reaches.';
+  if (!clicks) return 'Nothing to scale yet: type a click rate for a channel that has views.';
+  if (!reached) return 'Nobody reaches the goal yet: check on the Map that the channels with clicks have a path to the goal.';
+  const paid = f.rows.filter((r) => r.cost > 0 && r.reached > 0);
+  const cost = paid.reduce((a, r) => a + r.cost, 0) / paid.reduce((a, r) => a + r.reached, 0);
+  const per = clicks / reached; // the clicks it takes for one person to reach the goal
+  const byClicks = `${count(f.target * per)} clicks instead of ${count(clicks)} (1 click in ${count(per)} reaches the goal)`;
+  return `To close the gap at today's rates: ${paid.length ? `about ${money(short * cost, cur)} more budget (at ${money(cost, cur)} per result), or ` : 'about '}${byClicks}.`;
+}
 /** Money as shown: the plan's currency sign, whole from 100 up. Nothing is converted. */
 export const money = (n: number, c: Currency = '€') => `${c}${n >= 100 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 export const pct = (v: number) => `${+(v * 100).toFixed(2)}%`;
+/** A paid channel's budget in a few words, for its card: "€1,500 over 30 days". Only a number the person typed: empty when there is none. */
+export const budgetLine = (d: Pick<StepData, 'reach'>, plan: Pick<Plan, 'currency' | 'days'> = {}) =>
+  (d.reach?.budget === undefined ? '' : `${money(d.reach.budget, plan.currency)} over ${plan.days ?? 30} days`);
 
 /** Where a number comes from, in words. */
 export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): string {
@@ -22,18 +48,18 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
 export const postLine = (p: Post, id = true) => `${p.date}${p.format ? ` ${p.format}` : ''}: ${p.title.replace(/\s+/g, ' ').trim() || '(no title yet)'}${p.status ? ` (${p.status})` : ''}${id ? ` [${p.id}]` : ''}`;
 
 /**
- * The editorial calendar in plain lines: every channel that has posts, with the ones dated inside the plan's window
+ * The editorial calendar in plain lines: every organic channel that has posts, with the ones dated inside the plan's window
  * (the ones the forecast counts) and how many it has in all. Empty when no channel has a post. For Claude: get_map and
  * the strategy draft.
  */
 export function calendarLines(doc: MapDoc, today?: string): string[] {
   const win = planWindow(doc.plan, today);
-  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && !!trafficOf(n.data.kind) && !!n.data.posts?.length);
+  const channels = doc.nodes.filter((n): n is StepNode => n.type === 'step' && postsOf(n.data).length > 0);
   if (!channels.length) return [];
   const out = ['', `Editorial calendar, the posts inside the window (${win.start} to ${win.last}):`];
   for (const n of channels) {
     const inside = postsInWindow(n.data, doc.plan, today).sort((a, b) => a.date.localeCompare(b.date));
-    out.push(`- ${channelName(n.data)} (${trafficOf(n.data.kind)!.toLowerCase()}) [${n.id}]: ${inside.length} inside the window, ${n.data.posts!.length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
+    out.push(`- ${channelName(n.data)} (organic) [${n.id}]: ${inside.length} inside the window, ${postsOf(n.data).length} on its calendar in all`, ...inside.map((p) => `  - ${postLine(p)}`));
   }
   return out;
 }
@@ -87,7 +113,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   }
   if (f.rows.length) {
     lines.push(`Totals: views ${count(f.total.views)}; clicks ${count(f.total.clicks)}; reach the goal ${count(f.total.reached)}; cost ${money(f.total.cost, cur)}${f.total.perResult === null ? '' : `; cost per result ${money(f.total.perResult, cur)}`}`);
-    if (f.target !== null) lines.push(`Against the target of ${count(f.target)}: ${f.short ? `short by ${count(f.short)}` : 'on track'}`);
+    if (f.target !== null) { const short = shortBy(f.target, f.total.reached); lines.push(`Against the target of ${count(f.target)}: ${short ? `short by ${shortText(short)}` : 'on track'}`); }
     const at = doc.nodes.filter((n) => capturesLead(n)).map((n) => (n.data as { label: string }).label);
     lines.push(at.length
       ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`

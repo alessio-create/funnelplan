@@ -1,15 +1,20 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Sparkles, Square, X, Zap } from 'lucide-react';
+import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
+import { AiIcon } from './claudeMark.tsx';
 import {
-  FIELDS, SECTION_NAMES, SECTION_TYPES, hasSections, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  FIELDS, KIND_WORDS, SECTION_NAMES, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
   type AppEdge, type AppNode, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
+import { budgetLine } from './planText.ts';
 import { emailChain } from './flow.ts';
+
+/** The next posts of an organic channel, from today on: what it publishes is its content. */
+const nextPosts = (posts: StepData['posts'] = [], n = 3) => { const today = isoDay(new Date()); return posts.filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, n); };
 import { standardPages } from './library.ts';
 import { previewText } from './studio.ts';
-import { CardActions, KINDS } from './nodes.tsx';
+import { CardActions } from './nodes.tsx';
 import { PagePreview } from './Feed.tsx';
-import { SectionEditor } from './Site.tsx';
+import { KeepOnMap, SectionEditor } from './Site.tsx';
 
 /** Claude's answer waiting for Keep: one text, or three variants. `section`: written for one block of the page. */
 export type Draft = { id: string; section?: string; instruction: string; variants: boolean; texts: string[]; done: boolean };
@@ -18,10 +23,11 @@ export type WriteOpts = { section?: string; variants?: boolean };
 /** What every step editor needs from the app, shared by the Feed's cards and the side panel. */
 export type EditorApi = {
   nodes: AppNode[]; edges: AppEdge[];
+  mapName: string;
   saved: boolean;
   busy: boolean; writing: string | null; todoBusy: string | null;
   draft: Draft | null;
-  focusReq: { id: string; at: number } | null;
+  focusReq: { id: string; at: number; title?: boolean } | null; // title: a step just added, its name ready to be typed over
   focused: () => void; // the request was served: a later remount (back to the Feed, the panel reopened) must not take the cursor again
   onData: (id: string, patch: Partial<StepData> & { label?: string }) => void;
   write: (id: string, instruction: string, opts?: WriteOpts) => void;
@@ -56,20 +62,21 @@ export function AutoText({ value, onChange, placeholder, className, onKeyDown, l
     const bar = document.querySelector('.studio')?.getBoundingClientRect();
     const limit = (bar ? bar.top : innerHeight) - 28; // a line of air above the bar
     const below = el.getBoundingClientRect().bottom - limit;
-    if (below > 0) el.closest('.feed, .d-body-scroll')?.scrollBy({ top: below });
+    if (below > 0) el.closest('.feed-doc, .d-body-scroll')?.scrollBy({ top: below });
   }, [value]);
   return <textarea ref={ref} rows={1} className={className} value={value} placeholder={placeholder} aria-label={label} data-first={first || undefined}
     onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />;
 }
 
 /**
- * One editor for a step, used by each Feed card and as the side panel's body, in this order: title, description, the
+ * One editor for a step, used by the Feed's open step and as the side panel's body, in this order: title, description, the
  * content (fields, body or the page's sections) with its word count, Claude's preview and the Claude row, How to do it,
- * comments. The panel adds its Flow / Simulation / Style tabs after it.
+ * comments. In the panel it is the Content part, beside Flow, Numbers and Style. In the Feed the content sits on a sheet that reads
+ * as the thing itself (an email with its From and To, an ad with its headline and button under the text): the same fields, framed.
  */
 export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
   const x = useContext(EditorContext)!;
-  const { openCalendar } = useContext(CardActions);
+  const { openCalendar, openBudget, plan } = useContext(CardActions);
   const { id, data: d } = node;
   const set = (patch: Partial<StepData> & { label?: string }) => x.onData(id, patch);
   const root = useRef<HTMLDivElement>(null);
@@ -82,8 +89,9 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
   // Asked to take the cursor (an add, prev / next, Alt+arrows): the first content field, in view.
   useEffect(() => {
     if (x.focusReq?.id !== id) return;
-    const el = root.current?.querySelector<HTMLElement>('[data-first]') ?? root.current?.querySelector<HTMLElement>('textarea, input');
+    const el = (x.focusReq.title ? null : root.current?.querySelector<HTMLElement>('[data-first]')) ?? root.current?.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input');
     if (!el) return;
+    if (x.focusReq.title) (el as HTMLInputElement).select();
     if (mode === 'panel') { el.closest('.d-body-scroll')?.scrollTo({ top: 0 }); el.focus({ preventScroll: true }); }
     else { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
     x.focused();
@@ -96,28 +104,30 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
     try { await navigator.clipboard.writeText(stepText(d)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked: nothing to say */ }
   };
 
-  if (d.kind === 'start') {
-    return (
-      <div className="se" ref={root} data-step={id}>
-        {mode === 'panel'
-          ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
-          : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
-      </div>
-    );
-  }
+  const title = <textarea className={mode === 'panel' ? 'd-title' : 'feed-title'} rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />;
+  if (d.kind === 'start') return <div className="se" ref={root} data-step={id}>{title}</div>;
 
   return (
-    <div className="se" ref={root} data-step={id} onFocus={() => x.setActive(id)}>
-      {mode === 'panel'
-        ? <textarea className="d-title" rows={1} value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />
-        : <input className="feed-title" value={d.label} onChange={(e) => set({ label: e.target.value })} aria-label="Title" />}
+    <div className={`se k-${d.kind}`} ref={root} data-step={id} onFocus={() => x.setActive(id)}>
+      {title}
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); toContent(); } }} />
-      {/* A channel's posts live on its calendar: the way in, with how many there are and the next one. */}
-      {trafficOf(d.kind) && (
-        <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
-          <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
+      {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
+      {hasCalendar(d.kind) ? (
+        <div className="se-posts">
+          {nextPosts(d.posts).map((p) => (
+            <button key={p.id} className="se-post" onClick={() => openCalendar?.(id)} title="Open it on the calendar">
+              <span className="num">{dayLabel(p.date)}</span><span className="se-post-title">{p.title || 'Untitled post'}</span>
+            </button>
+          ))}
+          <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
+            <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
+          </button>
+        </div>
+      ) : trafficOf(d.kind) && (
+        <button className="ghost small se-cal" onClick={() => openBudget?.([id])}>
+          <Banknote size={13} /> Open the budget<span className="num">{budgetLine(d, plan) || 'No budget yet'}</span>
         </button>
       )}
 
@@ -126,6 +136,8 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
           {hasSections(d.kind) ? <PageContent node={node} mode={mode} />
             : <>
               {d.kind === 'email' && <PreviousEmail id={id} />}
+              <div className="se-sheet">
+              {d.kind === 'email' && mode === 'feed' && <MailHead id={id} own={d.lead === true} />}
               {FIELDS[d.kind]?.map((f, i) => (
                 <label key={f.key} className="se-field">
                   <span>{f.name}<span className={`num${(d.fields?.[f.key]?.length ?? 0) > f.soft ? ' over' : ''}`}>{d.fields?.[f.key]?.length ?? 0} / {f.soft}</span></span>
@@ -137,23 +149,25 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
               {d.kind === 'ad' && <datalist id="se-buttons">{BUTTONS.map((b) => <option key={b} value={b} />)}</datalist>}
               <div className={`feed-body${writing && !draft ? ' streaming' : ''}`}>
                 <AutoText value={d.body ?? ''} first={!FIELDS[d.kind]} label={d.kind === 'ad' ? 'Primary text' : 'Content'}
-                  placeholder={d.kind === 'email' ? 'The email itself: write it here, or let Claude draft it.' : d.kind === 'ad' ? 'Primary text: what the ad says.' : `The ${KINDS[d.kind].name.toLowerCase()} itself: write it here, or let Claude draft it.`}
+                  placeholder={KIND_WORDS[d.kind].write}
                   onChange={(v) => set({ body: v || undefined })} />
+              </div>
               </div>
               {d.kind === 'email' && <Sequence id={id} />}
             </>}
           <div className="se-meta">
-            <span className="num">{wordsOf(d)} words · {x.saved ? 'Saved' : 'Saving…'}</span>
+            {/* Nothing written is no news: an untouched step never says "0 words · Saved". */}
+            <span className="num">{wordsOf(d) ? `${wordsOf(d)} words · ` : ''}{x.saved ? (wordsOf(d) ? 'Saved' : '') : 'Saving…'}</span>
             {isWritten(d) && <button className="ghost icon small" aria-label="Copy content" title="Copy the content" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>}
           </div>
           {draft && !draft.section && <Preview draft={draft} />}
           <div className="se-claude">
             <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={x.busy && !writing} aria-label="Instruction for Claude"
-              placeholder="Tell Claude what to write or change…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
+              placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
             {writing
               ? <button className="claude-btn" onClick={x.stop}><Square size={13} /> Stop</button>
               : <button className="claude-btn" disabled={x.busy} onClick={run} title={`${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
-                <Sparkles size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
+                <AiIcon size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
               </button>}
           </div>
           {isWritten(d) && !x.busy && (
@@ -164,7 +178,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
         </section>
       )}
 
-      <Todo id={id} list={d.todo} mode={mode} onChange={(todo) => set({ todo })} />
+      <Todo id={id} list={d.todo} onChange={(todo) => set({ todo })} />
       {(takesContent(d.kind) || !!d.fires?.length) && <Fires data={d} open={mode === 'panel' && (!!d.fires?.length || fireIdeas(d).length > 0)} onChange={(fires) => set({ fires })} />}
       <CommentsBlock id={id} list={d.comments ?? []} mode={mode} onChange={(list) => set({ comments: list.length ? list : undefined })} />
     </div>
@@ -177,7 +191,7 @@ export function Preview({ draft }: { draft: Draft }) {
   return (
     <div className="se-preview" role="region" aria-label="Claude's draft" aria-live="polite">
       <div className="se-preview-head">
-        <Sparkles size={13} /> {draft.done ? (draft.texts.length > 1 ? `${draft.texts.length} variants: keep one` : 'Claude’s draft: nothing changes until you keep it') : 'Claude is writing…'}
+        <AiIcon size={13} /> {draft.done ? (draft.texts.length > 1 ? `${draft.texts.length} variants: keep one` : 'Claude’s draft: nothing changes until you keep it') : 'Claude is writing…'}
         <span className="spacer" />
         {!draft.done && <button className="ghost small" onClick={x.stop}><Square size={12} /> Stop</button>}
       </div>
@@ -195,6 +209,23 @@ export function Preview({ draft }: { draft: Draft }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * An email's From and To, from what the map says and nothing else: the map's name, and the steps that lead to this email
+ * (or "a list you own" where the email is marked as reaching one). No names, no addresses, no time.
+ */
+function MailHead({ id, own }: { id: string; own: boolean }) {
+  const x = useContext(EditorContext)!;
+  const from = x.edges.filter((e) => e.target === id && !e.data?.dashed).map((e) => x.nodes.find((n) => n.id === e.source))
+    .flatMap((n) => (n?.type === 'step' || n?.type === 'decision' ? [n.data.label.replace(/\s+/g, ' ').trim()] : []));
+  const to = own ? 'A list you own' : from.length ? `People coming from ${from.join(', ')}` : '';
+  return (
+    <dl className="se-mailhead">
+      <div><dt>From</dt><dd>{x.mapName || 'Untitled map'}</dd></div>
+      {to && <div><dt>To</dt><dd>{to}</dd></div>}
+    </dl>
   );
 }
 
@@ -217,12 +248,13 @@ function PreviousEmail({ id }: { id: string }) {
 function Sequence({ id }: { id: string }) {
   const x = useContext(EditorContext)!;
   const chain = emailChain(x.nodes, x.edges, id);
-  const name = (e: string) => { const n = x.nodes.find((m) => m.id === e); return n?.type === 'step' ? n.data.fields?.subject || n.data.label : ''; };
+  // Every chip carries its card's name; the subject, where one is written, is what pointing at it adds.
+  const email = (e: string) => { const n = x.nodes.find((m) => m.id === e); return n?.type === 'step' ? n.data : undefined; };
   return (
     <nav className="se-seq" aria-label="Email sequence">
       {chain.length > 1 && chain.map((e, i) => (
-        <button key={e} className={`pill link${e === id ? ' on' : ''}`} aria-current={e === id || undefined} onClick={() => e !== id && x.go(e)}>
-          <span className="num">{i + 1}</span> {name(e)}
+        <button key={e} className={`pill link${e === id ? ' on' : ''}`} aria-current={e === id || undefined} title={email(e)?.fields?.subject ? `Subject: ${email(e)!.fields!.subject}` : undefined} onClick={() => e !== id && x.go(e)}>
+          <span className="num">{i + 1}</span> {email(e)?.label.replace(/\s+/g, ' ')}
         </button>
       ))}
       <button className="pill link" onClick={() => x.nextEmail(chain[chain.length - 1])}><Plus size={12} /> Next email</button>
@@ -247,39 +279,48 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
     setOpenSec(sid); // its Headline takes the cursor
   };
   const many = site.length > 1;
+  // A form is built of the same blocks as a page, and says so in a form's words. The site board is for a page (it has a site, or can start one) and for a form that is a page of a site.
+  const form = d.kind === 'form';
+  const part = form ? 'part' : 'section';
   return (
     <>
       <div className="se-sections">
         {sections.map((s, i) => (
           <SectionEditor key={s.id} s={s} inline first={i === 0} last={i === sections.length - 1} open={openSec === s.id} pages={pages}
+            typeName={!form ? undefined : s.type === 'form' ? 'Fields' : s.type === 'custom' ? 'Part' : undefined}
             onOpen={() => setOpenSec(openSec === s.id ? null : s.id)}
             onChange={(patch) => setSections((list) => list.map((y) => (y.id === s.id ? { ...y, ...patch } : y)))}
             onMove={(dir) => setSections((list) => { const l = [...list]; [l[i], l[i + dir]] = [l[i + dir], l[i]]; return l; })}
             onRemove={() => setSections((list) => list.filter((y) => y.id !== s.id))}>
             {x.draft?.id === id && x.draft.section === s.id
               ? <Preview draft={x.draft} />
-              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><Sparkles size={13} /> Write this section</button>}
+              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><AiIcon size={13} /> Write this {part}</button>}
           </SectionEditor>
         ))}
-        {!sections.length && <p className="d-empty">No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.</p>}
+        {!sections.length && <p className="d-empty">{form
+          ? 'No parts yet. Add what this form shows, top to bottom (its questions, its button), or let Claude write it.'
+          : 'No sections yet. Add the blocks of this page top to bottom, open the site to lay it out, or let Claude write it.'}</p>}
       </div>
       <div className="se-page-tools">
-        <select value="" aria-label="Add a section" data-first={!sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
-          <option value="">+ Add a section…</option>
+        <select value="" aria-label={`Add a ${part}`} data-first={!sections.length || undefined} onChange={(e) => e.target.value && add(e.target.value as SectionType)}>
+          <option value="">+ Add a {part}…</option>
           {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
         </select>
-        <button className="ghost small" onClick={() => x.openSite(id)}>
-          <PanelsTopLeft size={13} /> Open the site{many && <span className="num">{site.length} pages</span>}
-        </button>
+        {(!form || many) && (
+          <button className="ghost small" onClick={() => x.openSite(id)}>
+            <PanelsTopLeft size={13} /> Open the site board{many && <span className="num">{site.length} pages</span>}
+          </button>
+        )}
       </div>
+      {mode === 'panel' && <KeepOnMap node={node} nodes={x.nodes} edges={x.edges} onData={x.onData} />}
       {d.body !== undefined && (
         <label className="se-field">
           <span>Notes</span>
-          <div className="feed-body"><AutoText value={d.body} placeholder="Notes on this page" label="Notes" onChange={(v) => x.onData(id, { body: v || undefined })} /></div>
+          <div className="feed-body"><AutoText value={d.body} placeholder={KIND_WORDS[d.kind].write} label="Notes" onChange={(v) => x.onData(id, { body: v || undefined })} /></div>
         </label>
       )}
       <div className="se-live">
-        <input type="url" value={d.url ?? ''} placeholder="https://… the page, once it is online" aria-label="Page address"
+        <input type="url" value={d.url ?? ''} placeholder={`https://… the ${form ? 'form' : 'page'}, once it is online`} aria-label={form ? 'Form address' : 'Page address'}
           onChange={(e) => x.onData(id, { url: e.target.value.trim() || undefined })} />
         {d.url && /^https?:\/\//.test(d.url) && <>
           <button className="ghost small" aria-expanded={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <EyeOff size={13} /> : <Eye size={13} />} {showPage ? 'Hide' : 'Show'}</button>
@@ -323,12 +364,11 @@ function Lines({ list, onChange, name, placeholder, max, len, focus }: {
   );
 }
 
-/** How to do it: one line per step. Folds once filled. */
-function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode: 'feed' | 'panel'; onChange: (l: string[] | undefined) => void }) {
+/** How to do it: one line per step. Every piece has one, so it waits folded until asked for, with its count once it has lines. */
+function Todo({ id, list, onChange }: { id: string; list?: string[]; onChange: (l: string[] | undefined) => void }) {
   const x = useContext(EditorContext)!;
   const filled = list?.filter((l) => l.trim()).length ?? 0;
-  // Open while empty in the panel; in the Feed every piece has one, so it waits folded until asked for.
-  const [open, setOpen] = useState(mode === 'panel' && !filled);
+  const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false); // opened by hand while empty: the first line takes the cursor
   const busy = x.todoBusy === id;
   return (
@@ -339,7 +379,7 @@ function Todo({ id, list, mode, onChange }: { id: string; list?: string[]; mode:
       {open && <>
         <Lines list={list} onChange={onChange} name="How to do it" placeholder="First thing to do: Enter adds the next" max={10} len={300} focus={asked} />
         <button className="ghost small" disabled={x.busy} onClick={() => x.todo(id)}>
-          <Sparkles size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
+          <AiIcon size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
         </button>
       </>}
     </section>
@@ -374,7 +414,7 @@ export function Fires({ data: d, open: startOpen = false, onChange }: { data: St
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} <Zap size={12} /> What fires here{filled ? <span className="num"> · {filled}</span> : null}
       </button>
       {open && <>
-        <Lines list={list} onChange={onChange} name="What fires here" placeholder="What is tracked or triggered here, such as Meta Pixel: Lead" max={8} len={80} focus={asked} />
+        <Lines list={list} onChange={onChange} name="What fires here" placeholder="Add what fires here" max={8} len={80} focus={asked} />
         {ideas.length > 0 && (list?.length ?? 0) < 8 && (
           <div className="quick">
             {ideas.map((x) => <button key={x} className="pill link" onClick={() => onChange([...(list ?? []).filter((l) => l.trim()), x])}><Plus size={11} /> {x}</button>)}

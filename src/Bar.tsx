@@ -57,8 +57,11 @@ export function FloatBar({ label, children }: { label: string; children: ReactNo
   );
 }
 
-/** Zoom out, the zoom (a click goes back to 100%), zoom in, and fit. onManual: the view was moved by hand. */
-export function ZoomTools({ onFit, onManual }: { onFit: () => void; onManual?: () => void }) {
+/**
+ * Zoom out, the zoom (a click goes back to 100%), zoom in, and fit. onManual: the view was moved by hand.
+ * note: a line about what the view shows, kept above the zoom figure for as long as it is given.
+ */
+export function ZoomTools({ onFit, onManual, note }: { onFit: () => void; onManual?: () => void; note?: string }) {
   const rf = useReactFlow();
   const { zoom } = useViewport();
   const step = { duration: 200 };
@@ -66,7 +69,7 @@ export function ZoomTools({ onFit, onManual }: { onFit: () => void; onManual?: (
     <>
       <BarButton icon={Minus} name="Zoom out" hint="-" onClick={() => { onManual?.(); rf.zoomOut(step); }} />
       <button className="tool fb-zoom" aria-label={`Zoom ${Math.round(zoom * 100)}%, back to 100%`} onClick={() => { onManual?.(); rf.zoomTo(1, step); }}>
-        {Math.round(zoom * 100)}%<span className="tip">Back to 100%</span>
+        {Math.round(zoom * 100)}%{note ? <span className="tip fb-note" role="status">{note}</span> : <span className="tip">Back to 100%</span>}
       </button>
       <BarButton icon={Plus} name="Zoom in" hint="+" onClick={() => { onManual?.(); rf.zoomIn(step); }} />
       <BarButton icon={Maximize} name="Fit" hint="." onClick={onFit} />

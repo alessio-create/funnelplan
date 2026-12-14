@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { addPage, arrange, estimateHeight, planSite, untangle } from './flow.ts';
+import { TAB_UP, addPage, arrange, estimateHeight, planSite, siteBoxes, untangle } from './flow.ts';
 import { checkMap } from './health.ts';
 import { PROJECT_IDS, buildSite, shownStandard, standardPages } from './library.ts';
 import { makeEdge, sanitize, sitePages, treeLinks, unhook, type AppNode, type StepData, type StepNode } from './model.ts';
@@ -225,19 +225,21 @@ test('arranged, a site gets a box of its own: its outline holds its pages and no
     const built = buildSite(journey(), arrows, 'home', p, i)!;
     const out = arrange(built.nodes, built.edges, dir).nodes;
     const box = (n: AppNode) => ({ l: n.position.x, t: n.position.y, r: n.position.x + 264, b: n.position.y + estimateHeight(n) });
-    const pages = sitePages(out, 'home').map((x) => box(x.node));
-    // The outline: 14px around the pages, and the name tab 12px above its top edge.
-    const site = { l: Math.min(...pages.map((b) => b.l)) - 14, r: Math.max(...pages.map((b) => b.r)) + 14, t: Math.min(...pages.map((b) => b.t)) - 26, b: Math.max(...pages.map((b) => b.b)) + 14 };
+    // The outline, with the name tab that stands 12px over its top edge.
+    const [frame] = siteBoxes(out);
+    const site = { l: frame.x, r: frame.x + frame.w, t: frame.y - TAB_UP, b: frame.y + frame.h };
     const inside = out.filter((n) => !sitePages(out, 'home').some((x) => x.node.id === n.id)).filter((n) => { const b = box(n); return b.l < site.r && site.l < b.r && b.t < site.b && site.t < b.b; });
     assert.deepEqual(inside.map((n) => n.id), [], `${p}/${i}/${dir}: a card of the journey sits in the site's outline`);
     assert.deepEqual(untangle(out), out, `${p}/${i}/${dir}: cards touch`);
   }
 });
 
-test('a card is laid out as tall as it will be: standard pages and what fires make room', () => {
+test('a card is laid out as tall as it will be: the standard pages are a link at the end of the sections line, not a row of their own', () => {
   const plain = estimateHeight(page('p'));
-  assert.ok(estimateHeight(page('p', { fires: ['Meta Pixel: Lead'] })) > plain);
-  assert.ok(estimateHeight(page('p', { site: { standard: [{ id: 'a', utility: 'privacy', title: 'Privacy', sections: [] }] } })) > plain);
+  const std = { site: { standard: [{ id: 'a', utility: 'privacy' as const, title: 'Privacy', sections: [] }] } };
+  const hero = { sections: [{ id: 's', type: 'hero' as const, title: 'Hero' }] };
+  assert.ok(estimateHeight(page('p', std)) > plain, 'a home with no sections still has the line, for the link');
+  assert.equal(estimateHeight(page('p', { ...std, ...hero })), estimateHeight(page('p', hero)));
 });
 
 test('every site has its four standard pages: the one stored where it was edited, else its outline', () => {
