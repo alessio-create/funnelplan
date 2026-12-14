@@ -65,7 +65,9 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
   const out: string[] = [`Build the pages of "${one(doc.name)}" as one website.`];
   if (doc.description) out.push(one(doc.description));
   if (doc.goal) out.push(`Goal: ${one(doc.goal)}`);
-  if (doc.topic) out.push(`Topic and audience: ${one(doc.topic)}`);
+  // The plan names the audience on its own; without it the topic line stands for both, as it always did.
+  if (doc.topic) out.push(`${doc.plan?.audience ? 'Topic' : 'Topic and audience'}: ${one(doc.topic)}`);
+  if (doc.plan?.audience) out.push(`Audience: ${one(doc.plan.audience)}`);
   out.push('', '## Pages, in the order visitors reach them');
   pages.forEach((p, i) => {
     out.push('', `### ${i + 1}. ${one(p.data.label)}${p.data.kind === 'form' ? ' (a page with a form)' : ''}`);
@@ -96,6 +98,7 @@ export function toPrompt(doc: MapDoc, order: string[]): string | null {
       out.push(`- ${one(n.data.label)} (${n.data.kind}${where ? ` on ${where}` : ''})${n.data.note ? `: ${one(n.data.note)}` : ''}${f ? `. ${f}` : ''}`);
     }
   }
+  if (doc.plan?.strategy?.trim()) out.push('', '## The strategy behind it (context only)', doc.plan.strategy.trim());
   out.push('', '## How to build it',
     '- One page per entry above, sections in the order given.',
     '- Link each page to the next pages in its journey; where the next step is a booking, payment or form tool, add a clear button for it.',

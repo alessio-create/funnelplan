@@ -3,6 +3,7 @@ import { ViewportPortal, useReactFlow } from '@xyflow/react';
 import { Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
 import { visitsAt, type SimResult } from './sim.ts';
+import { count } from './planText.ts';
 
 // The whole time window plays in about 20 seconds at 1x.
 const PLAY_MS = 20000;
@@ -101,18 +102,22 @@ type BarProps = {
   onPeople: (n: number) => void; onDays: (n: number) => void; onSpeed: (n: number) => void;
   onPlay: () => void; onReset: () => void; onClose: () => void;
   blocked?: string; // why there is nothing to simulate; Play stays off
+  fromPlan?: { views: number; clicks: number }; // the people come from the plan's budgets and posts: People is read-only
+  onPlan?: () => void;
 };
 
-export function SimBar({ people, days, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked }: BarProps) {
+export function SimBar({ people, days, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan }: BarProps) {
   const { t, entered, converted } = useSim();
   const pct = entered ? (converted / entered) * 100 : 0;
   return (
     <div className="simwrap">
-      <div className={`sim-note${blocked ? " blocked" : ""}`} role={blocked ? "status" : undefined}>{blocked ?? "Rates are example assumptions, not benchmarks. Set each step's own rate in its panel."}</div>
+      <div className={`sim-note${blocked ? " blocked" : ""}`} role={blocked ? "status" : undefined}>{blocked ?? (fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.')}</div>
       <div className="studio simbar">
         <button type="button" className="send" onClick={onPlay} disabled={!!blocked} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
         <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>
-        <label className="sim-field">People<input type="number" min={10} max={20000} step={100} value={people} onChange={(e) => onPeople(Math.max(10, Math.min(20000, Number(e.target.value) || 10)))} /></label>
+        {fromPlan
+          ? <button type="button" className="sim-plan" onClick={onPlan} title="Open the plan">From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</button>
+          : <label className="sim-field">People<input type="number" min={10} max={20000} step={100} value={people} onChange={(e) => onPeople(Math.max(10, Math.min(20000, Number(e.target.value) || 10)))} /></label>}
         <label className="sim-field">Days<input type="number" min={1} max={365} value={days} onChange={(e) => onDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} /></label>
         <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Speed">
           {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}x</option>)}

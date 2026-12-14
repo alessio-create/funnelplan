@@ -164,7 +164,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
 }
 
 /** Claude's text, streaming in, then Keep / Discard / Try again; three variants come as three choices. */
-function Preview({ draft }: { draft: Draft }) {
+export function Preview({ draft }: { draft: Draft }) {
   const x = useContext(EditorContext)!;
   return (
     <div className="se-preview" role="region" aria-label="Claude's draft" aria-live="polite">

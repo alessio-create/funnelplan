@@ -46,6 +46,18 @@ test('the build prompt reads a site from its cards: the tree on the home, every 
   assert.equal(prompt.includes('## The rest of the journey') && prompt.slice(prompt.indexOf('## The rest of the journey')).includes('Pricing FAQ'), false, 'a page of a site is a page to build, not context');
 });
 
+test('the build prompt carries the plan\'s audience and strategy', () => {
+  const doc = TEMPLATES.find((t) => t.id === 'flow')!.build();
+  doc.topic = 'A launch for a design course';
+  const order = feedOrder(doc.nodes, doc.edges);
+  assert.match(toPrompt(doc, order)!, /\nTopic and audience: A launch for a design course\n/, 'no audience set: the topic line stands for both');
+  doc.plan = { audience: 'Freelance designers', strategy: 'Ads feed the waiting list.\n- Posts warm it up.', target: 50 };
+  const prompt = toPrompt(doc, order)!;
+  assert.match(prompt, /\nTopic: A launch for a design course\nAudience: Freelance designers\n/);
+  assert.match(prompt, /\n## The strategy behind it \(context only\)\nAds feed the waiting list\.\n- Posts warm it up\.\n\n## How to build it\n/);
+  assert.ok(!/^Target|^Niche|cost per/im.test(prompt), 'the target and the costs stay out: the prompt is for building pages');
+});
+
 test('a map without pages gives no prompt', () => {
   const doc = TEMPLATES.find((t) => t.id === 'delivery')!.build();
   assert.equal(toPrompt(doc, feedOrder(doc.nodes, doc.edges)), null);

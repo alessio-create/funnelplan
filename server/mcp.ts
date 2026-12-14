@@ -8,6 +8,8 @@ import {
   FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, sitePages, toSections, unhook, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
+import { NICHES, compact, type Niche } from '../src/model.ts';
+import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
@@ -66,10 +68,13 @@ const place = (doc: MapDoc, after?: string) => {
   return { x: xs.length ? Math.max(...xs) + 330 : 0, y: 0 };
 };
 
+/** The plan as get_map prints it: the target, audience and niche, each channel with its numbers and forecast row, the totals, the rest of the journey, the strategy. */
+const planText = (doc: MapDoc) => `Plan:\n${planLines(doc, { brief: false }).lines.join('\n')}${doc.plan?.strategy ? `\n\nStrategy:\n${doc.plan.strategy}` : ''}`;
+
 server.registerTool('get_map', {
-  description: 'Read the Sitemap Studio map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow.',
+  description: 'Read the Sitemap Studio map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow. Then its plan: the target, audience and niche, each channel (ads, posts, lists) with its budget or posts, views, clicks and forecast row (people who reach the goal, cost per result), the totals against the target, the rate and days of every other step, and the strategy. Each number says whether it is the person\'s own, a published benchmark or an example assumption.',
   inputSchema: z.object({}),
-}, async () => text(describe(readStore().doc)));
+}, async () => { const { doc } = readStore(); return text(`${describe(doc)}\n\n${planText(doc)}`); });
 
 server.registerTool('new_map', {
   description: 'Start a new, empty map with a name and a one-line description. Replaces the map that is open (the person can undo in the app).',
@@ -80,12 +85,19 @@ server.registerTool('new_map', {
 });
 
 server.registerTool('set_brief', {
-  description: 'Set the goal (the outcome the journey is for) and the topic (what it is about, for whom) of the map. Claude writes every step and instruction from them.',
-  inputSchema: z.object({ goal: z.string().optional(), topic: z.string().optional() }),
-}, async ({ goal, topic }) => edit((doc) => {
+  description: 'Set the brief and the plan of the map: the goal (the outcome the journey is for), the topic (what it is about), the audience (who it is for), the niche (it picks the published benchmarks used where a number is empty), the window in days that budgets and posts are planned over, the target (how many people should reach the goal in that window) and the strategy text. Only what you pass changes; an empty text removes it. Claude writes every step and instruction from the goal and the topic.',
+  inputSchema: z.object({
+    goal: z.string().optional(), topic: z.string().optional(), audience: z.string().optional(),
+    niche: z.enum(NICHES as unknown as [Niche, ...Niche[]]).optional().describe('The industry: all, legal, saas, services (B2B, agencies, consulting), education (coaching, courses), ecommerce, local, health, finance, realestate'),
+    days: z.number().int().min(1).max(365).optional().describe('The window the plan covers, in days (30 when never set)'),
+    target: z.number().min(0).optional().describe('How many people should reach the goal in the window'),
+    strategy: z.string().optional().describe('The strategy: what each channel is for, why the budget is split this way, the content rhythm, what to measure each week, the weakest assumption'),
+  }),
+}, async ({ goal, topic, audience, niche, days, target, strategy }) => edit((doc) => {
   if (goal !== undefined) doc.goal = goal || undefined;
   if (topic !== undefined) doc.topic = topic || undefined;
-  return { doc, note: 'Brief updated.' };
+  doc.plan = compact({ ...doc.plan, ...(audience !== undefined && { audience: audience || undefined }), ...(niche && { niche }), ...(days && { days }), ...(target !== undefined && { target }), ...(strategy !== undefined && { strategy: strategy || undefined }) });
+  return { doc, note: `Brief updated.\n\n${planText(doc)}` };
 }));
 
 server.registerTool('add_step', {
@@ -126,7 +138,7 @@ server.registerTool('add_decision', {
 }));
 
 server.registerTool('update_step', {
-  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, or what fires when someone gets there. Every page of a site is a card, so this works on each of them.',
+  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
   inputSchema: z.object({
     id: z.string(), label: z.string().optional(), description: z.string().optional(), kind: kinds.optional(),
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
@@ -135,14 +147,22 @@ server.registerTool('update_step', {
     url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
     todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
     fires: z.array(z.string().max(80)).max(8).optional().describe('What is tracked or triggered when someone gets here, one short line each, such as "Meta Pixel: Lead", "Google Ads: conversion", "CRM: save the contact", "Email sequence starts"; [] removes them'),
+    reach: z.object({
+      budget: z.number().min(0).optional().describe('Money spent on this step in the window'),
+      cpm: z.number().positive().optional().describe('Cost per 1,000 views; leave it out to use the published figure for the platform'),
+      cpc: z.number().positive().optional().describe('Cost per click, for channels bought by the click (search)'),
+      posts: z.number().int().min(0).optional().describe('Pieces published in the window'),
+      views: z.number().min(0).optional().describe('Views per post; with no posts, the people reached once (a list, an audience)'),
+      followers: z.number().min(0).optional().describe('Followers of the account: it picks the published views per post'),
+    }).optional().describe('For an ad, posts, content, an email, a message, a community or a call: the numbers it brings people in with. The numbers given replace the ones there; {} removes them all. Never put a number the person did not give you: an empty one uses a published benchmark where there is one'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, reach }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 
