@@ -1,11 +1,11 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowDown, ArrowLeft, ArrowUp, Files, Keyboard, ListPlus, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, Keyboard, ListPlus, Maximize2, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { PanelTabs, type PanelTab } from './Chat.tsx';
 import {
-  COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_KINDS, UTILITY_NAMES, compact, sitePages, treeLinks,
-  type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode, type UtilityKind,
+  COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, compact, sitePages, treeLinks,
+  type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode,
 } from './model.ts';
 import { KINDS, KindChip } from './nodes.tsx';
 import { layout } from './flow.ts';
@@ -13,7 +13,7 @@ import { PagePreview } from './Feed.tsx';
 import { Fires } from './StepEditor.tsx';
 import {
   FUNNEL_KINDS, INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, SECTION_ADVICE, WEBSITE_KINDS,
-  blueprint, kindLabel, leftOut, libraryPage, nextKinds, type IndustryId, type PageKindId, type ProjectId,
+  blueprint, kindLabel, leftOut, libraryPage, nextKinds, standardPages, type IndustryId, type PageKindId, type ProjectId,
 } from './library.ts';
 
 /**
@@ -55,49 +55,32 @@ export function SectionMock({ type, big }: { type: SectionType; big?: boolean })
   return big ? <div className="mk-big">{mock}</div> : mock;
 }
 
-// ---------- Standard pages: a short starting outline, never legal advice ----------
-const OUTLINE = 'An outline to start from: have the final text checked by whoever handles your legal matters before you publish.';
-const UTILITY: Record<UtilityKind, { title: string; sections: Omit<Section, 'id'>[] }> = {
-  'not-found': { title: 'Page not found', sections: [{ type: 'hero', title: 'This page does not exist', copy: 'The link may be old or mistyped.', cta: { text: 'Back to the home page' } }] },
-  privacy: { title: 'Privacy policy', sections: [
-    { type: 'custom', title: 'Who runs this site', copy: `The name and contact details of whoever is responsible for your data. ${OUTLINE}` },
-    { type: 'custom', title: 'What data is collected and why', copy: 'What people type in forms, what is measured on visits, and what each is used for.' },
-    { type: 'custom', title: 'How long it is kept and who receives it', copy: 'The tools that process the data (email, analytics, payments) and for how long.' },
-    { type: 'custom', title: 'Your rights', copy: 'How to see, correct or delete your data, and whom to write to.' },
-  ] },
-  cookies: { title: 'Cookie policy', sections: [
-    { type: 'custom', title: 'What cookies are', copy: `Small files a site stores in the browser. ${OUTLINE}` },
-    { type: 'custom', title: 'Which cookies this site uses', copy: 'Each tool that sets cookies, what for, and for how long.' },
-    { type: 'custom', title: 'How to change your choice', copy: 'Where to reopen the cookie settings, and how to clear cookies in the browser.' },
-  ] },
-  terms: { title: 'Terms of use', sections: [
-    { type: 'custom', title: 'Who runs this site', copy: `Name and contact details. ${OUTLINE}` },
-    { type: 'custom', title: 'Using the site', copy: 'What visitors may and may not do with the site and its content.' },
-    { type: 'custom', title: 'Purchases, if you sell here', copy: 'Payments, delivery, cancellations and refunds.' },
-    { type: 'custom', title: 'Changes and contact', copy: 'How these terms change and how to reach you.' },
-  ] },
-};
 const newId = () => crypto.randomUUID().slice(0, 8);
-function utilityPage(kind: UtilityKind, homeId: string): StandardPage {
-  const u = UTILITY[kind];
-  return { id: newId(), title: u.title, utility: kind,
-    sections: u.sections.map((s) => ({ ...s, id: newId(), ...(s.cta && { cta: { ...s.cta, to: homeId } }) })) };
-}
 
-// ---------- Page cards on the board: fixed width, one 52px row per section ----------
-// The head (top), the tray and the bar (bottom) float over the board: fits leave room for them, measured.
-const fitOptions = () => ({ padding: { top: '80px', right: '60px', bottom: `${bottomRoom(document.querySelector('.site-canvas'), 150)}px`, left: '40px' }, maxZoom: 1 }) as const;
+// ---------- Page cards on the board: fixed width, one 52px row per section, then "+ Add section" ----------
 const READABLE = 0.55; // the journey map's floor for automatic fits
 const CARD_W = 264;
 const ROW = 52;
-const cardHeight = (n: number) => 12 + 40 + 6 + Math.max(1, n) * (ROW + 6) - 6 + 12;
+const STEP = ROW + 6; // a row and the gap under it
+const cardHeight = (n: number) => 2 + 24 + 40 + 6 + n * STEP + 28; // the border, the padding, the head, each row, the button
 /** The page a card of the board stands for: a page card of the journey map, drawn with its sections. */
 type PageData = { d: StepData; root: boolean };
 type PageNode = Node<PageData, 'sitePage'>;
+/** What a page card can do on the board: add a section to that page, open one of its sections in the panel, move one to another place. */
+const CardActions = createContext<{ add: (page: string) => void; open: (page: string, section: string) => void; move: (page: string, from: number, to: number) => void } | null>(null);
 
-const PageCard = memo(function PageCard({ data, selected }: NodeProps<PageNode>) {
+const PageCard = memo(function PageCard({ id, data, selected }: NodeProps<PageNode>) {
   const { d, root } = data;
   const sections = d.sections ?? [];
+  const act = useContext(CardActions)!;
+  const rf = useReactFlow();
+  // A section held by its grip: where it started and how far it has gone, in the card's own pixels.
+  const [drag, setDrag] = useState<{ from: number; y: number; dy: number } | null>(null);
+  const reach = (from: number, dy: number) => Math.max(-from * STEP, Math.min((sections.length - 1 - from) * STEP, dy));
+  const to = drag ? drag.from + Math.round(drag.dy / STEP) : -1;
+  const drop = () => { if (drag && to !== drag.from) act.move(id, drag.from, to); setDrag(null); };
+  // The rows between where it was and where it is step aside by one place.
+  const shift = (i: number) => (!drag ? 0 : i === drag.from ? drag.dy : drag.from < i && i <= to ? -STEP : to <= i && i < drag.from ? STEP : 0);
   return (
     <div className={`card site-card${selected ? ' selected' : ''}`} style={{ '--a': COLORS[d.color], height: cardHeight(sections.length) } as CSSProperties}>
       <Handle id="t" type="target" position={Position.Top} isConnectable={false} />
@@ -109,16 +92,46 @@ const PageCard = memo(function PageCard({ data, selected }: NodeProps<PageNode>)
           <div className="card-kind">{root ? 'Entry page' : kindLabel(d.page?.kind) || KINDS[d.kind].name} · {sections.length} section{sections.length === 1 ? '' : 's'}</div>
         </div>
       </div>
-      {sections.length ? sections.map((s) => (
-        <div key={s.id} className="sec-row">
-          <SectionMock type={s.type} />
-          <span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{s.title || SECTION_NAMES[s.type]}</b></span>
-        </div>
-      )) : <div className="sec-row empty">No sections yet</div>}
+      {sections.map((s, i) => {
+        const name = s.title || SECTION_NAMES[s.type];
+        return (
+          <div key={s.id} className={`sec-row${drag?.from === i ? ' held' : ''}`} style={shift(i) ? { transform: `translateY(${shift(i)}px)` } : undefined}>
+            {/* nodrag, nopan: the grip moves the section, not the card or the board. For the keyboard, the panel has Move up and Move down. */}
+            <span className="sec-grip nodrag nopan" aria-hidden="true" title="Drag to reorder"
+              onPointerDown={(e) => { if (sections.length < 2) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ from: i, y: e.clientY, dy: 0 }); }}
+              onPointerMove={(e) => { if (drag) setDrag({ ...drag, dy: reach(drag.from, (e.clientY - drag.y) / rf.getZoom()) }); }}
+              onPointerUp={drop} onPointerCancel={() => setDrag(null)} onClick={(e) => e.stopPropagation()}>
+              <GripVertical size={13} />
+            </span>
+            <SectionMock type={s.type} />
+            <span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{name}</b></span>
+            <button className="sec-open nodrag nopan" aria-label={`Open ${name}`} title="Open this section" onClick={(e) => { e.stopPropagation(); act.open(id, s.id); }}><Maximize2 size={12} /></button>
+          </div>
+        );
+      })}
+      <button className="sec-add nodrag nopan" onClick={(e) => { e.stopPropagation(); act.add(id); }}><Plus size={13} /> Add section</button>
     </div>
   );
 });
-const pageTypes = { sitePage: PageCard };
+
+// ---------- Standard pages on the board: under the page tree, a divider, then one small card each ----------
+const STD_W = 140;
+const STD_H = 84;
+const STD_GAP = 24;
+const DIVIDER_H = 49; // "Main", the dashed line, "Section"
+type StdNode = Node<{ name: string }, 'stdPage'>;
+type DividerNode = Node<Record<string, never>, 'stdDivider'>;
+const StdCard = memo(function StdCard({ data, selected }: NodeProps<StdNode>) {
+  return (
+    <div className={`std-card${selected ? ' selected' : ''}`}>
+      <span className="std-dots" aria-hidden="true"><i /><i /><i /></span>
+      <b>{data.name}</b>
+      <small>site-wide</small>
+    </div>
+  );
+});
+const Divider = () => <div className="std-divider" aria-hidden="true"><span>Main</span><i /><span>Section</span></div>;
+const pageTypes = { sitePage: PageCard, stdPage: StdCard, stdDivider: Divider };
 
 /**
  * The board is a view of the map's own page cards: it reads the cards of one site and writes through the editor's
@@ -157,10 +170,9 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
   const home = tree[0];
   const d = home.data;
   const site = d.site ?? {};
-  const standard = site.standard ?? [];
-  const setStandard = (list: StandardPage[]) => onData(home.id, { site: { ...site, standard: list.length ? list : undefined } });
+  // Every site has the four standard pages; the home stores only the ones that were edited.
+  const standard = standardPages(home);
   const [openSec, setOpenSec] = useState<string | null>(null);
-  const [trayOpen, setTrayOpen] = useState(true);
   // The library a blank site starts from: project type and industry, remembered on the site once started.
   const [lib, setLib] = useState<{ project: ProjectId; industry: IndustryId }>({
     project: PROJECT_IDS.find((x) => x === site.project) ?? 'website', industry: INDUSTRY_IDS.find((x) => x === site.industry) ?? 'general' });
@@ -171,41 +183,74 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     const links = treeLinks(cards).filter((l) => tree.some((n) => n.id === l.target));
     const height = (n: StepNode) => cardHeight(n.data.sections?.length ?? 0);
     const pos = layout(tree.map((n) => ({ id: n.id, w: CARD_W, h: height(n) })), links, 'TB');
-    const nodes: PageNode[] = tree.map((n) => ({
+    const pages: PageNode[] = tree.map((n) => ({
       id: n.id, type: 'sitePage', position: pos[n.id], width: CARD_W, height: height(n),
       selected: view.page === n.id, draggable: false, connectable: false,
       data: { d: n.data, root: n === home },
     }));
+    /*
+     * Under the lowest page: "Main" above a dashed line as wide as the tree, "Section" below it, then the four standard
+     * pages as small cards in a centred row. They are part of the board: they move and zoom with it and count in a fit.
+     */
+    const left = Math.min(...pages.map((n) => n.position.x)), right = Math.max(...pages.map((n) => n.position.x)) + CARD_W;
+    const bottom = Math.max(...pages.map((n) => n.position.y + n.height!));
+    const row = standard.length * STD_W + (standard.length - 1) * STD_GAP;
+    const wide = Math.max(right - left, row), mid = (left + right) / 2;
+    const divider: DividerNode = { id: 'std-divider', type: 'stdDivider', position: { x: mid - wide / 2, y: bottom + 40 }, width: wide, height: DIVIDER_H, data: {}, draggable: false, selectable: false, focusable: false, connectable: false };
+    const minis: StdNode[] = standard.map((p, i) => ({
+      id: p.id, type: 'stdPage', position: { x: mid - row / 2 + i * (STD_W + STD_GAP), y: bottom + 40 + DIVIDER_H + 24 }, width: STD_W, height: STD_H,
+      selected: view.page === p.id, draggable: false, connectable: false, data: { name: UTILITY_NAMES[p.utility] }, ariaLabel: `${p.title}, a standard page of the whole site`,
+    }));
     const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'smoothstep', selectable: false, focusable: false }));
-    return { nodes, edges };
+    return { nodes: [...pages, divider, ...minis] as Node[], edges };
   }, [cards, view.step, view.page]);
-  // Fit the tree when pages or sections come or go; typing inside a page leaves the view alone.
+  /*
+   * A fit shows the whole height of the board (the tree, the divider, the standard pages) between the head and the
+   * floating bar, measured: nothing ends up under the bar. Sideways it shows everything when that leaves the cards
+   * readable; a site wider than that keeps the page being edited (or the entry page) in the middle.
+   */
+  const fitBoard = (duration: number) => {
+    const box = document.querySelector('.site-canvas')?.getBoundingClientRect();
+    if (!box || !nodes.length) return;
+    const b = getNodesBounds(nodes);
+    const pad = { top: 80, side: 40, bottom: bottomRoom(document.querySelector('.site-canvas'), 110) };
+    const w = box.width - 2 * pad.side, h = box.height - pad.top - pad.bottom;
+    const zoom = Math.max(0.1, Math.min(1, h / b.height, Math.max(w / b.width, READABLE)));
+    const focus = nodes.find((n) => n.id === view.page && n.type === 'sitePage') ?? nodes[0];
+    const centred = pad.side + (w - b.width * zoom) / 2 - b.x * zoom;
+    // Wider than the window: the page in focus in the middle, without showing empty board past either end.
+    const onFocus = Math.max(box.width - pad.side - (b.x + b.width) * zoom, Math.min(pad.side - b.x * zoom, box.width / 2 - (focus.position.x + CARD_W / 2) * zoom));
+    rf.setViewport({ x: b.width * zoom <= w ? centred : onFocus, y: pad.top + (h - b.height * zoom) / 2 - b.y * zoom, zoom }, { duration });
+  };
+  // Fit when pages or sections come or go; typing inside a page leaves the view alone.
   const shape = tree.map((n) => n.data.sections?.length ?? 0).join();
-  // Like the journey map, a fit never shrinks cards below readable: then it shows the page being edited, or the entry page.
+  const fitted = useRef(false);
   useEffect(() => {
-    const t = setTimeout(() => {
-      const box = document.querySelector('.site-canvas')?.getBoundingClientRect();
-      const all = rf.getNodes();
-      const b = all.length ? getNodesBounds(all) : null;
-      const FIT = fitOptions();
-      const readable = !box || !b || Math.min((box.width - 100) / b.width, (box.height - 80 - parseInt(FIT.padding.bottom)) / b.height) >= READABLE;
-      const focus = all.find((n) => n.id === view.page) ?? all.find((n) => n.id === home.id);
-      rf.fitView({ ...FIT, duration: 300, ...(!readable && focus && { nodes: [{ id: focus.id }] }) });
-    }, 40);
+    const t = setTimeout(() => { fitBoard(fitted.current ? 300 : 0); fitted.current = true; }, 40);
     return () => clearTimeout(t);
   }, [shape, rf]);
 
-  // The page open in the panel: a page card of the site, or one of the standard pages kept on the home.
+  // The page open in the panel: a page card of the site, or one of its standard pages.
   const card = tree.find((n) => n.id === view.page);
   const std = card ? undefined : standard.find((p) => p.id === view.page);
   const page = card ? { id: card.id, title: card.data.label, sections: card.data.sections ?? [], url: card.data.url }
     : std ? { id: std.id, title: std.title, sections: std.sections, url: std.url } : null;
   const target = page ?? { id: home.id, title: d.label, sections: d.sections ?? [] };
-  const setStd = (id: string, patch: Partial<StandardPage>) => setStandard(standard.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  /** An edit to a standard page stores it on the home, next to the ones edited before, in their usual order. */
+  const setStd = (id: string, patch: Partial<StandardPage>) => {
+    const kept = standard.flatMap((p) => (p.id === id ? [{ ...p, ...patch }] : site.standard?.includes(p) ? [p] : []));
+    onData(home.id, { site: { ...site, standard: kept } });
+  };
   const setSections = (id: string, fn: (s: Section[]) => Section[]) => {
     const n = tree.find((x) => x.id === id);
     if (n) onData(id, { sections: fn(n.data.sections ?? []) });
     else setStd(id, { sections: fn(standard.find((p) => p.id === id)?.sections ?? []) });
+  };
+  // What a page card does from the board: "+ Add section" opens the picker for that page; the expand icon opens a section in the panel; the grip moves one.
+  const cardActions = {
+    add: (pageId: string) => setView({ ...view, page: pageId, picker: true }),
+    open: (pageId: string, section: string) => { setOpenSec(section); setView({ ...view, page: pageId, picker: false }); if (side === 'claude') onSide('step'); },
+    move: (pageId: string, from: number, to: number) => setSections(pageId, (list) => { const l = [...list]; l.splice(to, 0, ...l.splice(from, 1)); return l; }),
   };
   const parentPage = card ?? home;
   /** A page of a library kind arrives with its sections, in the site's industry words; no kind is a blank page. */
@@ -222,16 +267,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
     setOpenSec(id);
     setView({ ...view, page: target.id, picker: false });
   };
-  const removePage = (id: string) => {
-    if (std) setStandard(standard.filter((p) => p.id !== id));
-    else onRemovePage(id);
-    setView({ ...view, page: null });
-  };
-  const addUtility = (k: UtilityKind) => {
-    const p = utilityPage(k, home.id);
-    setStandard([...standard, p]);
-    setView({ ...view, page: p.id, picker: false });
-  };
+  const removePage = (id: string) => { onRemovePage(id); setView({ ...view, page: null }); };
   // Where a button can go: every page of the site, then its standard pages.
   const targets = [...tree.map((n) => ({ id: n.id, title: n.data.label })), ...standard.map((p) => ({ id: p.id, title: p.title }))];
   const tab: PanelTab = side === 'claude' ? 'claude' : 'step';
@@ -239,8 +275,9 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
   return (
     <div className="site-board">
       <div className="site-canvas" onPointerDownCapture={blurOnBoard}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={fitOptions()}
-          onNodeClick={(_, n) => setView({ ...view, page: n.id })} onPaneClick={() => setView({ ...view, page: null })}
+        <CardActions.Provider value={cardActions}>
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={pageTypes} fitView fitViewOptions={{ padding: { top: '80px', right: '40px', bottom: '110px', left: '40px' }, maxZoom: 1 }}
+          onNodeClick={(_, n) => { if (n.type !== 'stdDivider') setView({ ...view, page: n.id }); }} onPaneClick={() => setView({ ...view, page: null })}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} deleteKeyCode={null}
           forceColorMode="dark" minZoom={0.1} maxZoom={2} proOptions={{ hideAttribution: true }}>
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
@@ -252,35 +289,23 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
               <button className="tool fb-step" onClick={() => setView({ ...view, page: target.id, picker: true })} aria-label={`Add a section to ${target.title}`}>
                 <ListPlus size={16} /> Section<span className="tip">To {target.title || 'this page'}</span>
               </button>
-              <BarButton icon={Files} name="Standard pages" label="Standard pages: 404, privacy, cookies, terms" active={trayOpen && !showStart} onClick={() => setTrayOpen(!trayOpen)} />
               <BarSep />
               <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
               <BarButton icon={Redo2} name="Redo" disabled={!redo.can} onClick={redo.run} />
               <BarSep />
-              <ZoomTools onFit={() => rf.fitView({ ...fitOptions(), duration: 300 })} />
+              <ZoomTools onFit={() => fitBoard(300)} />
               <BarSep />
               <BarButton icon={Keyboard} name="Shortcuts" label="Keyboard shortcuts" hint="?" onClick={onKeys} />
             </FloatBar>
           </Panel>
         </ReactFlow>
+        </CardActions.Provider>
 
         <div className="site-head">
           <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to the journey</button>
           <span className="site-name">{d.label || 'Untitled page'}</span>
-          <span className="num">{tree.length + standard.length} page{tree.length + standard.length === 1 ? '' : 's'}</span>
+          <span className="num">{tree.length} page{tree.length === 1 ? '' : 's'}</span>
         </div>
-
-        {trayOpen && !showStart && (
-          <div className="site-tray" aria-label="Standard pages">
-            <span className="pop-label">Standard pages</span>
-            {UTILITY_KINDS.map((k) => {
-              const p = standard.find((x) => x.utility === k);
-              return p
-                ? <button key={k} className={`tray-chip${view.page === p.id ? ' on' : ''}`} onClick={() => setView({ ...view, page: p.id, picker: false })}>{UTILITY_NAMES[k]}</button>
-                : <button key={k} className="tray-chip missing" title={`Add a ${UTILITY[k].title.toLowerCase()} page`} onClick={() => addUtility(k)}>+ {UTILITY_NAMES[k]}</button>;
-            })}
-          </div>
-        )}
 
         {tab !== 'claude' && pill}
       </div>
@@ -325,6 +350,7 @@ function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, o
           <div className="d-foot">
             {card === home
               ? <span className="d-empty">The site starts here. Delete this page on the journey map.</span>
+              : std ? <span className="d-empty">Every site has this page. It starts from an outline: make it yours.</span>
               : <><span className="spacer" /><button className="ghost danger" onClick={() => removePage(page.id)}><Trash2 size={14} /> Delete page</button></>}
           </div>
           </>}

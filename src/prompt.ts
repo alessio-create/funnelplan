@@ -1,5 +1,6 @@
 import { FIELDS, SECTION_NAMES, UTILITY_NAMES, answerOf, isPage, sitePages, type AppNode, type MapDoc, type Section, type StepData, type StepNode } from './model.ts';
 import { platformOf } from './platforms.ts';
+import { shownStandard, standardPages } from './library.ts';
 
 const one = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** A step's named fields on one line: Subject "…", Headline "…". */
@@ -26,8 +27,8 @@ const sectionLines = (list: Section[], ind: string, titleOf: (id: string) => str
 function siteLines(doc: MapDoc, page: StepNode) {
   const site = sitePages(doc.nodes, page.id);
   const home = site[0].node;
-  const std = home.data.site?.standard ?? [];
-  const titleOf = (id: string) => site.find((p) => p.node.id === id)?.node.data.label ?? std.find((p) => p.id === id)?.title;
+  const std = shownStandard(doc.nodes, home.id);
+  const titleOf = (id: string) => site.find((p) => p.node.id === id)?.node.data.label ?? standardPages(home).find((p) => p.id === id)?.title;
   const where: string[] = [];
   const tree: string[] = [];
   if (page !== home) {

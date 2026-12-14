@@ -818,18 +818,35 @@ dialog.pp-big::backdrop { background: rgba(0, 0, 0, 0.6); }
 .site-card-title { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .site-card .card-kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .react-flow__node-sitePage .react-flow__handle { opacity: 0 !important; pointer-events: none; }
-.sec-row { height: 52px; flex: none; display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); }
-.sec-row.empty { justify-content: center; border-style: dashed; background: none; font-size: 12px; color: var(--muted); }
+.sec-row { height: 52px; flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 4px 6px 2px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); transition: transform 0.12s; }
+/* A row is moved by its grip; the expand icon opens it in the panel. The held row follows the pointer above the others. */
+.sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 38px; border-radius: 4px; color: var(--faint); cursor: grab; touch-action: none; }
+.sec-grip:hover, .sec-row.held .sec-grip { color: var(--text); }
+.sec-row.held { position: relative; z-index: 2; border-color: #d6d6d6; transition: none; }
+.sec-row.held .sec-grip { cursor: grabbing; }
+.sec-open { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.sec-open:hover { color: var(--text); background: var(--hover); }
+.sec-add { flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; height: 28px; padding: 0; border-radius: 8px; border: 1px dashed var(--line-strong); background: none; font-size: 12px; color: var(--muted); }
+.sec-add:hover { color: var(--text); border-color: #4a4a4a; background: var(--raise); }
 .react-flow__node-sitePage { cursor: pointer; }
 
-/* Standard pages: chips above the bar; a missing page is a dashed "+". */
-.site-tray { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
-.site-tray .pop-label { padding: 0 6px; white-space: nowrap; }
+/* Standard pages, on the board under the page tree: "Main", a dashed line, "Section", then one small card for each. */
+.std-divider { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.std-divider span { height: 16px; font: 500 11px/16px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.4em; margin-right: -0.4em; color: var(--muted); }
+.std-divider i { width: 100%; border-top: 1px dashed var(--line-strong); }
+.react-flow__node-stdDivider { pointer-events: none !important; }
+.std-card { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; transition: border-color 0.12s; }
+.std-card:hover { border-color: #3a3a3a; }
+.std-card.selected { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }
+.std-dots { display: flex; gap: 5px; margin-bottom: 3px; }
+.std-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
+.std-card.selected .std-dots i { background: var(--text); }
+.std-card b { font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.std-card small { font: 500 11px/1.2 'JetBrains Mono Variable', monospace; color: var(--muted); }
+/* A chip to pick with, on the library start. */
 .tray-chip { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--raise); font: 500 11.5px 'JetBrains Mono Variable', monospace; color: var(--text); white-space: nowrap; }
 .tray-chip:hover { background: var(--hover); }
 .tray-chip.on { border-color: #d6d6d6; }
-.tray-chip.missing { border-style: dashed; background: none; color: var(--muted); }
-.tray-chip.missing:hover { color: var(--text); }
 
 
 /* The page panel. */

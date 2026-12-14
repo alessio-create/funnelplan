@@ -1,5 +1,5 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
-import { Handle, NodeResizer, Position, ViewportPortal, useReactFlow, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, CalendarClock, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
   CircleDashed, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UsersRound, Wallet, Zap, type LucideIcon,
@@ -7,6 +7,7 @@ import {
 import { useSim } from './simStore.ts';
 import { platformOf } from './platforms.ts';
 import { sizeOf } from './flow.ts';
+import { standardPages } from './library.ts';
 import { COLORS, UTILITY_NAMES, hasSections, isWritten, noteLook, takesContent, treeLinks, wordsOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
@@ -95,6 +96,10 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   const n = useContext(OrderContext).get(id);
   const actions = useContext(CardActions);
   const channel = data.emoji ? undefined : platformOf(data);
+  // A site's home lists its four standard pages once the site has a second page, or one of them was edited (library.ts: shownStandard).
+  const home = hasSections(data.kind) && !data.page?.site;
+  const pages = useNodesStore((s) => home && s.nodes.some((n) => n.type === 'step' && (n.data as StepNode['data']).page?.site === id));
+  const std = home && (pages || data.site?.standard?.length) ? standardPages({ id, data }) : [];
   if (data.kind === 'start') {
     return (
       <div className={`card mini${selected ? ' selected' : ''}`} style={accent(COLORS[data.color])}>
@@ -126,9 +131,9 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
       </div>
       {data.note && <div className="card-desc">{data.note}</div>}
       {hasSections(data.kind) && data.sections?.length ? <div className="card-sections">{data.sections.map((s) => s.title).join(' · ')}</div> : null}
-      {hasSections(data.kind) && data.site?.standard?.length ? (
+      {std.length ? (
         <div className="card-std" aria-label="Standard pages">
-          {data.site.standard.map((p) => (
+          {std.map((p) => (
             <button key={p.id} className="nodrag std-chip" title={`Open ${p.title || UTILITY_NAMES[p.utility]} on the site board`}
               onClick={(e) => { e.stopPropagation(); actions.openSite?.(id, p.id); }}>{UTILITY_NAMES[p.utility]}</button>
           ))}

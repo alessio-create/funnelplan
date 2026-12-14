@@ -79,7 +79,7 @@ export function ZoomTools({ onFit, onManual }: { onFit: () => void; onManual?: (
  */
 export function bottomRoom(board: Element | null, fallback = 100) {
   const box = board?.getBoundingClientRect();
-  const tops = [...(board?.querySelectorAll('.floatbar, .site-tray') ?? [])].map((el) => el.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
+  const tops = [...(board?.querySelectorAll('.floatbar') ?? [])].map((el) => el.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
   return box && tops.length ? Math.max(60, Math.round(box.bottom - Math.min(...tops) + 24)) : fallback;
 }
 
