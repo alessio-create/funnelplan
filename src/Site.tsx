@@ -3,18 +3,22 @@ import { Background, BackgroundVariant, Handle, Panel, Position, ReactFlow, Reac
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Files, Keyboard, ListPlus, Plus, Redo2, Sparkles, Square, Trash2, Undo2, X } from 'lucide-react';
 import { BarButton, BarSep, FloatBar, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import {
-  COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_KINDS, UTILITY_NAMES, siteRoot, treeOrder,
-  type Section, type SectionType, type Site, type SitePage, type StepData, type StepNode, type UtilityKind,
+  COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_KINDS, UTILITY_NAMES, compact, sitePages, treeLinks,
+  type AppNode, type Section, type SectionType, type StandardPage, type StepData, type StepNode, type UtilityKind,
 } from './model.ts';
-import { KindChip } from './nodes.tsx';
+import { KINDS, KindChip } from './nodes.tsx';
 import { layout } from './flow.ts';
 import { PagePreview } from './Feed.tsx';
+import { Fires } from './StepEditor.tsx';
 import {
   FUNNEL_KINDS, INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, SECTION_ADVICE, WEBSITE_KINDS,
-  blueprint, buildSite, kindLabel, leftOut, libraryPage, nextKinds, type IndustryId, type PageKindId, type ProjectId,
+  blueprint, kindLabel, leftOut, libraryPage, nextKinds, type IndustryId, type PageKindId, type ProjectId,
 } from './library.ts';
 
-/** What the site board shows: whose site, the page open in the panel, and which picker is up (true: sections, 'page': pages). */
+/**
+ * What the site board shows: whose site (the home's card id), the page open in the panel (a page card's id or a standard
+ * page's), and which picker is up (true: sections, 'page': pages).
+ */
 export type SiteView = { step: string; page: string | null; picker: boolean | 'page' };
 
 // ---------- Section mockups: each type drawn with bars, boxes and pills, in greys only ----------
@@ -73,10 +77,10 @@ const UTILITY: Record<UtilityKind, { title: string; sections: Omit<Section, 'id'
   ] },
 };
 const newId = () => crypto.randomUUID().slice(0, 8);
-function utilityPage(kind: UtilityKind, rootId: string): SitePage {
+function utilityPage(kind: UtilityKind, homeId: string): StandardPage {
   const u = UTILITY[kind];
-  return { id: newId(), title: u.title, parentId: null, utility: kind,
-    sections: u.sections.map((s) => ({ ...s, id: newId(), ...(s.cta && { cta: { ...s.cta, to: rootId } }) })) };
+  return { id: newId(), title: u.title, utility: kind,
+    sections: u.sections.map((s) => ({ ...s, id: newId(), ...(s.cta && { cta: { ...s.cta, to: homeId } }) })) };
 }
 
 // ---------- Page cards on the board: fixed width, one 52px row per section ----------
@@ -86,23 +90,25 @@ const READABLE = 0.55; // the journey map's floor for automatic fits
 const CARD_W = 264;
 const ROW = 52;
 const cardHeight = (n: number) => 12 + 40 + 6 + Math.max(1, n) * (ROW + 6) - 6 + 12;
-type PageData = { page: SitePage; title: string; root: boolean; chip: StepData };
+/** The page a card of the board stands for: a page card of the journey map, drawn with its sections. */
+type PageData = { d: StepData; root: boolean };
 type PageNode = Node<PageData, 'sitePage'>;
 
 const PageCard = memo(function PageCard({ data, selected }: NodeProps<PageNode>) {
-  const { page, title, root, chip } = data;
+  const { d, root } = data;
+  const sections = d.sections ?? [];
   return (
-    <div className={`card site-card${selected ? ' selected' : ''}`} style={{ '--a': COLORS[chip.color], height: cardHeight(page.sections.length) } as CSSProperties}>
+    <div className={`card site-card${selected ? ' selected' : ''}`} style={{ '--a': COLORS[d.color], height: cardHeight(sections.length) } as CSSProperties}>
       <Handle id="t" type="target" position={Position.Top} isConnectable={false} />
       <Handle id="b" type="source" position={Position.Bottom} isConnectable={false} />
       <div className="card-head">
-        <KindChip kind={root ? chip.kind : 'page'} emoji={root ? chip.emoji : undefined} size={16} />
+        <KindChip kind={d.kind} emoji={d.emoji} size={16} />
         <div className="card-name">
-          <div className="site-card-title">{title || 'Untitled page'}</div>
-          <div className="card-kind">{root ? 'Entry page' : kindLabel(page.kind) || 'Page'} · {page.sections.length} section{page.sections.length === 1 ? '' : 's'}</div>
+          <div className="site-card-title">{d.label || 'Untitled page'}</div>
+          <div className="card-kind">{root ? 'Entry page' : kindLabel(d.page?.kind) || KINDS[d.kind].name} · {sections.length} section{sections.length === 1 ? '' : 's'}</div>
         </div>
       </div>
-      {page.sections.length ? page.sections.map((s) => (
+      {sections.length ? sections.map((s) => (
         <div key={s.id} className="sec-row">
           <SectionMock type={s.type} />
           <span className="sec-text"><small>{SECTION_NAMES[s.type]}</small><b>{s.title || SECTION_NAMES[s.type]}</b></span>
@@ -113,11 +119,19 @@ const PageCard = memo(function PageCard({ data, selected }: NodeProps<PageNode>)
 });
 const pageTypes = { sitePage: PageCard };
 
+/**
+ * The board is a view of the map's own page cards: it reads the cards of one site and writes through the editor's
+ * card updates, so undo, redo and the shared map cover it. A page added here is a card on the journey map.
+ */
 type Props = {
-  step: StepNode;
+  nodes: AppNode[];
   view: SiteView;
   setView: (v: SiteView) => void;
-  onData: (patch: Partial<StepData>) => void;
+  onData: (id: string, patch: Partial<StepData>) => void;
+  /** Adds a page card under `parentId` (a library kind arrives with its sections) and returns its id; null when the site is full. */
+  onAddPage: (parentId: string, kind?: PageKindId) => string | null;
+  onRemovePage: (id: string) => void;
+  onStart: (project: ProjectId, industry: IndustryId) => void;
   onBack: () => void;
   onAsk: (text: string) => Promise<boolean>;
   onStop: () => void;
@@ -132,13 +146,14 @@ export function SiteBoard(props: Props) {
   return <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 }
 
-function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRef, undo, redo, onKeys }: Props) {
-  const d = step.data;
-  // A page card without a site yet opens as one empty page: the first edit saves it.
-  const site: Site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
-  const root = siteRoot(site)!;
-  const titleOf = (p: SitePage) => (p.id === root.id ? d.label : p.title);
-  const setPages = (fn: (pages: SitePage[]) => SitePage[]) => onData({ site: { ...site, pages: fn(site.pages) } });
+function Board({ nodes: cards, view, setView, onData, onAddPage, onRemovePage, onStart, onBack, onAsk, onStop, busy, askRef, undo, redo, onKeys }: Props) {
+  // The site's page cards, home first; a page card on its own is a site of one.
+  const tree = sitePages(cards, view.step).map((t) => t.node);
+  const home = tree[0];
+  const d = home.data;
+  const site = d.site ?? {};
+  const standard = site.standard ?? [];
+  const setStandard = (list: StandardPage[]) => onData(home.id, { site: { ...site, standard: list.length ? list : undefined } });
   const [openSec, setOpenSec] = useState<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(true);
   const [ask, setAsk] = useState('');
@@ -151,20 +166,20 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
   const [skipStart, setSkipStart] = useState(false);
   const rf = useReactFlow();
 
-  const tree = treeOrder(site);
   const { nodes, edges } = useMemo(() => {
-    const links = tree.filter((t) => t.page.parentId).map((t) => ({ source: t.page.parentId!, target: t.page.id }));
-    const pos = layout(tree.map((t) => ({ id: t.page.id, w: CARD_W, h: cardHeight(t.page.sections.length) })), links, 'TB');
-    const nodes: PageNode[] = tree.map(({ page }) => ({
-      id: page.id, type: 'sitePage', position: pos[page.id], width: CARD_W, height: cardHeight(page.sections.length),
-      selected: view.page === page.id, draggable: false, connectable: false,
-      data: { page, title: titleOf(page), root: page.id === root.id, chip: d },
+    const links = treeLinks(cards).filter((l) => tree.some((n) => n.id === l.target));
+    const height = (n: StepNode) => cardHeight(n.data.sections?.length ?? 0);
+    const pos = layout(tree.map((n) => ({ id: n.id, w: CARD_W, h: height(n) })), links, 'TB');
+    const nodes: PageNode[] = tree.map((n) => ({
+      id: n.id, type: 'sitePage', position: pos[n.id], width: CARD_W, height: height(n),
+      selected: view.page === n.id, draggable: false, connectable: false,
+      data: { d: n.data, root: n === home },
     }));
     const edges: Edge[] = links.map((l) => ({ id: `${l.source}>${l.target}`, ...l, sourceHandle: 'b', targetHandle: 't', type: 'smoothstep', selectable: false, focusable: false }));
     return { nodes, edges };
-  }, [site, view.page, d]);
+  }, [cards, view.step, view.page]);
   // Fit the tree when pages or sections come or go; typing inside a page leaves the view alone.
-  const shape = tree.map((t) => t.page.sections.length).join();
+  const shape = tree.map((n) => n.data.sections?.length ?? 0).join();
   // Like the journey map, a fit never shrinks cards below readable: then it shows the page being edited, or the entry page.
   useEffect(() => {
     const t = setTimeout(() => {
@@ -173,28 +188,32 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
       const b = all.length ? getNodesBounds(all) : null;
       const FIT = fitOptions();
       const readable = !box || !b || Math.min((box.width - 100) / b.width, (box.height - 80 - parseInt(FIT.padding.bottom)) / b.height) >= READABLE;
-      const focus = all.find((n) => n.id === view.page) ?? all.find((n) => n.id === root.id);
+      const focus = all.find((n) => n.id === view.page) ?? all.find((n) => n.id === home.id);
       rf.fitView({ ...FIT, duration: 300, ...(!readable && focus && { nodes: [{ id: focus.id }] }) });
     }, 40);
     return () => clearTimeout(t);
   }, [shape, rf]);
 
-  const page = site.pages.find((p) => p.id === view.page) ?? null;
-  const target = page ?? root;
-  const updatePage = (id: string, patch: Partial<SitePage>) => setPages((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  const setSections = (id: string, fn: (s: Section[]) => Section[]) => setPages((ps) => ps.map((p) => (p.id === id ? { ...p, sections: fn(p.sections) } : p)));
-  const parentPage = page && !page.utility ? page : root;
+  // The page open in the panel: a page card of the site, or one of the standard pages kept on the home.
+  const card = tree.find((n) => n.id === view.page);
+  const std = card ? undefined : standard.find((p) => p.id === view.page);
+  const page = card ? { id: card.id, title: card.data.label, sections: card.data.sections ?? [], url: card.data.url }
+    : std ? { id: std.id, title: std.title, sections: std.sections, url: std.url } : null;
+  const target = page ?? { id: home.id, title: d.label, sections: d.sections ?? [] };
+  const setStd = (id: string, patch: Partial<StandardPage>) => setStandard(standard.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const setSections = (id: string, fn: (s: Section[]) => Section[]) => {
+    const n = tree.find((x) => x.id === id);
+    if (n) onData(id, { sections: fn(n.data.sections ?? []) });
+    else setStd(id, { sections: fn(standard.find((p) => p.id === id)?.sections ?? []) });
+  };
+  const parentPage = card ?? home;
   /** A page of a library kind arrives with its sections, in the site's industry words; no kind is a blank page. */
   const addPage = (kind?: PageKindId) => {
-    if (site.pages.length >= 60) return;
-    const id = newId();
-    const lp = kind && libraryPage(kind, site.industry);
-    setPages((ps) => [...ps, { id, title: lp ? lp.title : 'New page', ...(kind && { kind }), parentId: parentPage.id, sections: lp ? lp.sections.map((x) => ({ id: newId(), ...x })) : [] }]);
-    setView({ ...view, page: id, picker: false });
+    const id = onAddPage(parentPage.id, kind);
+    if (id) setView({ ...view, page: id, picker: false });
   };
-  const showStart = tree.length === 1 && !root.sections.length && !skipStart && !busy;
+  const showStart = tree.length === 1 && !d.sections?.length && !skipStart && !busy;
   const plan = blueprint(lib.project, lib.industry);
-  const startLibrary = () => onData({ site: buildSite(lib.project, lib.industry, d.label, d.site) });
   const addSection = (type: SectionType) => {
     if (target.sections.length >= 40) return;
     const id = newId();
@@ -202,15 +221,18 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
     setOpenSec(id);
     setView({ ...view, page: target.id, picker: false });
   };
-  const removePage = (p: SitePage) => {
-    setPages((ps) => ps.filter((x) => x.id !== p.id).map((x) => (x.parentId === p.id ? { ...x, parentId: p.parentId ?? root.id } : x)));
+  const removePage = (id: string) => {
+    if (std) setStandard(standard.filter((p) => p.id !== id));
+    else onRemovePage(id);
     setView({ ...view, page: null });
   };
   const addUtility = (k: UtilityKind) => {
-    const p = utilityPage(k, root.id);
-    setPages((ps) => [...ps, p]);
+    const p = utilityPage(k, home.id);
+    setStandard([...standard, p]);
     setView({ ...view, page: p.id, picker: false });
   };
+  // Where a button can go: every page of the site, then its standard pages.
+  const targets = [...tree.map((n) => ({ id: n.id, title: n.data.label })), ...standard.map((p) => ({ id: p.id, title: p.title }))];
   const submit = async () => { const t = ask.trim(); if (t && await onAsk(t)) setAsk(''); };
 
   return (
@@ -223,11 +245,11 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
           <Panel position="bottom-center" className="floatdock">
             <FloatBar label="Site tools">
-              <button className="tool fb-step" onClick={() => setView({ ...view, picker: 'page' })} aria-label={`Add a page under ${titleOf(parentPage)}`}>
-                <Plus size={16} strokeWidth={2.1} /> Page<span className="tip">Under {titleOf(parentPage) || 'this page'}</span>
+              <button className="tool fb-step" onClick={() => setView({ ...view, picker: 'page' })} aria-label={`Add a page under ${parentPage.data.label}`}>
+                <Plus size={16} strokeWidth={2.1} /> Page<span className="tip">Under {parentPage.data.label || 'this page'}</span>
               </button>
-              <button className="tool fb-step" onClick={() => setView({ ...view, page: target.id, picker: true })} aria-label={`Add a section to ${titleOf(target)}`}>
-                <ListPlus size={16} /> Section<span className="tip">To {titleOf(target) || 'this page'}</span>
+              <button className="tool fb-step" onClick={() => setView({ ...view, page: target.id, picker: true })} aria-label={`Add a section to ${target.title}`}>
+                <ListPlus size={16} /> Section<span className="tip">To {target.title || 'this page'}</span>
               </button>
               <BarButton icon={Files} name="Standard pages" label="Standard pages: 404, privacy, cookies, terms" active={trayOpen && !showStart} onClick={() => setTrayOpen(!trayOpen)} />
               <BarSep />
@@ -244,14 +266,14 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
         <div className="site-head">
           <button className="ghost" onClick={onBack}><ArrowLeft size={15} /> Back to the journey</button>
           <span className="site-name">{d.label || 'Untitled page'}</span>
-          <span className="num">{site.pages.length} page{site.pages.length === 1 ? '' : 's'}</span>
+          <span className="num">{tree.length + standard.length} page{tree.length + standard.length === 1 ? '' : 's'}</span>
         </div>
 
         {trayOpen && !showStart && (
           <div className="site-tray" aria-label="Standard pages">
             <span className="pop-label">Standard pages</span>
             {UTILITY_KINDS.map((k) => {
-              const p = site.pages.find((x) => x.utility === k);
+              const p = standard.find((x) => x.utility === k);
               return p
                 ? <button key={k} className={`tray-chip${view.page === p.id ? ' on' : ''}`} onClick={() => setView({ ...view, page: p.id, picker: false })}>{UTILITY_NAMES[k]}</button>
                 : <button key={k} className="tray-chip missing" title={`Add a ${UTILITY[k].title.toLowerCase()} page`} onClick={() => addUtility(k)}>+ {UTILITY_NAMES[k]}</button>;
@@ -275,38 +297,31 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
       {page && (
         <aside className="detail site-detail" aria-label="Page details">
           <div className="d-head">
-            <span className="d-kind" style={{ '--a': COLORS[d.color] } as CSSProperties}>
-              <KindChip kind={page.id === root.id ? d.kind : 'page'} size={17} />
-              <span className="kind">{page.id === root.id ? 'Entry page' : page.utility ? 'Standard page' : 'Page'}</span>
+            <span className="d-kind" style={{ '--a': COLORS[(card ?? home).data.color] } as CSSProperties}>
+              <KindChip kind={card ? card.data.kind : 'page'} emoji={card?.data.emoji} size={17} />
+              <span className="kind">{card === home ? 'Entry page' : std ? 'Standard page' : KINDS[card!.data.kind].name}</span>
             </span>
             <span className="spacer" />
             <button className="ghost icon" onClick={() => setView({ ...view, page: null })} aria-label="Close page details"><X size={16} /></button>
           </div>
           <div className="d-body-scroll">
-            <textarea className="d-title" rows={1} value={titleOf(page)} aria-label="Page title"
-              onChange={(e) => (page.id === root.id
-                ? onData({ label: e.target.value, site: { ...site, pages: site.pages.map((p) => (p.id === root.id ? { ...p, title: e.target.value } : p)) } })
-                : updatePage(page.id, { title: e.target.value }))} />
+            <textarea className="d-title" rows={1} value={page.title} aria-label="Page title"
+              onChange={(e) => (card ? onData(card.id, { label: e.target.value }) : setStd(page.id, { title: e.target.value }))} />
             <section className="site-fields">
-              {!page.utility && <label>Kind<input value={page.kind ?? ''} placeholder="landing, about, pricing, contact…" onChange={(e) => updatePage(page.id, { kind: e.target.value || undefined })} /></label>}
-              <label>Goal<input value={page.goal ?? ''} placeholder="What this page must get done" onChange={(e) => updatePage(page.id, { goal: e.target.value || undefined })} /></label>
-              {(() => {
-                const url = page.id === root.id ? d.url : page.url;
-                const set = (v: string) => (page.id === root.id ? onData({ url: v || undefined }) : updatePage(page.id, { url: v || undefined }));
-                return (
-                  <label>Live address
-                    <input type="url" value={url ?? ''} placeholder="https://… the page, once it is online" onChange={(e) => set(e.target.value.trim())} />
-                    {url && /^https?:\/\/\S{3,}/.test(url) && <PagePreview url={url} />}
-                  </label>
-                );
-              })()}
+              {card && <label>Kind<input value={card.data.page?.kind ?? ''} placeholder="landing, about, pricing, contact…"
+                onChange={(e) => { const ref = compact({ ...card.data.page, kind: e.target.value || undefined }); onData(card.id, { page: Object.keys(ref).length ? ref : undefined }); }} /></label>}
+              {card && <label>Goal<input value={card.data.note ?? ''} placeholder="What this page must get done" onChange={(e) => onData(card.id, { note: e.target.value || undefined })} /></label>}
+              <label>Live address
+                <input type="url" value={page.url ?? ''} placeholder="https://… the page, once it is online"
+                  onChange={(e) => { const url = e.target.value.trim() || undefined; if (card) onData(card.id, { url }); else setStd(page.id, { url }); }} />
+                {page.url && /^https?:\/\/\S{3,}/.test(page.url) && <PagePreview url={page.url} />}
+              </label>
             </section>
             <section>
               <h3>Sections <span className="muted">{page.sections.length || ''}</span></h3>
               {!page.sections.length && <p className="d-empty">No sections yet. Add the blocks of this page, top to bottom.</p>}
               {page.sections.map((s, i) => (
-                <SectionEditor key={s.id} s={s} first={i === 0} last={i === page.sections.length - 1} open={openSec === s.id}
-                  pages={[...tree.map((t) => t.page), ...site.pages.filter((p) => p.utility)]} titleOf={titleOf}
+                <SectionEditor key={s.id} s={s} first={i === 0} last={i === page.sections.length - 1} open={openSec === s.id} pages={targets}
                   onOpen={() => setOpenSec(openSec === s.id ? null : s.id)}
                   onChange={(patch) => setSections(page.id, (list) => list.map((x) => (x.id === s.id ? { ...x, ...patch } : x)))}
                   onMove={(dir) => setSections(page.id, (list) => { const l = [...list]; [l[i], l[i + dir]] = [l[i + dir], l[i]]; return l; })}
@@ -314,11 +329,12 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
               ))}
               <button className="ghost" disabled={page.sections.length >= 40} onClick={() => setView({ ...view, picker: true })}><ListPlus size={14} /> Add a section</button>
             </section>
+            {card && <Fires data={card.data} open onChange={(fires) => onData(card.id, { fires })} />}
           </div>
           <div className="d-foot">
-            {page.id === root.id
-              ? <span className="d-empty">The page of the journey card.</span>
-              : <><span className="spacer" /><button className="ghost danger" onClick={() => removePage(page)}><Trash2 size={14} /> Delete page</button></>}
+            {card === home
+              ? <span className="d-empty">The site starts here. Delete this page on the journey map.</span>
+              : <><span className="spacer" /><button className="ghost danger" onClick={() => removePage(page.id)}><Trash2 size={14} /> Delete page</button></>}
           </div>
         </aside>
       )}
@@ -347,7 +363,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
             <span className="spacer" />
             <button className="ghost" onClick={() => { setSkipStart(true); askRef.current?.focus(); }}><Sparkles size={14} /> Describe it to Claude</button>
             <button className="ghost" onClick={() => setSkipStart(true)}>Start empty</button>
-            <button className="primary" onClick={startLibrary}>Start</button>
+            <button className="primary" onClick={() => onStart(lib.project, lib.industry)}>Start</button>
           </div>
         </div>
       )}
@@ -355,10 +371,10 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
       {view.picker === 'page' && (
         <div className="modal-back" onClick={() => setView({ ...view, picker: false })}>
           <div className="modal wide site-picker" role="dialog" aria-modal="true" aria-labelledby="page-picker-title" onClick={(e) => e.stopPropagation()}>
-            <h2 id="page-picker-title">Add a page under {titleOf(parentPage) || 'this page'}<span className="spacer" />
+            <h2 id="page-picker-title">Add a page under {parentPage.data.label || 'this page'}<span className="spacer" />
               <button className="ghost icon small" aria-label="Close" onClick={() => setView({ ...view, picker: false })}><X size={15} /></button></h2>
             <div className="kind-scroll">
-              {([['Suggested', nextKinds(parentPage.kind, site.project)], ['Website', WEBSITE_KINDS], ['Funnel', FUNNEL_KINDS]] as const)
+              {([['Suggested', nextKinds(parentPage.data.page?.kind, site.project)], ['Website', WEBSITE_KINDS], ['Funnel', FUNNEL_KINDS]] as const)
                 .map(([group, list]) => [group, list.filter((k) => !leftOut(site.industry).includes(k))] as const).filter(([, list]) => list.length).map(([group, list], g) => (
                 <section key={group}>
                   <span className="pop-label">{group}</span>
@@ -384,7 +400,7 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
       {view.picker === true && (
         <div className="modal-back" onClick={() => setView({ ...view, picker: false })}>
           <div className="modal wide site-picker" role="dialog" aria-modal="true" aria-labelledby="picker-title" onClick={(e) => e.stopPropagation()}>
-            <h2 id="picker-title">Add a section to {titleOf(target) || 'this page'}<span className="spacer" />
+            <h2 id="picker-title">Add a section to {target.title || 'this page'}<span className="spacer" />
               <button className="ghost icon small" aria-label="Close" onClick={() => setView({ ...view, picker: false })}><X size={15} /></button></h2>
             <div className="picker-grid">
               {SECTION_TYPES.filter((t) => !(INDUSTRY_IDS.includes(site.industry as IndustryId) && INDUSTRIES[site.industry as IndustryId].hideSections?.includes(t))).map((t, i) => (
@@ -405,8 +421,8 @@ function Board({ step, view, setView, onData, onBack, onAsk, onStop, busy, askRe
  * site board it also has its type, its block name and visual notes; `inline` (a step's content) keeps to the words, with
  * `children` (Claude) under them.
  */
-export function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, onChange, onMove, onRemove, inline, children }: {
-  s: Section; first: boolean; last: boolean; open: boolean; pages: SitePage[]; titleOf: (p: SitePage) => string;
+export function SectionEditor({ s, first, last, open, pages, onOpen, onChange, onMove, onRemove, inline, children }: {
+  s: Section; first: boolean; last: boolean; open: boolean; pages: { id: string; title: string }[];
   onOpen: () => void; onChange: (patch: Partial<Section>) => void; onMove: (dir: 1 | -1) => void; onRemove: () => void;
   inline?: boolean; children?: ReactNode;
 }) {
@@ -450,7 +466,7 @@ export function SectionEditor({ s, first, last, open, pages, titleOf, onOpen, on
             <label>Goes to
               <select value={isUrl ? 'url' : to} onChange={(e) => setCta({ to: e.target.value === 'url' ? 'https://' : e.target.value || undefined })}>
                 <option value="">Nowhere yet</option>
-                {pages.map((p) => <option key={p.id} value={p.id}>{titleOf(p) || 'Untitled page'}</option>)}
+                {pages.map((p) => <option key={p.id} value={p.id}>{p.title || 'Untitled page'}</option>)}
                 <option value="url">A web address…</option>
               </select>
             </label>

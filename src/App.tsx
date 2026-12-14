@@ -14,15 +14,16 @@ import {
   PenTool, Pencil, Plus, Redo2, Route, Rows3, Save, Sparkles, Square, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X, type LucideIcon,
 } from 'lucide-react';
 import {
-  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isWritten, makeEdge, noteLook, sanitize, takesContent,
-  type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
+  COLORS, KIND_COLOR, KIND_KEYS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, noteLook, sanitize, sitePages, takesContent, treeLinks, unhook,
+  type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData,
 } from './model.ts';
-import { CardActions, InPlace, KINDS, KindChip, OrderContext, nodeTypes, pad } from './nodes.tsx';
+import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { arrange, feedOrder, freeSpot, nextEmail, untangle, type Direction } from './flow.ts';
+import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { buildSite, libraryPage } from './library.ts';
 import { useSmoothZoom } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
 import { StudioError, claudeStatus, drawMap, drawSite, parseDraft, splitVariants, writeStep, writeTodo } from './studio.ts';
@@ -236,7 +237,9 @@ function Editor() {
     const picked = nodes.filter((n) => n.selected);
     if (!picked.length) return;
     const ids = new Map(picked.map((n) => [n.id, crypto.randomUUID().slice(0, 8)]));
-    const copies = picked.map((n) => ({ ...n, id: ids.get(n.id)!, position: { x: n.position.x + 40, y: n.position.y + 40 }, selected: true }) as AppNode);
+    // A site copied with its home is a site of its own: its pages follow the copy of their home and of their parent.
+    const moved = (n: AppNode) => (n.type === 'step' && n.data.page ? { ...n.data, page: { ...n.data.page, site: ids.get(n.data.page.site!) ?? n.data.page.site, parent: ids.get(n.data.page.parent!) ?? n.data.page.parent } } : n.data);
+    const copies = picked.map((n) => ({ ...n, id: ids.get(n.id)!, data: moved(n), position: { x: n.position.x + 40, y: n.position.y + 40 }, selected: true }) as AppNode);
     const inner = edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => makeEdge({
       source: ids.get(e.source)!, target: ids.get(e.target)!, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle,
       label: typeof e.label === 'string' ? e.label : '', dashed: e.data?.dashed,
@@ -341,7 +344,7 @@ function Editor() {
     const zoomFor = (ns: typeof all) => { const b = getNodesBounds(ns); return Math.min((box.width - 2 * pad.side) / b.width, (box.height - pad.side - pad.bottom) / b.height); };
     if (zoomFor(all) >= READABLE) return void rf.fitView({ ...FIT, duration });
     const byId = new Map(all.map((n) => [n.id, n]));
-    const ordered = feedOrder(rf.getNodes() as AppNode[], rf.getEdges() as AppEdge[]).map((id) => byId.get(id)!).filter(Boolean);
+    const ordered = feedOrder(rf.getNodes() as AppNode[], live.current.edges).map((id) => byId.get(id)!).filter(Boolean); // the arrows, not the tree lines drawn with them
     let k = Math.min(3, ordered.length);
     while (k < ordered.length && zoomFor(ordered.slice(0, k + 1)) >= READABLE) k++;
     rf.fitView({ ...FIT, duration, nodes: ordered.slice(0, k).map((n) => ({ id: n.id })) });
@@ -382,23 +385,54 @@ function Editor() {
   const patchData = useCallback((id: string, patch: Partial<StepData> | Partial<DecisionData> | Partial<LaneData> | Partial<NoteData>) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
 
-  // The site board: a page card opens into its website, edited through patchData so undo covers it.
+  /*
+   * The site board: a view of the page cards of one site (site.step is its home). It edits the same cards as the map,
+   * through the same updates, so undo and the shared map cover it.
+   */
   const [site, setSite] = useState<SiteView | null>(null);
   const siteAsk = useRef<HTMLInputElement>(null);
-  const siteStep = site ? nodes.find((n): n is StepNode => n.id === site.step && n.type === 'step' && hasSections(n.data.kind)) : undefined;
+  const siteStep = site ? nodes.find((n) => n.id === site.step && isPage(n)) : undefined;
   useEffect(() => { if (site && !siteStep) setSite(null); }, [site, siteStep]);
   useEffect(() => { if (view !== 'map') setSite(null); }, [view]);
   // The Plan lies over the canvas: nothing stays selected behind it (no panel, no "Writing" tag in the bar).
   useEffect(() => { if (view === 'plan') select(null); }, [view, select]);
-  // "Back to the journey" returns to the view the site was opened from: the Feed stays the Feed.
-  const siteFrom = useRef<View>('map');
-  const openSite = (id: string) => { onPeekLeave(); siteFrom.current = view; setView('map'); setSite({ step: id, page: null, picker: false }); };
+  // "Back to the journey" returns to the view the site was opened from, on the page it was opened from.
+  const siteFrom = useRef<{ view: View; id: string }>({ view: 'map', id: '' });
+  /** Any page of a site opens its board, on that page; `page` opens it on another one (a standard page from a card's chip). */
+  const openSite = useCallback((id: string, page?: string) => {
+    const home = sitePages(live.current.nodes, id)[0]?.node.id;
+    if (!home) return;
+    onPeekLeave();
+    siteFrom.current = { view, id };
+    setView('map');
+    setSite({ step: home, page: page ?? (id === home ? null : id), picker: false });
+  }, [view]);
   const closeSite = () => {
-    const id = site?.step;
+    const { view: from, id } = siteFrom.current;
     setSite(null);
-    if (!id) return;
-    if (siteFrom.current === 'feed') { setView('feed'); setActive(id); setFocusReq({ id, at: Date.now() }); }
+    if (!nodes.some((n) => n.id === id)) return;
+    if (from === 'feed') { setView('feed'); setActive(id); setFocusReq({ id, at: Date.now() }); }
     else setTimeout(() => focus(id), 60);
+  };
+  /** A page added on the site board is a card on the map, under its parent; a library kind arrives with its sections in the site's industry words. */
+  const addSitePage = (parentId: string, kind?: string) => {
+    const ns = live.current.nodes;
+    const lp = kind ? libraryPage(kind as Parameters<typeof libraryPage>[0], sitePages(ns, parentId)[0]?.node.data.site?.industry) : undefined;
+    const id = crypto.randomUUID().slice(0, 8);
+    const next = addPage(ns, parentId, id, { title: lp?.title ?? 'New page', kind, sections: lp?.sections });
+    if (!next) { flash('A site holds 60 pages at most.'); return null; }
+    setNodes(next);
+    return id;
+  };
+  const removeNode = (id: string) => {
+    setNodes((ns) => unhook(ns.filter((n) => n.id !== id), ns.filter((n) => n.id === id)));
+    setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
+  };
+  /** A whole site from the library, or from Claude's plan: its pages land on the map as cards. */
+  const applySite = (next: { nodes: AppNode[]; edges: AppEdge[] } | null) => {
+    if (!next) return;
+    setNodes(untangle(next.nodes));
+    setEdges(next.edges);
   };
 
   const addNode = (node: Omit<AppNode, 'id' | 'position'>) => {
@@ -421,7 +455,7 @@ function Editor() {
     setEdges(next.edges);
     setFocusReq({ id: nid, at: Date.now() });
   }, [rf, nodes, edges, setEdges, setNodes]);
-  const cardActions = useMemo(() => ({ addNextEmail }), [addNextEmail]);
+  const cardActions = useMemo(() => ({ addNextEmail, openSite }), [addNextEmail, openSite]);
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
@@ -659,14 +693,15 @@ function Editor() {
     }
   };
 
-  // Claude plans the website behind the open page card.
+  // Claude plans the site that is open: its pages land on the map as cards.
   const runSite = async (prompt: string) => {
     if (!site || needKey() || busy) return false;
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'site' });
     try {
-      patchData(site.step, { site: await drawSite(doc(), site.step, prompt, ctrl.signal) });
+      const plan = await drawSite(doc(), site.step, prompt, ctrl.signal);
+      applySite(planSite(live.current.nodes, live.current.edges, site.step, plan));
       flash('Site planned: undo brings the previous one back');
       return true;
     } catch (err) {
@@ -767,6 +802,24 @@ function Editor() {
       };
     });
     shownEdges.sort((a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id)));
+    /*
+     * Tree lines: a thin dotted connector from each page of a site to the page it hangs from, where no arrow already
+     * joins the two. Derived on every draw, so never stored, picked, deleted or simulated. Pages stacked in a column
+     * beside their parent are reached from its side, pages in a row from below (or above): the way the map is laid out.
+     */
+    const mid = new Map(nodes.map((n) => { const z = sizeOf(n); return [n.id, { x: n.position.x + z.w / 2, y: n.position.y + z.h / 2 }]; }));
+    const links = treeLinks(nodes, edges);
+    const treeLines = links.map(({ source, target }) => {
+      const a = mid.get(source)!, b = mid.get(target)!;
+      const kids = links.filter((l) => l.source === source).map((l) => mid.get(l.target)!);
+      const spread = (k: 'x' | 'y') => Math.max(...kids.map((p) => p[k])) - Math.min(...kids.map((p) => p[k]));
+      const column = kids.length > 1 ? spread('y') > spread('x') : Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+      const [sourceHandle, targetHandle] = column ? (b.x >= a.x ? ['r', 'l'] : ['l', 'r']) : b.y >= a.y ? ['b', 't'] : ['t', 'b'];
+      return {
+        id: `tree-${source}-${target}`, source, target, sourceHandle, targetHandle, type: 'smoothstep', className: 'tree', data: { dashed: false },
+        selectable: false, focusable: false, deletable: false, reconnectable: false, interactionWidth: 0, pathOptions: { borderRadius: 14 },
+      };
+    });
     const hide = (n: AppNode) => ((n.type === 'lane' && !display.lanes) || (n.type === 'note' && !display.notes) ? { ...n, hidden: true } : n);
     const total = order.length;
     const spoken = (n: AppNode): AppNode => {
@@ -782,7 +835,7 @@ function Editor() {
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
-    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges };
+    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: [...treeLines, ...shownEdges] };
   }, [focusId, nodes, edges, display, order, orderMap]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
@@ -979,6 +1032,14 @@ function Editor() {
               <ReactFlow
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgesFocusable={false}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
+                onNodesDelete={(gone) => {
+                  // Pages left behind keep a place: under the page above the deleted one, or on their own when a home goes.
+                  const ids = new Set(gone.map((g) => g.id));
+                  const freed = live.current.nodes.filter((n) => n.type === 'step' && !ids.has(n.id) && ids.has(n.data.page?.site ?? '')).length;
+                  setNodes((ns) => unhook(ns, gone));
+                  const std = gone.some((g) => g.type === 'step' && g.data.site?.standard?.length);
+                  if (freed) flash(`That page was a site's home: its ${freed === 1 ? 'page stays, on its own' : `${freed} pages stay, each on its own`}${std ? ', and its standard pages went with it' : ''}. Undo brings the site back.`, 6000);
+                }}
                 onNodeClick={(_, n) => { onPeekLeave(); if (n.type === 'step') keepInView(n.id); }}
                 onNodeDoubleClick={(_, n) => {
                   if (n.type === 'step' && hasSections(n.data.kind)) openSite(n.id);
@@ -995,6 +1056,7 @@ function Editor() {
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
+                <SiteOutlines nodes={nodes} onOpen={openSite} />
                 {display.minimap && (
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)"
                     nodeColor={(n) => (n.type === 'step' || n.type === 'lane' ? COLORS[(n.data as { color: Color }).color] : 'var(--muted)')} />
@@ -1128,7 +1190,8 @@ function Editor() {
           )}
 
           {site && siteStep && (
-            <SiteBoard step={siteStep} view={site} setView={setSite} onData={(patch) => patchData(siteStep.id, patch)} onBack={closeSite}
+            <SiteBoard nodes={nodes} view={site} setView={setSite} onData={patchData} onBack={closeSite}
+              onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
               onAsk={runSite} onStop={stop} busy={busy?.kind === 'site'} askRef={siteAsk}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
@@ -1336,6 +1399,15 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
     if (taken.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
     taken.push(box);
     names.push({ id: n.id, left, top, label, color: COLORS[n.data.color] });
+  }
+  // A site's name floats the same way, just above its outline (its own tab is too small to read from here).
+  for (const s of siteBoxes(nodes)) {
+    const left = s.x * zoom + x + 6;
+    const top = s.y * zoom + y - 26;
+    const box = { l: left, t: top, r: left + Math.min(240, s.name.length * 7.4 + 26), b: top + 24 };
+    if (taken.some((o) => box.l < o.r && o.l < box.r && box.t < o.b && o.t < box.b)) continue;
+    taken.push(box);
+    names.push({ id: `site-${s.id}`, left, top, label: s.name, color: COLORS.gray });
   }
   return (
     <div className="group-names" aria-hidden="true">

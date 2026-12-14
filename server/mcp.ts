@@ -5,12 +5,12 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import {
-  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, planToSite, treeOrder, withRootSections, wordsOf,
+  FIELDS, KIND_COLOR, KIND_KEYS, COLORS, NOTE_COLORS, SECTION_NAMES, SECTION_TYPES, UTILITY_NAMES, hasSections, makeEdge, sitePages, toSections, unhook, wordsOf,
   type AppNode, type Color, type Kind, type MapDoc, type NoteColor, type Section, type SectionType, type StepData,
 } from '../src/model.ts';
 import { NICHES, compact, type Niche } from '../src/model.ts';
 import { planLines } from '../src/planText.ts';
-import { arrange, feedOrder, untangle } from '../src/flow.ts';
+import { arrange, feedOrder, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { readStore, writeStore } from './store.ts';
@@ -39,7 +39,10 @@ function describe(doc: MapDoc) {
     const d = (n as Extract<AppNode, { type: 'step' }>).data;
     const p = platformOf(d);
     const words = wordsOf(d);
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.site ? `, website of ${d.site.pages.length} page${d.site.pages.length > 1 ? 's' : ''} (get_site)` : ''}`;
+    // Every page of a site is a card: say whose home this is, or which site it belongs to.
+    const site = sitePages(doc.nodes, id);
+    const where = site.length < 2 ? '' : site[0].node.id === id ? `, home of a website of ${site.length} pages (get_site)` : `, a page of the website "${site[0].node.data.label}" [${site[0].node.id}]`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${where}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const arrows = doc.edges.map((e) => `${name(e.source)} [${e.source}] -> ${name(e.target)} [${e.target}]${e.label ? ` (${e.label})` : ''}${e.data?.dashed ? ' (loop back)' : ''}`);
@@ -115,7 +118,7 @@ server.registerTool('add_step', {
   if (description) data.note = description;
   if (platform) data.platform = platform;
   if (content) data.body = content;
-  if (sections?.length && hasSections(kind)) data.site = withRootSections(undefined, label, sections);
+  if (sections?.length && hasSections(kind)) data.sections = toSections(sections);
   doc.nodes.push({ id, type: 'step', position: place(doc, after), data });
   if (after) doc.edges.push(makeEdge({ source: after, target: id, sourceHandle: 'r', targetHandle: 'l' }));
   return { doc, note: `Added "${label}" with id ${id}.` };
@@ -135,14 +138,15 @@ server.registerTool('add_decision', {
 }));
 
 server.registerTool('update_step', {
-  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Read the forecast back with get_map.',
+  description: 'Change a card: its title, description, type, platform, color, a page\'s sections, what fires when someone gets there, or its reach (what it brings in by itself over the plan\'s window: an ad\'s budget, the posts published, the people a list reaches). Every page of a site is a card, so this works on each of them. Read the forecast back with get_map.',
   inputSchema: z.object({
     id: z.string(), label: z.string().optional(), description: z.string().optional(), kind: kinds.optional(),
     platform: z.string().optional().describe('A platform id, or "none" to show no platform on the card'),
     color: z.enum(Object.keys(COLORS) as [Color, ...Color[]]).optional(),
-    sections: z.array(sectionSpec).optional().describe('For a page or form: the sections of its main page, top to bottom; [] removes them. Other pages of its website stay'),
+    sections: z.array(sectionSpec).optional().describe('For a page or form: its sections, top to bottom; [] removes them'),
     url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
     todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
+    fires: z.array(z.string().max(80)).max(8).optional().describe('What is tracked or triggered when someone gets here, one short line each, such as "Meta Pixel: Lead", "Google Ads: conversion", "CRM: save the contact", "Email sequence starts"; [] removes them'),
     reach: z.object({
       budget: z.number().min(0).optional().describe('Money spent on this step in the window'),
       cpm: z.number().positive().optional().describe('Cost per 1,000 views; leave it out to use the published figure for the platform'),
@@ -152,13 +156,13 @@ server.registerTool('update_step', {
       followers: z.number().min(0).optional().describe('Followers of the account: it picks the published views per post'),
     }).optional().describe('For an ad, posts, content, an email, a message, a community or a call: the numbers it brings people in with. The numbers given replace the ones there; {} removes them all. Never put a number the person did not give you: an empty one uses a published benchmark where there is one'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections, url, todo, reach }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, reach }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
   if (n.type !== 'step') return 'Only cards and decisions can be updated.';
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { site: withRootSections(n.data.site, label || n.data.label, sections) }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 
@@ -220,11 +224,11 @@ server.registerTool('disconnect', {
 }));
 
 server.registerTool('remove', {
-  description: 'Delete a piece and its arrows.',
+  description: 'Delete a piece and its arrows. The pages under a deleted page hang from the page above it; the pages of a deleted home stay, each on its own.',
   inputSchema: z.object({ id: z.string() }),
 }, async ({ id }) => edit((doc) => {
   if (!doc.nodes.some((n) => n.id === id)) return `No piece with id "${id}".`;
-  doc.nodes = doc.nodes.filter((n) => n.id !== id);
+  doc.nodes = unhook(doc.nodes.filter((n) => n.id !== id), doc.nodes.filter((n) => n.id === id));
   doc.edges = doc.edges.filter((e) => e.source !== id && e.target !== id);
   return { doc, note: 'Removed.' };
 }));
@@ -250,27 +254,28 @@ const sectionLines = (list: Section[], ind: string) => list.map((s, i) =>
   `${ind}${i + 1}. ${SECTION_NAMES[s.type]}: ${s.title}${s.headline ? `\n${ind}   Headline: ${s.headline}` : ''}${s.subhead ? `\n${ind}   Subhead: ${s.subhead}` : ''}${s.copy ? `\n${ind}   Copy: ${s.copy.replace(/\s+/g, ' ')}` : ''}${s.visual ? `\n${ind}   Visual: ${s.visual}` : ''}${s.cta ? `\n${ind}   Button: "${s.cta.text}"${s.cta.to ? ` -> ${s.cta.to}` : ''}` : ''}`);
 
 server.registerTool('get_site', {
-  description: 'Read the website behind a page or form card: its pages as a tree (ids, titles, goals) and each page\'s sections top to bottom with their copy, plus the standard pages (404, privacy, cookies, terms).',
-  inputSchema: z.object({ stepId: z.string().describe('Id of the page or form card, from get_map') }),
+  description: 'Read the website a page or form card belongs to: its pages as a tree, with each page\'s goal, what fires there and its sections top to bottom with their copy, plus the standard pages (404, privacy, cookies, terms). Every page is a card on the map: its id works with update_step, write_content, add_comment and connect.',
+  inputSchema: z.object({ stepId: z.string().describe('Id of any page or form card of the site, from get_map') }),
 }, async ({ stepId }) => {
-  const n = readStore().doc.nodes.find((x) => x.id === stepId);
-  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return fail(`No page or form card with id "${stepId}". Call get_map for the ids.`);
-  const site = n.data.site;
-  if (!site) return text(`"${n.data.label}" has no website yet: plan one with plan_site.`);
-  const tree = treeOrder(site).flatMap(({ page, depth }) => {
+  const site = sitePages(readStore().doc.nodes, stepId);
+  if (!site.length) return fail(`No page or form card with id "${stepId}". Call get_map for the ids.`);
+  const home = site[0].node;
+  const std = (home.data.site?.standard ?? []).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
+  if (site.length === 1 && !home.data.sections?.length && !std.length) return text(`"${home.data.label}" is a page on its own with no sections yet: plan its site with plan_site, or start it from the library with start_site.`);
+  const tree = site.flatMap(({ node, depth }) => {
     const ind = '  '.repeat(depth);
-    return [`${ind}- [${page.id}] ${depth ? page.title : n.data.label}${page.kind ? ` (${page.kind})` : ''}${page.goal ? `. Goal: ${page.goal}` : ''}`, ...sectionLines(page.sections, `${ind}    `)];
+    const d = node.data;
+    return [`${ind}- [${node.id}] ${d.label}${d.page?.kind ? ` (${d.page.kind})` : ''}${d.note ? `. Goal: ${d.note}` : ''}${d.fires?.length ? `. Fires: ${d.fires.join('; ')}` : ''}`, ...sectionLines(d.sections ?? [], `${ind}    `)];
   });
-  const std = site.pages.filter((p) => p.utility).flatMap((p) => [`- [${p.id}] ${UTILITY_NAMES[p.utility!]}: ${p.title}`, ...sectionLines(p.sections, '    ')]);
-  return text(`Website of "${n.data.label}", ${site.pages.length} page${site.pages.length > 1 ? 's' : ''}. The first page is the card itself.${libraryBrief(site) ? ` ${libraryBrief(site)}` : ''}\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages:\n${std.join('\n')}` : ''}`);
+  return text(`Website of "${home.data.label}", ${site.length} page${site.length > 1 ? 's' : ''}, each one a card on the map. The first is the home.${libraryBrief(home.data.site) ? ` ${libraryBrief(home.data.site)}` : ''}\n\n${tree.join('\n')}${std.length ? `\n\nStandard pages (on the home, not cards):\n${std.join('\n')}` : ''}`);
 });
 
 server.registerTool('plan_site', {
-  description: 'Plan the website behind a page or form card: replaces its pages and sections (standard pages are kept). The first page is the card itself; every other page names its parent by id or title. A single landing page is one page.',
+  description: 'Plan the website a page or form card belongs to: replaces its pages and sections (standard pages are kept). The first page is the home, the card the site starts from; every other page names its parent by id or title and becomes a card of its own on the map, hanging from that parent. A page planned with the id get_site gave keeps its card and everything on it; pages left out are removed with their arrows. Join pages people move between with connect. A single landing page is one page.',
   inputSchema: z.object({
-    stepId: z.string().describe('Id of the page or form card, from get_map'),
+    stepId: z.string().describe('Id of any page or form card of the site, from get_map'),
     pages: z.array(z.object({
-      id: z.string().optional().describe('Short id (letters, digits, - or _); kept from get_site to keep a page'),
+      id: z.string().optional().describe('The card id from get_site, to keep that page; leave it out for a new page'),
       title: z.string().min(1),
       kind: z.string().optional().describe('landing, about, pricing, blog, contact...'),
       parent: z.string().optional().describe('Id or title of the parent page; empty for the first page'),
@@ -279,10 +284,10 @@ server.registerTool('plan_site', {
     })).min(1).max(60),
   }),
 }, async ({ stepId, pages }) => edit((doc) => {
-  const n = doc.nodes.find((x) => x.id === stepId);
-  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
-  n.data.site = planToSite(pages, n.data.site);
-  return { doc, note: `Website of "${n.data.label}" planned: ${n.data.site?.pages.length ?? 0} pages.` };
+  const home = sitePages(doc.nodes, stepId)[0]?.node;
+  const out = home && planSite(doc.nodes, doc.edges, home.id, pages);
+  if (!out) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
+  return { doc: { ...doc, ...out }, note: `Website of "${home.data.label}" planned: ${sitePages(out.nodes, home.id).length} pages, each a card on the map.` };
 }));
 
 server.registerTool('list_library', {
@@ -296,17 +301,17 @@ server.registerTool('list_library', {
 });
 
 server.registerTool('start_site', {
-  description: 'Start the website behind a page or form card from the library: a project type and an industry give its pages and their sections. Replaces its pages (standard pages are kept; the person can undo in the app). The first page is the card itself.',
+  description: 'Start the website a page or form card belongs to from the library: a project type and an industry give its pages and their sections. Replaces its pages (standard pages are kept; the person can undo in the app). The first page is the home; every other page becomes a card of its own on the map. A funnel (every project type but website) comes with its pages already joined by arrows in the order people meet them.',
   inputSchema: z.object({
-    stepId: z.string().describe('Id of the page or form card, from get_map'),
+    stepId: z.string().describe('Id of any page or form card of the site, from get_map'),
     project: z.enum(PROJECT_IDS as unknown as [ProjectId, ...ProjectId[]]).describe('Project type, from list_library'),
     industry: z.enum(INDUSTRY_IDS as unknown as [IndustryId, ...IndustryId[]]).optional().describe('Industry, from list_library; general when left out'),
   }),
 }, async ({ stepId, project, industry = 'general' }) => edit((doc) => {
-  const n = doc.nodes.find((x) => x.id === stepId);
-  if (!n || n.type !== 'step' || !hasSections(n.data.kind)) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
-  n.data.site = buildSite(project, industry, n.data.label, n.data.site);
-  return { doc, note: `Website of "${n.data.label}" started from the library (${PROJECTS[project].label}, ${INDUSTRIES[industry].label}): ${n.data.site?.pages.length ?? 0} pages. Read it with get_site.` };
+  const home = sitePages(doc.nodes, stepId)[0]?.node;
+  const out = home && buildSite(doc.nodes, doc.edges, home.id, project, industry);
+  if (!out) return `No page or form card with id "${stepId}". Call get_map for the ids.`;
+  return { doc: { ...doc, ...out }, note: `Website of "${home.data.label}" started from the library (${PROJECTS[project].label}, ${INDUSTRIES[industry].label}): ${sitePages(out.nodes, home.id).length} pages, each a card on the map. Read it with get_site.` };
 }));
 
 await server.connect(new StdioServerTransport());

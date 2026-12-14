@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
 import { feedOrder } from './flow.ts';
 import { toPrompt } from './prompt.ts';
-import { withRootSections } from './model.ts';
+import { makeEdge, toSections, type AppNode, type StepNode } from './model.ts';
+
+const flow = () => {
+  const doc = TEMPLATES.find((t) => t.id === 'flow')!.build();
+  return { doc, landing: doc.nodes.find((n): n is StepNode => n.type === 'step' && n.data.label === 'Landing page')! };
+};
 
 test('the build prompt lists the pages in reading order, with their sections, and the journey as context', () => {
-  const doc = TEMPLATES.find((t) => t.id === 'flow')!.build();
-  const landing = doc.nodes.find((n) => n.type === 'step' && n.data.label === 'Landing page')!;
-  if (landing.type === 'step') landing.data.site = withRootSections(undefined, 'Landing page', [{ title: 'Hero' }, { title: 'What you get' }, { title: 'FAQ' }]);
+  const { doc, landing } = flow();
+  landing.data.sections = toSections([{ title: 'Hero' }, { title: 'What you get' }, { title: 'FAQ' }]);
   const prompt = toPrompt(doc, feedOrder(doc.nodes, doc.edges))!;
   assert.ok(prompt.startsWith('Build the pages of "Pre-launch growth engine"'));
   assert.match(prompt, /### 1\. Landing page[\s\S]*- Hero\n- Features: What you get\n- FAQ/);
@@ -16,24 +20,30 @@ test('the build prompt lists the pages in reading order, with their sections, an
   assert.match(prompt, /## The rest of the journey[\s\S]*Decision "Qualified\?": .*\(if yes\)/);
 });
 
-test('the build prompt carries the whole website of a page: every page as a tree, sections with copy and buttons, standard pages last', () => {
-  const doc = TEMPLATES.find((t) => t.id === 'flow')!.build();
-  const landing = doc.nodes.find((n) => n.type === 'step' && n.data.label === 'Landing page')!;
-  if (landing.type !== 'step') throw new Error('no landing page');
-  landing.data.site = { pages: [
-    { id: 'home', title: 'Landing page', parentId: null, goal: 'Get people on the waiting list', sections: [
-      { id: 'a', type: 'hero', title: 'The promise', copy: 'Plan your launch in one sitting.', visual: 'Screenshot of the map', cta: { text: 'See pricing', to: 'pricing' } },
-    ] },
-    { id: 'pricing', title: 'Pricing', kind: 'pricing', parentId: 'home', sections: [{ id: 'b', type: 'pricing', title: 'Plans', cta: { text: 'Docs', to: 'https://example.com/docs' } }] },
-    { id: 'faq', title: 'Pricing FAQ', parentId: 'pricing', sections: [{ id: 'c', type: 'faq', title: 'FAQ' }] },
-    { id: 'priv', title: 'Privacy policy', parentId: null, utility: 'privacy', sections: [{ id: 'd', type: 'custom', title: 'Your rights' }] },
-  ] };
+test('the build prompt reads a site from its cards: the tree on the home, every page its own entry, buttons by page name, what fires, standard pages', () => {
+  const { doc, landing } = flow();
+  const page = (id: string, label: string, data: Partial<StepNode['data']>): AppNode => ({ id, type: 'step', position: { x: landing.position.x, y: landing.position.y + 400 }, data: { label, kind: 'page', color: 'yellow', ...data } });
+  Object.assign(landing.data, {
+    sections: [{ id: 'a', type: 'hero', title: 'The promise', copy: 'Plan your launch in one sitting.', visual: 'Screenshot of the map', cta: { text: 'See pricing', to: 'pricing' } },
+      { id: 'z', type: 'footer', title: 'Footer', cta: { text: 'Privacy', to: 'priv' } }],
+    site: { standard: [{ id: 'priv', utility: 'privacy', title: 'Privacy policy', sections: [{ id: 'd', type: 'custom', title: 'Your rights' }] }] },
+  });
+  doc.nodes.push(
+    page('pricing', 'Pricing', { page: { site: landing.id, kind: 'pricing' }, sections: [{ id: 'b', type: 'pricing', title: 'Plans', cta: { text: 'Docs', to: 'https://example.com/docs' } }] }),
+    page('faq', 'Pricing FAQ', { page: { site: landing.id, parent: 'pricing' }, sections: [{ id: 'c', type: 'faq', title: 'FAQ' }] }),
+    page('ty', 'Thank-you page', { page: { site: landing.id, kind: 'thank-you' }, fires: ['Meta Pixel: Lead', 'CRM: save the contact'], sections: [{ id: 'e', type: 'hero', title: 'Thank you', cta: { text: 'Back', to: landing.id } }] }),
+  );
+  doc.edges.push(makeEdge({ source: landing.id, target: 'ty' }));
   const prompt = toPrompt(doc, feedOrder(doc.nodes, doc.edges))!;
-  assert.match(prompt, /What this page must get done: Get people on the waiting list/);
   assert.match(prompt, /- Hero: The promise\n {2}Copy: Plan your launch in one sitting\.\n {2}Visual: Screenshot of the map\n {2}Button: "See pricing" → the Pricing page/);
-  assert.match(prompt, /Other pages of this website[^\n]*\n- Pricing \(pricing\)\n {2}- Pricing: Plans\n {4}Button: "Docs" → https:\/\/example\.com\/docs\n {2}- Pricing FAQ\n {4}- FAQ/);
+  assert.match(prompt, /Button: "Privacy" → the Privacy policy page/);
+  assert.match(prompt, /Pages of this website[^\n]*\n- Pricing \(pricing\)\n {2}- Pricing FAQ\n- Thank-you page \(thank-you\)/);
   assert.match(prompt, /Standard pages of this website:\n- Privacy: Privacy policy\n {2}- Custom: Your rights/);
-  assert.ok(prompt.indexOf('Standard pages') > prompt.indexOf('Pricing FAQ'), 'standard pages come after the tree');
+  assert.match(prompt, /### \d+\. Pricing\nA page of the website "Landing page"\.\nSections, top to bottom:\n- Pricing: Plans\n {2}Button: "Docs" → https:\/\/example\.com\/docs/);
+  assert.match(prompt, /### \d+\. Pricing FAQ\nA page of the website "Landing page", under "Pricing"\./);
+  assert.match(prompt, /### \d+\. Thank-you page\nA page of the website "Landing page"\.\nVisitors arrive from: Landing page\n[\s\S]*Button: "Back" → the Landing page page\n[\s\S]*When someone gets here, this is tracked or triggered:\n- Meta Pixel: Lead\n- CRM: save the contact/);
+  assert.ok(prompt.indexOf('Standard pages') > prompt.indexOf('- Thank-you page (thank-you)'), 'standard pages come after the tree');
+  assert.equal(prompt.includes('## The rest of the journey') && prompt.slice(prompt.indexOf('## The rest of the journey')).includes('Pricing FAQ'), false, 'a page of a site is a page to build, not context');
 });
 
 test('the build prompt carries the plan\'s audience and strategy', () => {

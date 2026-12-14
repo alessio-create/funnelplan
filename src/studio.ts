@@ -1,6 +1,6 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, planToSite, rootSections, siteRoot, stepText, treeOrder, withRootSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type Site, type StepData, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
-import { emailChain, estimateHeight, feedOrder, layout } from './flow.ts';
+import { emailChain, estimateHeight, feedOrder, layout, type PagePlan } from './flow.ts';
 import { libraryBrief } from './library.ts';
 import { planLines } from './planText.ts';
 
@@ -139,7 +139,7 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
     // Sized like the cards will be, so a map drawn by Claude opens with no card on top of another.
     clean.map((n) => (n.kind === 'decision' ? { id: n.id, w: 132, h: 132 } : {
       id: n.id, w: 264,
-      h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, site: withRootSections(undefined, '', aiSections(n.sections)) } }),
+      h: estimateHeight({ id: n.id, type: 'step', position: { x: 0, y: 0 }, data: { label: String(n.label ?? ''), kind: n.kind as Kind, color: 'gray', note: String(n.description ?? '') || undefined, sections: toSections(aiSections(n.sections)) } }),
     })),
     edgesIn.map((e) => ({ source: e.source, target: e.target, dashed: !!e.dashed })),
   );
@@ -157,7 +157,7 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
       data: {
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
-        site: hasSections(kind) && aiSections(n.sections).length ? withRootSections(prevData?.site, label, aiSections(n.sections)) : prevData?.site,
+        sections: hasSections(kind) && aiSections(n.sections).length ? toSections(aiSections(n.sections)) : prevData?.sections,
       },
     };
   });
@@ -182,7 +182,7 @@ function mapForPrompt(doc: MapDoc) {
       const n = byId.get(id)!;
       return n.type === 'decision'
         ? { id, label: n.data.label, kind: 'decision', description: '', platform: '', sections: [] }
-        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: rootSections((n as StepNode).data).map((x) => ({ type: x.type, title: x.title })) };
+        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: ((n as StepNode).data.sections ?? []).map((x) => ({ type: x.type, title: x.title })) };
     }),
     edges: doc.edges.map((e) => ({ source: e.source, target: e.target, label: typeof e.label === 'string' ? e.label : '', dashed: !!e.data?.dashed })),
   });
@@ -279,7 +279,7 @@ export function writeRequest(doc: MapDoc, stepId: string, instruction: string, o
     return `${chain.indexOf(x) + 1}. "${e.data.label}"${e.data.fields?.subject ? `, subject "${e.data.fields.subject}"` : ''}${e.data.body ? `: ${clip(e.data.body.replace(/\s+/g, ' '), 200)}` : ''}`;
   }).join('\n')}` : '';
   const landing = d.kind === 'ad' ? pageAfter(doc, stepId) : null;
-  const sec = opts.section ? rootSections(d).find((s) => s.id === opts.section) : undefined;
+  const sec = opts.section ? (d.sections ?? []).find((s) => s.id === opts.section) : undefined;
   if (opts.section && !sec) throw new StudioError('That section is gone. Pick another one.');
   const page = hasSections(d.kind) && !sec;
   const secWords = sec && [sec.headline && `Headline: ${sec.headline}`, sec.subhead && `Subhead: ${sec.subhead}`, sec.cta?.text && `Button: ${sec.cta.text}`, sec.copy].filter(Boolean).join('\n');
@@ -288,8 +288,8 @@ export function writeRequest(doc: MapDoc, stepId: string, instruction: string, o
     `The map:\n${mapForPrompt(doc)}`,
     sec ? `Write the "${sec.title || SECTION_NAMES[sec.type]}" block (${sec.type}) of the page "${d.label}".${d.note ? ` What the page does: ${d.note}` : ''}`
       : `Write the piece "${d.label}" (${d.kind}).${d.note ? ` What happens here: ${d.note}` : ''}`,
-    page ? `Its sections, top to bottom (id | type | name):\n${rootSections(d).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
-    sec ? `The page's other blocks: ${rootSections(d).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
+    page ? `Its sections, top to bottom (id | type | name):\n${(d.sections ?? []).map((s) => `${s.id} | ${s.type} | ${s.title}`).join('\n') || '(none yet: plan 3 to 7, types from: ' + SECTION_TYPES.join(', ') + ')'}` : '',
+    sec ? `The page's other blocks: ${(d.sections ?? []).filter((s) => s !== sec).map((s) => `${s.title}${s.headline ? ` ("${s.headline}")` : ''}`).join(', ') || 'none'}.` : '',
     before.length ? `Just before it, people see:\n${before.join('\n')}` : '',
     after.length ? `Next they go to:\n${after.join('\n')}` : '',
     sequence,
@@ -313,7 +313,7 @@ function pageAfter(doc: MapDoc, id: string): { label: string; headline?: string 
     level.forEach((x) => seen.add(x));
     for (const x of level) {
       const n = doc.nodes.find((m) => m.id === x);
-      if (n?.type === 'step' && hasSections(n.data.kind)) return { label: n.data.label, headline: rootSections(n.data).find((s) => s.headline)?.headline };
+      if (n?.type === 'step' && hasSections(n.data.kind)) return { label: n.data.label, headline: n.data.sections?.find((s) => s.headline)?.headline };
     }
   }
   return null;
@@ -350,9 +350,7 @@ const sectionPatch = (s: Section, text: string): Section => {
  */
 export function parseDraft(d: StepData, text: string, section?: string): Partial<StepData> {
   if (section || hasSections(d.kind)) {
-    const site = d.site ?? { pages: [{ id: 'home', title: d.label, parentId: null, sections: [] }] };
-    const root = siteRoot(site)!;
-    let sections = root.sections;
+    let sections = d.sections ?? [];
     if (section) sections = sections.map((s) => (s.id === section ? sectionPatch(s, text) : s));
     else {
       const blocks = text.split(/^##\s+/m).slice(1);
@@ -368,7 +366,7 @@ export function parseDraft(d: StepData, text: string, section?: string): Partial
         }
       }
     }
-    return { site: { ...site, pages: site.pages.map((p) => (p === root ? { ...p, sections } : p)) } };
+    return { sections };
   }
   const keys = (FIELDS[d.kind] ?? []).map((f) => f.key);
   const { lines, rest } = keys.length ? head(text) : { lines: {}, rest: text.trim() };
@@ -420,13 +418,17 @@ Rules:
 - When the site was started from the library, keep to its project type and industry, and follow any note on the industry's rules.
 - Write in the language of the map.`;
 
-/** Claude plans the website behind a page card: pages as a tree, sections with their copy. Standard pages are kept. */
-export async function drawSite(doc: MapDoc, stepId: string, prompt: string, signal: AbortSignal): Promise<Site> {
-  const step = doc.nodes.find((n) => n.id === stepId);
-  if (!step || step.type !== 'step') throw new StudioError('Pick a page on the map first.');
-  const current = treeOrder(step.data.site).map(({ page }) => ({
-    id: page.id, title: page.title, kind: page.kind ?? '', parent: page.parentId ?? '', goal: page.goal ?? '',
-    sections: page.sections.map((s) => ({ type: s.type, title: s.title, copy: s.copy ?? '' })),
+/**
+ * Claude plans the site a page belongs to: its pages as a tree, sections with their copy. The answer is a plan;
+ * `planSite` (flow.ts) lays it on the map, every page a card. Standard pages are kept.
+ */
+export async function drawSite(doc: MapDoc, stepId: string, prompt: string, signal: AbortSignal): Promise<PagePlan[]> {
+  const site = sitePages(doc.nodes, stepId).map((p) => p.node);
+  const step = site[0];
+  if (!step) throw new StudioError('Pick a page on the map first.');
+  const current = site.map((n, i) => ({
+    id: n.id, title: n.data.label, kind: n.data.page?.kind ?? '', parent: i ? n.data.page?.parent ?? step.id : '', goal: n.data.note ?? '',
+    sections: (n.data.sections ?? []).map((s) => ({ type: s.type, title: s.title, copy: s.copy ?? '' })),
   }));
   const parts = [
     `The map:\n${mapForPrompt(doc)}`,
@@ -434,16 +436,15 @@ export async function drawSite(doc: MapDoc, stepId: string, prompt: string, sign
     doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
     doc.topic ? `Topic: ${doc.topic}` : '',
     libraryBrief(step.data.site) ? `Started from the library. ${libraryBrief(step.data.site)}` : '',
-    current.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : '',
+    current.length > 1 || current[0].sections.length ? `The website as planned so far (keep the ids of the pages you keep):\n${JSON.stringify(current)}` : '',
     `What the person wants: ${prompt}`,
   ].filter(Boolean);
   const out = await ask({ system: SITE_SYSTEM, prompt: parts.join('\n\n'), schema: SITE_SCHEMA }, signal, () => {});
   let plan = (out.structured as { pages?: unknown } | undefined)?.pages;
   if (!Array.isArray(plan)) { try { plan = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)).pages; } catch { plan = null; } }
   const pages = Array.isArray(plan) ? plan.filter((p) => p && typeof p === 'object' && typeof p.title === 'string' && p.title.trim()).slice(0, 60) : [];
-  const site = pages.length ? planToSite(pages.map((p) => ({ ...p, sections: aiSections(p.sections) })), step.data.site) : undefined;
-  if (!site) throw new StudioError('Claude returned no pages. Try describing the site differently.');
-  return site;
+  if (!pages.length) throw new StudioError('Claude returned no pages. Try describing the site differently.');
+  return pages.map((p) => ({ ...p, sections: aiSections(p.sections) }));
 }
 
 const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Sitemap Studio, from its own numbers.

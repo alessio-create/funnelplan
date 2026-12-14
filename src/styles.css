@@ -697,6 +697,29 @@ textarea::-webkit-resizer { background: transparent; }
 .ghost.icon.small { padding: 0; justify-content: center; }
 /* A page's sections: on the card a quiet line, in the Feed a numbered list, in the panel one per line. */
 .card-sections { margin-top: 8px; font: 500 11px/1.5 'JetBrains Mono Variable', monospace; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A home's standard pages: one row of small chips on its card; each opens the site board on that page. */
+.card-std { margin-top: 8px; display: flex; gap: 4px; }
+.std-chip { flex: none; height: 22px; padding: 0 7px; border-radius: 6px; border: 1px solid #2a2a2a; background: var(--raise); font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.std-chip:hover { color: var(--text); border-color: var(--line-strong); }
+/* What fires here: one chip with a bolt, the first line, then how many more. The full list is in the panel. */
+.card-fires { margin-top: 10px; display: flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--raise); border: 1px solid #2a2a2a; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.card-fires span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-fires svg, .card-fires b { flex: none; }
+.card-fires b { font-weight: 500; color: var(--text); }
+.no-status .card-fires { display: none; }
+.se-todo.se-fires ol { padding-left: 0; list-style: none; }
+/* A site on the journey map: a quiet solid outline behind its page cards (a lane is dashed: drawn by hand), with its name on the top edge. */
+.react-flow__viewport-portal { z-index: -1; pointer-events: none; }
+.site-outline { position: absolute; top: 0; left: 0; border-radius: 18px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.02); pointer-events: none; }
+.site-outline-tab { position: absolute; top: -12px; left: 14px; max-width: calc(100% - 28px); display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line-strong); font-size: 12px; font-weight: 600; pointer-events: auto; }
+.site-outline-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-outline-tab .num { flex: none; margin: 0; font-weight: 500; color: var(--muted); }
+.site-outline-tab button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border: 0; border-radius: 5px; background: var(--hover); color: var(--text); font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.site-outline-tab button:hover { background: #2e2e2e; }
+.canvas.zoomed-out .site-outline-tab { visibility: hidden; } /* below 50% its name floats at a readable size, like a lane's */
+/* Tree lines: which page of a site hangs from which. Dotted and dimmer than an arrow, with no arrowhead; never picked. */
+.react-flow__edge.tree { pointer-events: none; }
+.react-flow__edge.tree .react-flow__edge-path { stroke: #6a6a6a; stroke-width: 2.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
 .feed-sections { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-wrap: wrap; gap: 6px; }
 .feed-sections li { counter-increment: s; height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); font-size: 12px; }
 .feed-sections li::before { content: counter(s); font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
@@ -1020,6 +1043,8 @@ details.lib-note p { margin: 6px 0 0; }
 .studio.docked { left: auto; right: 20px; bottom: 76px; transform: none; width: min(620px, calc(100% - 40px)); }
 .main.has-detail .studio.docked { left: auto; right: 400px; width: min(620px, calc(100% - 420px)); }
 .studio.docked.folded { bottom: 20px; width: auto; height: 46px; padding: 0 12px 0 14px; gap: 9px; border-radius: 23px; cursor: pointer; }
+/* The panel-open rule above sets a width with one more class: say again that a folded pill is only as wide as its words. */
+.main.has-detail .studio.docked.folded { width: auto; }
 .studio.folded:hover { border-color: #4a4a4a; }
 .studio.folded > :not(.studio-icon):not(.ask-label):not(kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; pointer-events: none; }
 .ask-label { font-size: 13.5px; font-weight: 550; white-space: nowrap; }

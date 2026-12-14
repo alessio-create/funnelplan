@@ -180,7 +180,7 @@ The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfac
 - White is the selection and action color; accents live only in small icon chips.
 - Mono type for numbers, counts and labels; Inter for everything people read and write.
 - Depth by shade, not shadow; shadows only on things that float above the canvas.
-- Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
+- Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names and site names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
 - Every number says where it comes from: yours, a published source (a small tag that opens the figure) or an example in amber.
 - A steady camera: opening or closing the side panel keeps your zoom and slides the view by half the panel; only a map shown whole is fitted again.
 
@@ -246,7 +246,7 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 
 A full-height app shell: a 54px top bar on a three-column grid (map menu left, views centered, output right; the right side keeps the width it needs and the views give way to it), the canvas filling the rest, a 380px detail panel docked right when a step or an arrow is selected (decisions, lanes and notes never open it). The floating bar sits 20px above the bottom, centered on the visible canvas; nothing floats on the left, so no card is ever covered there. On the map and the site board the Claude bar is an "Ask Claude" pill 20px from the bottom right that opens above itself (max 620px wide); in the Feed it floats 20px above the bottom, centered (max 760px wide). Fits measure the floating bar and keep every card above it. The minimap hides below 720px window height.
 
-Spacing runs on small steps: 2px between bar tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left. The Plan is a centered column too (max 840px), laid over the canvas so the map keeps its zoom behind it.
+Spacing runs on small steps: 2px between bar tools, 6 to 8px between chips and buttons, 10px inside cards and lists, 14px between panel sections, 20px panel side padding. The Feed reads as a centered column (max 780px) with a 40px step rail on its left. The Plan is a centered column too (max 840px), laid over the canvas so the map keeps its zoom behind it.
 
 Cards are a fixed 264px wide (decisions 132px square); the layout engine lays them out left-to-right or top-to-bottom and pushes overlaps apart, so every card stays fully visible.
 
@@ -288,10 +288,20 @@ A Raised Graphite track with a 3px inset; the active segment fills Hover Graphit
 The step card is the product. 264px wide, Card Charcoal, 1px Hairline, 12px radius, padding 14px 15px 12px. Anatomy, top to bottom:
 1. **Head row:** a 32px icon chip (accent tint), then the name block (Title, and a 12px Ink Muted kind line "Type · Platform"), then a mono step tag (`01`) with a hairline border.
 2. **Description:** Body Small, Ink Muted, 3 lines max.
-3. **Latest comment:** a Raised Graphite strip with an 18px avatar (Y for you, C for Claude), 2 lines max, `+N` for more.
-4. **Meta chips:** 22px status chips in mono: "N words" (Written Green tint), "To write" (dashed), comment count, rate.
+3. **Sections** (a page or form): its section names on one mono line, two lines max.
+4. **Standard pages** (a site's home): one row of 22px mono chips (404, Privacy, Cookies, Terms); a chip opens the site board on that page.
+5. **Latest comment:** a Raised Graphite strip with an 18px avatar (Y for you, C for Claude), 2 lines max, `+N` for more.
+6. **What fires:** one 22px mono chip with a bolt: the first line, cut with an ellipsis, then `+N`. Grey, like every status chip: it is a note, not a state.
+7. **Meta chips:** 22px status chips in mono: "N words" (Written Green tint), "To write" (dashed), comment count, rate.
 
 States: hover brightens the border to #3a3a3a; selected is a Selection White border plus the selection ring; done shows a filled check chip and a struck-through title. Email cards show a round 26px "+" on their right edge on hover, to add the next email of the sequence. The **Start** card is a mini card: chip and title only.
+
+### Sites on the map (one map)
+Every page of a site is a step card on the journey map, joined to the ads and emails around it by ordinary arrows. Nothing about a site lives in a second place: the site board is a view of these same cards.
+- **Outline.** A site of more than one page gets a quiet box behind its cards, 14px out: a solid 1px Hairline Strong border, 18px radius, a 2% white fill. Solid on purpose: a lane is dashed because it is drawn by hand; a site is structure. It is never picked, dragged or stored: it is drawn from where the cards are. Arrange lays each site out in a box of its own, so the outline holds its pages and nothing else.
+- **Name tab.** On the outline's top edge, left: Raised Graphite, Hairline Strong border, 8px radius, 24px high, with the site's name (its home's title, cut with an ellipsis), the page count in mono, and a small "Open site" button. Below 50% zoom the tab hides and the name floats at a fixed size, as lane names do.
+- **Tree lines.** A dotted connector (round 2.4px dots, 6px apart, #6a6a6a, no arrowhead) from a page to the page it hangs from, hidden where an arrow already joins the two. Dots mean "belongs to"; an arrow means "goes to"; long dashes still mean a loop back. Never picked, never part of the simulation.
+- **Standard pages** (404, privacy, cookies, terms) are not stages of a journey: they stay on the home, as chips, and never become cards.
 
 ### Feed fork
 Where a piece's arrows answer Yes and No (a decision, or any step), the Feed splits into two ways side by side: "If yes" in Written Green, "If no" in Leak Red, each a 10px-radius box with a 6% tint and its destinations as numbered buttons that jump to them. A missing way says so ("No arrow yet"). Steps reached by an answer carry a small tag, "If no · "Qualified?"", that jumps back. The Feed reads the Yes way first.
@@ -324,7 +334,7 @@ Snail's StickyItem: a square, 180x180 when added, 3px radius, the Sticky shadow,
 On the map and the site board the Claude bar folds to a round pill at the bottom right: the sparkle, "Ask Claude" and the `/` key (Snail's pattern). A click, `/`, or a write Claude starts from a step opens it into the full bar above the pill's place; with nothing typed it folds again once you leave it. Folded, its field stays in the page out of sight, so `/` and Tab still reach it.
 
 ### Detail panel
-380px, docked right, for a step or an arrow. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, comments; then, after a hairline, the Flow / Simulation / Style tabs. Simulation holds the reach fields of a step that can bring people in, then the share that moves on and the days spent there, each with its source line. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
+380px, docked right, for a step or an arrow. Fixed header (chip, kind, prev/next, close), scrolling body, fixed footer. The body is the step editor the Feed's cards use too: title, a one-line description, the content first (an email's subject and preview line, an ad's headline and button, a page's sections inline, else the body) with a mono "N words · Saved" line, Claude's draft in a preview (Keep / Discard / Try again; never written over the person's text), the Claude row, How to do it, What fires here (a folding list of up to 8 short lines, with one-tap suggestions for a thank-you page, a form, a payment and a booking), comments; then, after a hairline, the Flow / Simulation / Style tabs. Simulation holds the reach fields of a step that can bring people in, then the share that moves on and the days spent there, each with its source line. In Flow, each arrow a piece leads to carries its own controls: the answer (none, Yes, No), Loop, and remove; a decision's first two arrows are Yes and No by themselves. Header and footer sit on Card Charcoal, the body on Panel Black.
 
 ### Claude switch
 A 32px pill with a status dot and a small switch: green dot and Chalk text when connected through Claude Code on this computer, red dot when it cannot be reached, grey when off.

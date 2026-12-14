@@ -39,16 +39,14 @@ test('a map saved with sections as words opens with them as the typed sections o
   });
   const n = doc.nodes[0];
   assert.ok(n.type === 'step');
-  const pages = n.data.site!.pages;
-  assert.equal(pages.length, 1);
-  assert.equal(pages[0].title, 'Landing');
-  assert.equal(pages[0].parentId, null);
-  assert.deepEqual(pages[0].sections.map((s) => [s.type, s.title]), [
+  const sections = n.data.sections!;
+  assert.equal(doc.nodes.length, 1);
+  assert.deepEqual(sections.map((s) => [s.type, s.title]), [
     ['hero', 'Hero with the offer'], ['testimonials', 'Customer reviews'], ['pricing', 'Pricing plans'], ['faq', 'FAQ'],
     ['custom', 'Who it is for'], ['cta', 'Book a call'],
   ]);
-  assert.equal(new Set(pages[0].sections.map((s) => s.id)).size, 6, 'every section gets its own id');
-  assert.equal('sections' in n.data, false, 'the old field is gone');
+  assert.equal(new Set(sections.map((s) => s.id)).size, 6, 'every section gets its own id');
+  assert.equal(n.data.site, undefined, 'a page on its own carries no site');
   assert.deepEqual(sanitize(JSON.parse(JSON.stringify(doc))), doc, 'and it saves the same way again');
 });
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
 import { parseDraft, splitVariants, writeRequest, writeStep } from './studio.ts';
-import { isWritten, rootSections, sanitize, takesContent, wordsOf, type StepData } from './model.ts';
+import { isWritten, sanitize, takesContent, wordsOf, type StepData } from './model.ts';
 import { emailChain, feedOrder } from './flow.ts';
 import { checkMap } from './health.ts';
 import { toPrompt } from './prompt.ts';
@@ -32,20 +32,20 @@ test('fields, headlines and subheads survive sanitize; junk keys and empty value
   const email = raw.nodes.find((n: { id: string }) => n.id === 'pls');
   email.data.fields = { subject: 'You are on the list', preview: '', 'Bad Key': 'x', style: { color: 'red' } };
   const lp = raw.nodes.find((n: { id: string }) => n.id === 'lp1');
-  lp.data.site = { pages: [{ id: 'home', title: 'Landing page', parentId: null, sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' }] }] };
+  lp.data.sections = [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' }];
   const clean = sanitize(raw);
   const get = (id: string) => clean.nodes.find((n) => n.id === id)!.data as StepData;
   assert.deepEqual(get('pls').fields, { subject: 'You are on the list' });
-  assert.deepEqual(rootSections(get('lp1'))[0], { id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' });
+  assert.deepEqual(get('lp1').sections![0], { id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' });
 });
 
 test('written means any words: body, a field, or a page section; lists and systems are not asked for content', () => {
   const base: StepData = { label: 'x', kind: 'email', color: 'blue' };
   assert.equal(isWritten(base), false);
   assert.equal(isWritten({ ...base, fields: { subject: 'Hi' } }), true);
-  const page: StepData = { label: 'p', kind: 'page', color: 'yellow', site: { pages: [{ id: 'h', title: 'p', parentId: null, sections: [{ id: 'a', type: 'hero', title: 'Hero' }] }] } };
+  const page: StepData = { label: 'p', kind: 'page', color: 'yellow', sections: [{ id: 'a', type: 'hero', title: 'Hero' }] };
   assert.equal(isWritten(page), false, 'a section title alone is not content');
-  assert.equal(isWritten({ ...page, site: { pages: [{ ...page.site!.pages[0], sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Big promise' }] }] } }), true);
+  assert.equal(isWritten({ ...page, sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Big promise' }] }), true);
   assert.equal(wordsOf({ ...base, fields: { subject: 'Two words' }, body: 'and three more' }), 5);
   assert.equal(takesContent('data'), false);
   assert.equal(takesContent('system'), false);
@@ -59,7 +59,7 @@ test('Copy as prompt reads the fields and the section headlines', () => {
   const d = doc();
   const set = (id: string, patch: Partial<StepData>) => { const n = d.nodes.find((x) => x.id === id)!; n.data = { ...n.data, ...patch } as never; };
   set('meta', { fields: { headline: 'Map it first', button: 'Sign up' } });
-  set('lp1', { site: { pages: [{ id: 'home', title: 'Landing page', parentId: null, sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' }] }] } });
+  set('lp1', { sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' }] });
   const p = toPrompt(d, feedOrder(d.nodes, d.edges))!;
   assert.match(p, /- Hero\n {2}Headline: Launch with a map\n {2}Subhead: Four weeks early\n {2}Copy: Join\./);
   assert.match(p, /- Meta ads \(ad[^\n]*Headline "Map it first", Button "Sign up"/);
@@ -77,7 +77,7 @@ test('Claude writes with the neighbours in view: before and after, the sequence,
   const d = doc();
   const set = (id: string, patch: Partial<StepData>) => { const n = d.nodes.find((x) => x.id === id)!; n.data = { ...n.data, ...patch } as never; };
   set('hr', { fields: { subject: 'Want early access?' }, body: 'Reply yes and you are in.' });
-  set('lp1', { site: { pages: [{ id: 'home', title: 'Landing page', parentId: null, sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map' }] }] } });
+  set('lp1', { sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map' }] });
   const email = writeRequest(d, 'pls', '').prompt;
   assert.match(email, /Just before it, people see:\n- "Hand-raised email campaign" \(email\)[\s\S]*Subject: Want early access\?/);
   assert.match(email, /email 2 of 2 in a sequence[\s\S]*1\. "Hand-raised email campaign", subject "Want early access\?"/);
@@ -97,10 +97,10 @@ test('Keep reads Claude back into fields, body and sections', () => {
   assert.deepEqual(parseDraft(get('meta'), 'Headline: Map it first\nButton: Sign up\n\nPrimary text: Every step, in order.'),
     { body: 'Every step, in order.', fields: { headline: 'Map it first', button: 'Sign up' } });
   assert.deepEqual(parseDraft(get('hl'), 'Just text'), { body: 'Just text' });
-  const lp = { ...get('lp1'), site: { pages: [{ id: 'home', title: 'Landing page', parentId: null, sections: [{ id: 'a', type: 'hero' as const, title: 'Hero', cta: { text: 'Old', to: 'home' } }] }] } };
-  const one = rootSections({ ...lp, ...parseDraft(lp, 'Headline: Big\nSubhead: Small\nButton: Join now\n\nThe words.', 'a') } as StepData)[0];
+  const lp = { ...get('lp1'), sections: [{ id: 'a', type: 'hero' as const, title: 'Hero', cta: { text: 'Old', to: 'home' } }] };
+  const one = parseDraft(lp, 'Headline: Big\nSubhead: Small\nButton: Join now\n\nThe words.', 'a').sections![0];
   assert.deepEqual(one, { id: 'a', type: 'hero', title: 'Hero', headline: 'Big', subhead: 'Small', copy: 'The words.', cta: { text: 'Join now', to: 'home' } });
-  const all = rootSections({ ...lp, ...parseDraft(lp, '## a | hero | Hero\nHeadline: H1\n\nBody one\n\n## new | faq | Questions\nHeadline: Asked\n\nQ and A') } as StepData);
+  const all = parseDraft(lp, '## a | hero | Hero\nHeadline: H1\n\nBody one\n\n## new | faq | Questions\nHeadline: Asked\n\nQ and A').sections!;
   assert.deepEqual(all.map((s) => [s.type, s.title, s.headline, s.copy]), [['hero', 'Hero', 'H1', 'Body one'], ['faq', 'Questions', 'Asked', 'Q and A']]);
   assert.deepEqual(splitVariants('One\n---\nTwo\n\n---\nThree'), ['One', 'Two', 'Three']);
 });
