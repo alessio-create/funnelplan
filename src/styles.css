@@ -703,7 +703,7 @@ a.pop-item { color: inherit; text-decoration: none; }
 .site-outline-tab button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border: 0; border-radius: 5px; background: var(--hover); color: var(--text); font-family: inherit; font-size: 11px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .site-outline-tab button:hover { background: #2e2e2e; }
 /* Between 50% and 70% a frame tab grows back to the size it has at 70%, so its words never read smaller than 9px. */
-.site-outline-tab { transform-origin: 0 100%; scale: max(1, calc(0.7 / var(--zoom, 1))); }
+.site-outline-tab { transform-origin: 0 100%; --tab-k: max(1, calc(0.7 / var(--zoom, 1))); } /* the scale sits after the translate in its transform (nodes.tsx), so it grows from its own corner and never moves */
 .canvas.zoomed-out .site-outline-tab { visibility: hidden; } /* below 50% its name floats at a readable size, like a lane's */
 /* The organic channels and the paid ones wear the same frame with no fill: a site is a thing of its own, this is a grouping. Their traffic is in the mono caps of a card's kind line. */
 .site-outline.traffic { background: none; }
@@ -957,6 +957,16 @@ details.lib-note p { margin: 6px 0 0; }
   font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
 .se-fold:hover { color: var(--text); }
 .se-fold .num { text-transform: none; }
+/* The brief: four one-line rows in a hairline box, a label on the left of each, the words on the right. */
+.se-brief { display: flex; flex-direction: column; padding: 6px 12px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.se-brief-head { padding: 2px 0 4px; font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.se-brief-head .num { text-transform: none; }
+.se-brief-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.se-brief-name { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.se-brief-field { display: block; width: 100%; resize: none; border: 0; background: none; padding: 0; font-size: 13px; line-height: 1.45; color: var(--text); overflow: hidden; field-sizing: content; }
+.se-brief-field::placeholder { color: var(--faint); }
+.se-brief-field:focus-visible { outline: 1px solid var(--muted); outline-offset: 3px; border-radius: 4px; }
+@media (max-width: 640px) { .se-brief-row { grid-template-columns: 1fr; gap: 2px; } }
 .se-todo, .se-comments { display: flex; flex-direction: column; gap: 8px; }
 .se-todo ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
 .se-todo li::marker { font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }

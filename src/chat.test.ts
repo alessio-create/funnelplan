@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { capTurns, chat, chatKey, chatRequest, describeChange, keepRest, parseChat, sayOf, storedTurns, toDoc, type AiMap, type ChatTurn } from './studio.ts';
-import type { StepData } from './model.ts';
+import { capTurns, chat, chatKey, chatRequest, writeRequest, describeChange, keepRest, parseChat, sayOf, storedTurns, toDoc, type AiMap, type ChatTurn } from './studio.ts';
+import { briefOf, sanitize, type StepData } from './model.ts';
 
 const doc = () => ({ ...TEMPLATES.find((t) => t.id === 'flow')!.build(), goal: 'Pre-orders before launch day', topic: 'A map tool for marketers' });
 const you = (i: number, text = `question ${i}`): ChatTurn => ({ id: `y${i}`, role: 'you', text, at: i });
@@ -196,4 +196,19 @@ test('the chat asks for formatted, map-specific answers; a draft is read back so
   assert.match(req.system, /at most 3 changes, each naming the card/);
   assert.match(req.prompt, /\[It wrote a draft that waits for Keep:\nSubject: Doors open Monday\n\nThe body\.\]/);
   assert.match(req.prompt, /If you write it\. Format: a line "Subject: …".* What works: one reader, one idea, one ask/s);
+});
+
+test('a step brief is saved clean and read by Claude: in the card in context, in a write, and across the map in the chat', () => {
+  const raw = doc();
+  const step = raw.nodes.find((n) => n.id === 'pls')!;
+  (step.data as StepData).brief = { job: '  Get the call   booked ', moment: 'Just signed up', doubt: '', action: 'Book a call' };
+  const d = sanitize(JSON.parse(JSON.stringify(raw)));
+  const kept = d.nodes.find((n) => n.id === 'pls')!.data as StepData;
+  assert.deepEqual(kept.brief, { job: 'Get the call booked', moment: 'Just signed up', action: 'Book a call' });
+  assert.equal(briefOf({ job: '', doubt: 42 }), undefined);
+  const chatReq = chatRequest(d, [], 'Is this good?', 'pls');
+  assert.match(chatReq.prompt, /Its brief, which the words must serve:\n- Its job: Get the call booked\n- Their moment: Just signed up\n- The one action: Book a call/);
+  assert.match(chatReq.prompt, /The briefs written on its steps:\n- "Pre-launch sequence": its job: Get the call booked; their moment: Just signed up; the one action: Book a call/);
+  assert.match(writeRequest(d, 'pls', '').prompt, /Its brief, which the words must serve:\n- Its job: Get the call booked/);
+  assert.doesNotMatch(chatRequest(doc(), [], 'Hi', null).prompt, /briefs written/);
 });

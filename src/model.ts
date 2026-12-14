@@ -51,7 +51,20 @@ export type StepData = {
   label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
   reach?: Reach; lead?: boolean; posts?: Post[];
+  /** What the step is for, in four lines the person keeps: Claude reads them before it writes the step or answers about it. */
+  brief?: Brief;
 };
+/**
+ * A step's brief. job: what it must get done. moment: where people are when they meet it. doubt: what stops them.
+ * action: the one thing it asks them to do. Each is one line.
+ */
+export type Brief = { job?: string; moment?: string; doubt?: string; action?: string };
+export const BRIEF: { key: keyof Brief; name: string; hint: string }[] = [
+  { key: 'job', name: 'Its job', hint: 'What it must get done, such as: book the call' },
+  { key: 'moment', name: 'Their moment', hint: 'Where people are when they meet it' },
+  { key: 'doubt', name: 'What stops them', hint: 'The doubt or objection to answer' },
+  { key: 'action', name: 'The one action', hint: 'What it asks them to do' },
+];
 /**
  * How a step brings people in by itself, over the plan's window. budget: money spent on it. cpm: cost per 1,000 views;
  * cpc: cost per click, for channels bought by the click (search). posts: pieces published. views: views per post, or with
@@ -705,6 +718,12 @@ const fields = (v: unknown) => {
 };
 const webUrl = (v: unknown) => (typeof v === 'string' && /^https?:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
 const handle = (v: unknown) => (['t', 'r', 'b', 'l'].includes(v as string) ? (v as string) : null);
+/** A brief as saved: its four lines, each one line of 300 characters at most; none written is no brief. */
+export function briefOf(v: unknown): Brief | undefined {
+  const o = obj(v);
+  const b: Brief = compact(Object.fromEntries(BRIEF.map(({ key }) => [key, str(o[key], 300).replace(/\s+/g, ' ').trim() || undefined])));
+  return Object.keys(b).length ? b : undefined;
+}
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 
@@ -727,7 +746,7 @@ function cleanNode(raw: unknown): AppNode | null {
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
-          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts),
+          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief),
         })),
       };
     case 'decision':
