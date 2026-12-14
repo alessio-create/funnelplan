@@ -171,13 +171,13 @@ components:
 
 **Creative North Star: "The Night Blueprint"**
 
-Sitemap Studio is a dark drafting table. The canvas is a sheet of near-black paper ruled with a fine dot grid, the cards are cut from one shade lighter, and the arrows are drawn in thin grey ink. The strategy is the drawing: every pixel of chrome exists to frame the map and then get out of its way. Color is not decoration here, it is information. A card's accent says what kind of touchpoint it is; green says something is written, running, or connected; red says a person leaks out or a link is broken.
+Sitemap Studio is a dark drafting table. The canvas is a sheet of near-black paper ruled with a fine dot grid, the cards are cut from one shade lighter, and the lines between them are drawn like a metro map, each in the colour of the card it leaves. The strategy is the drawing: every pixel of chrome exists to frame the map and then get out of its way. Color is not decoration here, it is information. A card's accent says what kind of touchpoint it is; green says something is written, running, or connected; red says a person leaks out or a link is broken.
 
 The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfaces separated by shade, hairline borders, white type, one bright thing at a time. The tool must stay fast to read at a glance and calm to work in for an hour. What it rejects is equally deliberate: no purple, no theme toggle (black only), no glossy gradients or glows on cards, no boxes nested inside boxes, no default grey browser scrollbars.
 
 **Key Characteristics:**
 - Near-black canvas with a fine dot grid; cards one tone lighter, flat, with a single hairline border.
-- White is the selection and action color; accents live only in small icon chips.
+- White is the selection and action color; a card's accent lives in its small icon chip and on the lines that leave it.
 - Mono type for numbers, counts and labels; Inter for everything people read and write.
 - Depth by shade, not shadow; shadows only on things that float above the canvas.
 - Fixed cards: a card is the same at every zoom; it only gets smaller. Below 50% zoom, lane names and site names float over the canvas at a fixed 12px (like frame names in Figma) and arrow labels step aside. Text never leaves its card: titles wrap to three lines at most, a decision question to two, arrow labels to 24 characters; the full text lives in the panel and the hover preview.
@@ -216,14 +216,14 @@ The card accents, one per kind of touchpoint, applied only as a 16% tint behind 
 - **Raised Graphite** (#1b1b1b): inputs, status chips, segmented controls, comment boxes.
 - **Hover Graphite** (#222222): hover fill on ghost buttons and menu rows, the active view.
 - **Hairline** (#262626) and **Hairline Strong** (#343434): every border and divider; strong for hover, focus and floating panels.
-- **Dot Grey** (#2a2a2a): canvas dots. **Edge Grey** (#4a4a4a): arrows at rest.
+- **Dot Grey** (#2a2a2a): canvas dots. **Edge Grey** (#4a4a4a): the tree lines of the site board (an arrow takes the colour of its card, see Lines).
 - **Ink Muted** (#8a8a8a, 5.2:1 on cards): descriptions, card meta, secondary labels, counters and placeholders. **Ink Faint** (#5a5a5a): decoration only (the breadcrumb slash, disabled hints), never text someone has to read.
 - **Sticky pastels** (fill / ink): Slate #e2e8f0 / #0f172a, Red #fecaca / #7f1d1d, Orange #fed7aa / #7c2d12, Amber #fde68a / #78350f (the default), Green #bbf7d0 / #14532d, Sky #bae6fd / #0c4a6e, Violet #ddd6fe / #4c1d95, Pink #fbcfe8 / #831843. Free notes on the canvas, taken from Snail. They are the one light thing on the dark board, on purpose: a note is a thought stuck on the drawing, not part of it. Violet appears here only, as a note colour; the No Purple Rule still holds for every accent, card and control.
 
 ### Named Rules
 **The No Purple Rule.** Purple is banned everywhere, accents included. Maps saved with a purple accent load as gray.
 
-**The White Is Selection Rule.** A selected card, decision, edge or streaming field turns white-bordered, never accent-colored. Accent color never signals state.
+**The White Is Selection Rule.** A selected card, decision, edge or streaming field turns white-bordered, never accent-colored. Accent color never signals state: the hue of a line only says which card it leaves (or its answer, Yes or No), as the chip says a card's kind. What changes with state is the line's strength, muted at rest and full when its card is selected or it is pointed at, and a selected line is white like everything else that is selected.
 
 **The Color Is Information Rule.** Green means written, running or connected; red means lost or broken; amber means a choice or an assumption to check. If a color does not carry one of those meanings or a card's kind, it is grey.
 
@@ -296,11 +296,25 @@ The step card is the product. 264px wide, Card Charcoal, 1px Hairline, 12px radi
 
 States: hover brightens the border to #3a3a3a; selected is a Selection White border plus the selection ring; done shows a filled check chip and a struck-through title. Email cards show a round 26px "+" on their right edge on hover, to add the next email of the sequence. The **Start** card is a mini card: chip and title only.
 
+### Lines (the arrows)
+A line is drawn like a line on a metro map: thick, flat, in the colour of the card it leaves, so a glance says where it comes from. An answer takes its own colour instead: Run Green for Yes, Leak Red for No.
+- **At rest and lit.** At rest the colour is muted (62% of the accent mixed into #1a1a1a). It comes to full strength when its card is selected (the lines of the other cards drop to 25%) or when the line is pointed at. A selected line is white (#e6e6e6).
+- **Weight.** 3px by default, 1 to 6px in Display, Lines. Everything on a line follows its weight, so nothing collides at 6px and nothing vanishes at 1px: the arrowhead (twice the weight plus 6 long and as wide: 12px at 3px), the ring, the dashes, the halo, the distance between two lines that run side by side (the weight plus 3) and between two arrows on one side of a card (one arrowhead). A lit, pointed-at or selected line is a fifth thicker.
+- **Corners.** Right angles cut at 45 degrees, 10px before and after the corner. Never rounded.
+- **Ring.** Where a line leaves its card: a small ring in the line's colour, filled with Canvas Black. The line starts from the middle of its ring.
+- **Arrowhead.** A solid triangle where the line arrives, always attached: it sits on the last straight stretch, the line runs into its base, and the stretch into the card is long enough to hold it with at least 3px of straight line behind it. On a stretch too short for that the head shrinks; it never sits past a corner. Under 50% zoom heads grow 1.7 times and lines gain 1px, so direction still reads.
+- **Gap from the card.** 0 to 10px (Display, Lines; 0 by default) between a card's edge and where the line starts and where its arrowhead ends.
+- **Halo.** Under each line, a stroke in Canvas Black 3px wider than the line: at a crossing the upper line reads as passing over the other. Hidden in Simulate, where the dots travel on the lines.
+- **Pointed at.** The line takes its full colour, rises above the others and shows its whole label, and the two cards it joins get a 1.5px grey ring.
+- **Loop back.** Dashed: square dashes (8 with 6 between at 3px), fitted to the line's length so it leaves its ring and runs into its arrowhead on a dash, never on a space.
+- **Labels.** Mono, 10.5px, on a Card Charcoal tag in the middle of the longest straight stretch that holds it; 24 characters at most, the rest when the line is pointed at.
+- **Where a line runs.** Never across a card, a decision or a sticky note: it passes 8px clear. Across a lane only if one of its two cards is in that lane (the card's middle is inside it), and not through the lane's title strip; any other lane it goes around. A site's outline is no obstacle. Where no such way exists, the line first crosses the title of its own lane, then a lane that is not its own, then takes the plain route. Lines that would share a stretch run side by side.
+
 ### Sites on the map (one map)
 Every page of a site is a step card on the journey map, joined to the ads and emails around it by ordinary arrows. Nothing about a site lives in a second place: the site board is a view of these same cards.
 - **Outline.** A site of more than one page gets a quiet box behind its cards, 14px out: a solid 1px Hairline Strong border, 18px radius, a 2% white fill. Solid on purpose: a lane is dashed because it is drawn by hand; a site is structure. It is never picked, dragged or stored: it is drawn from where the cards are. Arrange lays each site out in a box of its own, so the outline holds its pages and nothing else.
 - **Name tab.** On the outline's top edge, left: Raised Graphite, Hairline Strong border, 8px radius, 24px high, with the site's name (its home's title, cut with an ellipsis), the page count in mono, and a small "Open site" button. Below 50% zoom the tab hides and the name floats at a fixed size, as lane names do.
-- **Tree lines.** A dotted connector (round 2.4px dots, 6px apart, #6a6a6a, no arrowhead) from a page to the page it hangs from, hidden where an arrow already joins the two. Dots mean "belongs to"; an arrow means "goes to"; long dashes still mean a loop back. Never picked, never part of the simulation.
+- **Tree lines.** A dotted connector (round 2.4px dots, 6px apart, #575757, no arrowhead; under a line weight of 3px the dots thin with it, down to 1px, so they stay quieter than the arrows) from a page to the page it hangs from, hidden where an arrow already joins the two. Dots mean "belongs to"; an arrow means "goes to"; long dashes still mean a loop back. Never picked, never part of the simulation.
 - **Standard pages** (404, privacy, cookies, terms) are not stages of a journey: they stay on the home, as chips, and never become cards.
 
 ### Feed fork
@@ -319,7 +333,7 @@ Icon chips are accent-tinted squares (22 to 32px). Status chips are mono 11px in
 Raised Graphite fill, 1px Hairline, 9 to 10px radius, padding 9px 11px, 13.5px text. Focus brightens the border to Hairline Strong; no glow. Titles in the panel are borderless and grow with their content (`field-sizing: content`).
 
 ### Navigation and menus
-The top bar groups by what things are: the map (its name, which opens the map menu) left, the views center, output (Display, Export, Share) right. Popovers are Card Charcoal panels with a Hairline Strong border, 14px radius, the Menu shadow, sections divided by hairlines and labeled in mono caps. Rows are 8px-padded with a 34px icon box and a two-line description.
+The top bar groups by what things are: the map (its name, which opens the map menu) left, the views center, output (Display, Export, Share) right. Popovers are Card Charcoal panels with a Hairline Strong border, 14px radius, the Menu shadow, sections divided by hairlines and labeled in mono caps. Rows are 8px-padded with a 34px icon box and a two-line description. Display ends with a Lines section: one row per setting (Weight, 1 to 6px in half steps; Gap from the card, 0 to 10px) with a white slider and its value in mono, and a Reset text button beside the section's name. Both are kept per browser, like the switches above them, never in the map.
 
 ### The map menu
 Under the map's name, 360px wide, three sections top to bottom. Every map is kept, so the menu is where maps are switched; nothing in it replaces a map.
@@ -353,7 +367,7 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 ### Do:
 - **Do** separate layers by shade (#0e0e0e, #131313, #161616, #1b1b1b) and 1px hairlines (#262626, #343434).
 - **Do** mark selection with a white border (#d6d6d6) and a 3px ring at 7% white.
-- **Do** keep accents inside the icon chip, as a 16% tint with an 85% icon.
+- **Do** keep a card's accent to its icon chip (a 16% tint with an 85% icon) and the lines that leave it (muted at rest).
 - **Do** put numbers, counts, step tags and keys in JetBrains Mono.
 - **Do** keep readable text and placeholders at Ink Muted (#8a8a8a) or brighter; Ink Faint (#5a5a5a) is decoration only.
 - **Do** use the thin dark scrollbar (8px, #2e2e2e thumb, no arrows) everywhere.
@@ -367,6 +381,7 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 - **Don't** open the side panel for a decision, lane or note, or put anything on the left edge of the board.
 - **Don't** nest boxes inside boxes in panels (the overview is a score line, a fact list and an issue list, not cards in a card).
 - **Don't** color a selected state with the card's accent.
+- **Don't** let an arrowhead leave its line, round a line's corners or run a line across a card, a note or a lane that is not its own.
 - **Don't** put brand logos on cards; the platform is named in words in the kind line ("Ad · Google Ads").
 - **Don't** add text fields to the Start card.
 - **Don't** present an example as a benchmark, or a forecast as a promise.
