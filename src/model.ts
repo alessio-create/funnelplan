@@ -226,8 +226,11 @@ export type Niche = (typeof NICHES)[number];
  * (src/mapLibrary.ts); a map from before ids, a template or a drawing by Claude has none until it is opened.
  */
 export type MapDoc = { version: 1; id?: string; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
-/** What a map id looks like. It names a file on disk, so it is checked wherever one comes from outside. */
-export const MAP_ID = /^[a-z0-9]{4,24}$/;
+/**
+ * What a map id looks like: 4 to 24 lowercase letters and digits. It names a file on disk, so it is checked wherever one
+ * comes from outside; "com1" to "lpt9" are left out because Windows reads those names as devices, not files.
+ */
+export const MAP_ID = /^(?!(?:com|lpt)\d$)[a-z0-9]{4,24}$/;
 export const newMapId = () => crypto.randomUUID().slice(0, 8);
 /**
  * The plan around the map. audience: who it is for. niche: picks the benchmark column. days: the window budgets and posts
