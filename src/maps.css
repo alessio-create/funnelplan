@@ -10,13 +10,13 @@
 }
 .map-menu .name-field:hover, .bar .name-field:hover { border-color: var(--line); background: var(--raise); }
 .map-menu .name-field:focus, .bar .name-field:focus { border-color: var(--line-strong); background: var(--raise); }
-.map-menu .name-field::placeholder { color: var(--faint); font-weight: 400; }
-/* In the top bar it takes the place of the name: as wide as what is typed, never wider than the name was. */
+.map-menu .name-field::placeholder { color: var(--muted); font-weight: 400; }
+/* In the top bar it takes the place of the name: as wide as what is typed, 320px at most. */
 .bar .name-field.bar-name { width: auto; min-width: 140px; max-width: 320px; field-sizing: content; font-size: 14px; padding: 0 10px; }
 
 /* This map: the name, the description, the counts. */
 .map-menu .name-wrap { position: relative; display: block; }
-.map-menu .name-wrap svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.map-menu .name-wrap svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .map-menu .name-wrap:focus-within svg { display: none; }
 .map-menu .name-field.map-title { height: 36px; padding-right: 28px; font-size: 15px; }
 .map-menu .name-field.map-about {
@@ -35,7 +35,7 @@
 }
 .map-menu .map-search:focus-within { border-color: var(--line-strong); }
 .map-menu .map-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font-size: 13px; outline: none; }
-.map-menu .map-search input::placeholder { color: var(--faint); }
+.map-menu .map-search input::placeholder { color: var(--muted); }
 /*
  * The list scrolls inside the menu, so the name above it and "New map" below it stay in view: the menu is a column, and
  * this section is the one that gives way when the window is short. Eight rows show at most; a ninth peeks, to say there are more.

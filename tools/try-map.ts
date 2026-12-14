@@ -24,4 +24,4 @@ console.log('Order:', feedOrder(doc.nodes, doc.edges).map((id) => {
   return `${(n.data as { label: string }).label}${p ? ` [${p.name}]` : ''}`;
 }).join(' > '));
 writeFileSync('try-map.json', JSON.stringify(doc, null, 2));
-console.log('Saved try-map.json: open it in the app with Open .json.');
+console.log('Saved try-map.json: open it in the app from the map menu: New map, then Open a .json.');

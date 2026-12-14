@@ -19,8 +19,8 @@ import {
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, SiteOutlines, nodeTypes, pad, siteBoxes } from './nodes.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
-import { addMap, byRecent, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
-import MapMenu, { NameField, count } from './MapMenu.tsx';
+import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
+import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
 import { addPage, arrange, feedOrder, freeSpot, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
@@ -190,17 +190,28 @@ function Editor() {
   const [maps, setMaps] = useState<MapInfo[]>([]);
   const refreshMaps = useCallback(() => { lib.current?.list().then(setMaps).catch(() => {}); }, []);
   const unfiled = useRef(false); // the last save to the library failed: said once, not at every keystroke
-  /** The open map goes to its own entry with every save. A save that lands after another map was opened is skipped. */
+  // The open map as this tab last read it from the library or saved it there. Only a change is filed, so a tab left
+  // open in the background never puts its older copy over what another tab saved. '' = not known to be in the library.
+  const filed = useRef('');
+  /** The open map goes to its own entry with every change. A save that lands after another map was opened is skipped. */
   const file = useCallback((d: MapDoc) => {
-    if (!lib.current || d.id !== openId.current) return;
+    const json = JSON.stringify(d);
+    if (!lib.current || d.id !== openId.current || json === filed.current) return;
+    filed.current = json;
     lib.current.put(d).then((info) => {
       unfiled.current = false;
       setMaps((ms) => [info, ...ms.filter((m) => m.id !== info.id)].sort(byRecent));
     }).catch(() => {
+      if (filed.current === json) filed.current = '';
       if (!unfiled.current) flash('This map could not be saved to your maps. Download it as .json to keep it.', 6000);
       unfiled.current = true;
     });
   }, [flash]);
+  /** The open map as it leaves the screen: filed if this tab changed it, dropped while it is still blank. */
+  const leave = useCallback(async (l: MapLibrary) => {
+    const d = sanitize(docNow.current());
+    if (isBlank(d) || JSON.stringify(d) !== filed.current) await leaveMap(l, d);
+  }, []);
 
   // Autosave in this browser and in the library. `saved` drives the "Saved / Saving…" under each piece's content.
   const [saved, setSaved] = useState(true);
@@ -265,14 +276,19 @@ function Editor() {
     setEdges((es) => [...es, ...inner]);
   }, [edges, nodes, setEdges, setNodes]);
 
-  /** Another map takes the screen, with its own id and its own undo history (as opening another file does). */
-  const openDoc = useCallback((d: MapDoc) => {
+  /** Another map takes the screen, with its own id and its own undo history (as opening another file does). inLibrary: it was just read from the library or filed there. */
+  const openDoc = useCallback((d: MapDoc, inLibrary = true) => {
     const id = d.id ?? newMapId();
     openId.current = id;
     setMapId(id);
+    filed.current = inLibrary ? JSON.stringify(sanitize({ ...d, id })) : '';
     hist.current = { past: [], future: [], last: '', skip: false };
+    // What pointed into the map that leaves: a draft by Claude, a site board, a text being edited, the step in focus.
     kept.current = null;
     setDraft(null);
+    setSite(null);
+    setEditing(null);
+    setActive(null);
     loadDoc(d);
   }, [loadDoc]);
 
@@ -286,8 +302,9 @@ function Editor() {
     shared.current.last = JSON.stringify(d);
     // Another id: Claude started a map of its own (new_map). The one on screen goes to the library, never away.
     if (d.id && d.id !== openId.current) {
-      if (keep && lib.current) leaveMap(lib.current, sanitize(docNow.current())).then(refreshMaps, () => {});
-      openDoc(d);
+      if (keep && lib.current) leave(lib.current).then(refreshMaps, () => {});
+      openDoc(d, false); // the next save files it
+      if (!d.nodes.length) fitSoon.current = false; // an empty map by Claude fills up step by step: the view stays put, as it always has
       if (note) { hinted.current = true; flash(`Claude is working on another map: "${d.name}". The one you had open is in the map menu.`, 6000); }
       return;
     }
@@ -299,14 +316,17 @@ function Editor() {
     setNodes(untangle(d.nodes));
     setEdges(d.edges);
     if (note) flash(note);
-  }, [flash, openDoc, refreshMaps, setEdges, setNodes]);
+  }, [flash, leave, openDoc, refreshMaps, setEdges, setNodes]);
 
-  /** A new map, a template, a file, a share link, a drawing by Claude: each becomes a map of its own and opens. The one that was open stays in the library. */
-  const createMap = useCallback(async (l: MapLibrary, d: MapDoc, from: MapDoc = sanitize(docNow.current())) => {
-    await leaveMap(l, from);
+  /**
+   * A new map, a template, a file, a share link, a drawing by Claude: each becomes a map of its own and opens. The one
+   * that was open stays in the library. from: the open map when the screen does not show it yet (start-up).
+   */
+  const createMap = useCallback(async (l: MapLibrary, d: MapDoc, from?: MapDoc) => {
+    await (from ? leaveMap(l, from) : leave(l));
     openDoc(await addMap(l, d));
     setView('map');
-  }, [openDoc]);
+  }, [leave, openDoc]);
 
   /*
    * Start-up, once per page load: `rf` changes each time the canvas mounts (Feed -> Map), and re-reading the file then
@@ -333,6 +353,7 @@ function Editor() {
         // This browser's copy was another map and the library never got it: it is kept too.
         if (open.id !== initial.id && !isBlank(initial) && !(await l.get(initial.id))) await l.put(initial);
         await fileOpen(l, localStorage, open);
+        filed.current = JSON.stringify(sanitize(open));
       } catch { /* the library cannot save: the next save says so */ }
       lib.current = l;
       // A shared link (#m=...) carries a whole map: it is added to the library and opened. Nothing is replaced.
@@ -555,7 +576,7 @@ function Editor() {
     if (id === openId.current) return;
     const next = await l.get(id);
     if (!next) return flash('That map is no longer in your maps.');
-    await leaveMap(l, sanitize(docNow.current()));
+    await leave(l);
     openDoc(next.doc);
   });
   const renameMap = (id: string, to: string) => {

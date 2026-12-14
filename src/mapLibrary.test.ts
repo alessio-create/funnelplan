@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { MAP_ID, sanitize, type MapDoc } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
-import { addMap, bridgeLibrary, browserLibrary, editedAgo, fileOpen, isBlank, leaveMap, openLibrary, type MapLibrary } from './mapLibrary.ts';
+import { addMap, bridgeLibrary, browserLibrary, count, editedAgo, fileOpen, isBlank, leaveMap, openLibrary, type MapLibrary } from './mapLibrary.ts';
 
 // The bridge keeps its files in SITEMAP_STUDIO_HOME, read when server/store.ts loads: point it at a fresh folder first.
 const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-test-'));
@@ -101,6 +101,12 @@ for (const [where, open] of BACK_ENDS) {
     assert.equal((await lib.list()).length, 3, 'while it is open it is in the list');
     await leaveMap(lib, blank);
     assert.equal((await lib.list()).length, 2);
+    // Unless another tab put pieces in it meanwhile: a tab still showing it blank must not take that work away.
+    const stale = await addMap(lib, { version: 1, name: 'Untitled map', nodes: [], edges: [] });
+    await lib.put(withStep(stale, 'Added in the other tab'));
+    await leaveMap(lib, stale);
+    assert.equal((await lib.get(stale.id!))!.pieces, 1);
+    await lib.remove(stale.id!);
     const named = await addMap(lib, { version: 1, name: 'Q1 launch', nodes: [], edges: [] });
     assert.ok(!isBlank(named) && !isBlank({ ...blank, goal: 'Booked calls' }));
     await leaveMap(lib, named);
@@ -236,4 +242,5 @@ test('"edited 2 days ago": the time since a map last changed', () => {
   ]);
   assert.equal(editedAgo(now + 5 * m, now), 'edited just now', 'a clock a little ahead is not the future');
   assert.equal(editedAgo(0, now), '', 'an unknown time says nothing');
+  assert.deepEqual([count(0, 'piece'), count(1, 'piece'), count(1, 'decision'), count(17, 'piece')], ['0 pieces', '1 piece', '1 decision', '17 pieces']);
 });

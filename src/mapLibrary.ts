@@ -99,9 +99,14 @@ export async function openLibrary(storage: Storage, base = ''): Promise<MapLibra
 /** A map is blank while nothing was put or typed in it. Left behind, a blank map is dropped: there is nothing to keep. */
 export const isBlank = (d: MapDoc) => !d.nodes.length && !d.description && !d.goal && !d.topic && !d.plan && d.name === 'Untitled map';
 
-/** What happens to the open map when another takes its place: filed as it is, or dropped while it is still blank. */
+/**
+ * What happens to the open map when another takes its place: filed as it is, or dropped while it is still blank.
+ * Only an entry that is itself blank is dropped: if another tab filled that map meanwhile, its work stays.
+ */
 export async function leaveMap(lib: MapLibrary, open: MapDoc): Promise<void> {
-  if (isBlank(open)) await lib.remove(open.id ?? ''); else await lib.put(open);
+  if (!isBlank(open)) return void (await lib.put(open));
+  const filed = await lib.get(open.id ?? '');
+  if (filed && isBlank(filed.doc)) await lib.remove(filed.id);
 }
 
 /**
@@ -129,6 +134,9 @@ export async function fileOpen(lib: MapLibrary, storage: Storage, open: MapDoc):
   }
   await lib.put(open);
 }
+
+/** "7 pieces", "1 piece". */
+export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const AGO = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "edited 2 days ago": how long since a map last changed, in the largest unit that fits. Nothing when the time is unknown. */

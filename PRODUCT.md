@@ -20,7 +20,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 ## Operating Context
 
-- Runs on the person's own computer (`npm run dev`); the map autosaves in the browser and in `~/.sitemap-studio/map.json`, shared with Claude.
+- Runs on the person's own computer (`npm run dev`); the open map autosaves in the browser and in `~/.sitemap-studio/map.json`, shared with Claude. Every map the person makes is kept, one file each, in `~/.sitemap-studio/maps/`; the map menu lists them and opens any of them (on the hosted copy they live in the browser's storage).
 - Claude runs through Claude Code, signed in with the person's subscription; Claude Code sessions in the repo get the `sitemap-studio` MCP tools.
 - Maps move as `.json` files, share links that carry the whole map in the URL, and PNG/SVG exports for decks and documents.
 - Replaces maps drawn by hand in whiteboard tools (FigJam). A static copy of the editor (no Claude) can be hosted at sitemapstudio.xyz.

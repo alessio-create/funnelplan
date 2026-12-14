@@ -283,13 +283,8 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .pop-panel.right { right: 0; }
 .pop-section { padding: 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .pop-section:last-child { border-bottom: 0; }
-.pop-row { flex-direction: row; }
-.pop-row .pop-item { flex: 1; }
 .pop-label { font: 500 10.5px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); padding: 4px 6px 6px; }
 .pop-label.sub { padding-top: 10px; }
-.pop-name { height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); font-size: 15px; font-weight: 600; outline: none; }
-.pop-desc { margin-top: 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; resize: none; outline: none; color: var(--muted); }
-.pop-name:focus, .pop-desc:focus { border-color: var(--line-strong); color: var(--text); }
 .pop-meta { padding: 8px 4px 2px; font: 11px 'JetBrains Mono Variable', monospace; color: var(--faint); }
 .pop-item { display: flex; gap: 11px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
 .pop-item:hover { background: var(--hover); }

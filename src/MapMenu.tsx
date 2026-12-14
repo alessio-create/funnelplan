@@ -6,11 +6,10 @@ import {
   ChevronLeft, ChevronRight, Columns3, CopyPlus, Download, Ellipsis, FilePlus2, FolderOpen, GitBranch, ListChecks, Network, Pencil, Plus, Route, Search,
   Trash2, WandSparkles, type LucideIcon,
 } from 'lucide-react';
-import { byRecent, editedAgo, type MapInfo } from './mapLibrary.ts';
+import { byRecent, count, editedAgo, type MapInfo } from './mapLibrary.ts';
 import './maps.css';
 
 const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
-export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * A name (or a short text) edited where it stands: it reads as text and shows its field on hover and on focus.
@@ -23,14 +22,26 @@ export function NameField({ value, onSave, onDone, label, className = '', placeh
   const [draft, setDraft] = useState(value);
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const cancelled = useRef(false);
-  useEffect(() => { setDraft(value); }, [value]); // renamed elsewhere (Claude, the Plan) while this one is on screen
+  const now = useRef({ draft, onSave }); // read when the field goes away, outside a render
+  now.current = { draft, onSave };
+  const sent = useRef(value); // the text as given or as last saved: nothing is saved twice
+  useEffect(() => { setDraft(value); sent.current = value; }, [value]); // renamed elsewhere (Claude, the Plan) while this one is on screen
   useEffect(() => { if (autoFocus) { el.current?.focus(); el.current?.select(); } }, [autoFocus]);
+  /** Save what is typed, if it changed and is something to save. */
+  const save = () => {
+    const next = now.current.draft.trim();
+    if (next === sent.current || !(next || multiline)) return false;
+    sent.current = next;
+    now.current.onSave(next);
+    return true;
+  };
   const finish = () => {
-    const next = draft.trim();
-    if (!cancelled.current && next !== value && (next || multiline)) onSave(next); else setDraft(value);
+    if (cancelled.current || !save()) setDraft(sent.current);
     cancelled.current = false;
     onDone?.();
   };
+  // The menu closed around the field (a click outside it): the field goes away with no blur, and what was typed is saved all the same.
+  useEffect(() => () => { if (!cancelled.current) save(); }, []);
   const props = {
     ref: el, className: `name-field ${className}`, value: draft, placeholder, 'aria-label': label, onBlur: finish,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
