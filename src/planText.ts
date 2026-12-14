@@ -3,8 +3,29 @@ import { NICHE_NAMES, bench } from './benchmarks.ts';
 import { platformOf } from './platforms.ts';
 import { EXAMPLE_DAYS, forecast, isChannel, rateOf, reachMode, reachOf, simulate, sourceOf, type Field, type Forecast, type Rate } from './sim.ts';
 
-/** People and views: whole from 100 up, one decimal under (3.7 people is a forecast, not a head count). */
-export const count = (n: number) => (n >= 100 ? Math.round(n) : +n.toFixed(1)).toLocaleString('en-US');
+/** People and views: whole from 1 up (nobody is half a person), one figure under 1 (0.4 is a forecast, not a head count). */
+export const count = (n: number) => (n >= 1 ? Math.round(n) : +n.toPrecision(1)).toLocaleString('en-US');
+/** How far a forecast is under its target, in the people as count() shows them: the three numbers on screen add up. 0 = on track. */
+export const shortBy = (target: number, reached: number) => Math.max(0, target - (reached >= 1 ? Math.round(reached) : reached));
+/**
+ * What would close the gap to the target, worked out only from numbers already in the plan, with every rate as it is:
+ * the budget at the paid channels' own cost per result, and the clicks at the share of clicks that reaches the goal today.
+ * With nothing reaching the goal yet there is nothing to scale: it says what to type. Null with no target, or on track.
+ */
+export function gapLine(f: Forecast, cur: Currency = '€'): string | null {
+  if (f.target === null) return null;
+  const { views, clicks, reached } = f.total;
+  const short = shortBy(f.target, reached);
+  if (!short) return null;
+  if (!views && !clicks) return 'Nothing to scale yet: give a channel a budget, posts or the people it reaches.';
+  if (!clicks) return 'Nothing to scale yet: type a click rate for a channel that has views.';
+  if (!reached) return 'Nobody reaches the goal yet: check on the Map that the channels with clicks have a path to the goal.';
+  const paid = f.rows.filter((r) => r.cost > 0 && r.reached > 0);
+  const cost = paid.reduce((a, r) => a + r.cost, 0) / paid.reduce((a, r) => a + r.reached, 0);
+  const per = clicks / reached; // the clicks it takes for one person to reach the goal
+  const byClicks = `${count(f.target * per)} clicks instead of ${count(clicks)} (1 click in ${count(per)} reaches the goal)`;
+  return `To close the gap at today's rates: ${paid.length ? `about ${money(short * cost, cur)} more budget (at ${money(cost, cur)} per result), or ` : 'about '}${byClicks}.`;
+}
 /** Money as shown: the plan's currency sign, whole from 100 up. Nothing is converted. */
 export const money = (n: number, c: Currency = '€') => `${c}${n >= 100 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 export const pct = (v: number) => `${+(v * 100).toFixed(2)}%`;
@@ -90,7 +111,7 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   }
   if (f.rows.length) {
     lines.push(`Totals: views ${count(f.total.views)}; clicks ${count(f.total.clicks)}; reach the goal ${count(f.total.reached)}; cost ${money(f.total.cost, cur)}${f.total.perResult === null ? '' : `; cost per result ${money(f.total.perResult, cur)}`}`);
-    if (f.target !== null) lines.push(`Against the target of ${count(f.target)}: ${f.short ? `short by ${count(f.short)}` : 'on track'}`);
+    if (f.target !== null) { const short = shortBy(f.target, f.total.reached); lines.push(`Against the target of ${count(f.target)}: ${short ? `short by ${count(short)}` : 'on track'}`); }
     const at = doc.nodes.filter((n) => capturesLead(n)).map((n) => (n.data as { label: string }).label);
     lines.push(at.length
       ? `Leads (people who leave their contact: only they can get an email, a message or a call): ${count(f.total.leads)} in ${days} days${f.rows.length > 1 ? `, by channel: ${f.rows.map((r) => `${r.label} ${count(r.leads)}`).join('; ')}` : ''}. Captured at: ${at.join(', ')}.`

@@ -151,7 +151,7 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
           {/* The calendar is where the posts are: its count inside the window is the number in use until one is typed. */}
           {r.posts !== undefined && <span className="mark">yours</span>}
           <button type="button" className="mark link" title="Open this channel's calendar" onClick={() => openCalendar?.(node.id)}>
-            {r.posts !== undefined ? (out.calendar ? `the calendar has ${out.calendar}` : 'open the calendar') : out.calendar ? 'from the calendar' : 'plan them on the calendar'}
+            {r.posts !== undefined ? (out.calendar ? `the calendar has ${out.calendar}` : 'open the calendar') : out.calendar ? 'from the calendar' : 'add posts'}
           </button>
         </In>
         <In label="Followers" value={r.followers} step={100} max={1e10} whole onChange={(v) => set({ followers: v })} />

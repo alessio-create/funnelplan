@@ -1,12 +1,12 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, UserPlus } from 'lucide-react';
+import { ArrowDown, Sparkles, UserPlus } from 'lucide-react';
 import {
   COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, hasCalendar, makeEdge, needsLead, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
-import { count, money } from './planText.ts';
+import { count, gapLine, money, shortBy } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
@@ -140,9 +140,30 @@ export default function PlanView(p: Props) {
   // What the forecast still rests on that nobody published and nobody typed.
   const gaps = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).length;
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
+  // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
+  const short = f.target === null ? 0 : shortBy(f.target, total.reached);
+  const verdict = f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
+    : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {count(short)}</span> : <span className="ok">on track</span>}</>;
+  const gap = gapLine(f, cur);
+  // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
+  const weak = [
+    !result.seen.size && 'No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.',
+    gaps > 0 && `${gaps === 1 ? 'One channel has' : `${gaps} channels have`} views but no click rate, so ${gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for it: type yours.`,
+    examples > 0 && `${examples === 1 ? 'One step' : `${examples} steps`} after the click still ${examples === 1 ? 'uses' : 'use'} an example number (in amber below): replace ${examples === 1 ? 'it' : 'them'} with yours.`,
+  ].filter((x): x is string => !!x);
+  const totals = useRef<HTMLDivElement>(null);
 
   return (
     <div className="plan">
+      {/* The verdict first: one line that stays under the top bar and leads to the totals it sums up. */}
+      <div className="plan-verdict">
+        {channels.length > 0
+          ? <button type="button" onClick={() => totals.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Go to the totals">
+            <span className="plan-verdict-text">{verdict}{f.target === null && <span className="plan-verdict-hint"> · no target set</span>}</span>
+            <span className="plan-verdict-go">Totals <ArrowDown size={13} /></span>
+          </button>
+          : <p>No forecast yet: add a channel that brings people in.</p>}
+      </div>
       <div className="plan-inner">
         <section aria-label="The project">
           <h2 className="plan-h">The project</h2>
@@ -210,7 +231,7 @@ export default function PlanView(p: Props) {
             </select>
           </label>
           {channels.length > 0 && (
-            <div className="plan-total">
+            <div className="plan-total" ref={totals}>
               <h3 className="plan-h">Total</h3>
               <dl className="rf-out">
                 <Out label="Views" value={count(total.views)} />
@@ -220,17 +241,16 @@ export default function PlanView(p: Props) {
                 <Out label="Cost" value={money(total.cost, cur)} />
                 <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
               </dl>
-              <p className="plan-target" role="status">
-                {f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
-                  : <>Target {count(f.target)} · forecast {count(total.reached)} · {f.short ? <span className="short">short by {count(f.short)}</span> : <span className="ok">on track</span>}</>}
-              </p>
+              <p className="plan-target" role="status">{verdict}</p>
+              {gap && <p className="plan-note">{gap}</p>}
               {f.target === null && <p className="plan-note">Set how many people should reach the goal, at the top, to see the forecast against it.</p>}
-              {!result.seen.size && <p className="plan-note">No channel has views yet. Give one a budget, posts or the people it reaches: the forecast starts there.</p>}
-              {gaps > 0 && <p className="plan-note"><span className="short">{gaps === 1 ? 'One channel has' : `${gaps} channels have`} views but no click rate</span>, so {gaps === 1 ? 'it adds' : 'they add'} nothing to the forecast yet. No figure is published for it: type yours.</p>}
-              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{' '}
-                {examples > 0
-                  ? <><span className="short">{examples === 1 ? 'One step' : `${examples} steps`} after the click still {examples === 1 ? 'uses' : 'use'} an example number</span> (in amber below): replace {examples === 1 ? 'it' : 'them'} with yours.</>
-                  : 'Every number in it is yours or names its source.'}</p>
+              {weak.length > 0 && (
+                <details className="plan-weak">
+                  <summary>{weak.length === 1 ? '1 thing weakens' : `${weak.length} things weaken`} this forecast</summary>
+                  <ul>{weak.map((w) => <li key={w}>{w}</li>)}</ul>
+                </details>
+              )}
+              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{examples > 0 ? '' : ' Every number in it is yours or names its source.'}</p>
             </div>
           )}
         </section>

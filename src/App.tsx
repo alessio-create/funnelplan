@@ -36,14 +36,14 @@ import { AiConnected } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
 import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
-import { SimBar, SimClock, SimDots, resetSim } from './Sim.tsx';
+import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Simulation tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
-import { capturesLead, hasCalendar, postsInWindow, trafficOf } from './model.ts';
+import { capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
@@ -170,7 +170,7 @@ function Editor() {
   const [side, setSide] = useState<SideTab | null>(null);
   const [chatText, setChatText] = useState('');
   const [chatFocus, setChatFocus] = useState(0);
-  const [simPeople, setSimPeople] = useState(10000);
+  const [simPeople, setSimPeople] = useState<number>(); // the person's own number; empty, the run uses the example and says so
   const simDays = plan.days ?? 30; // the plan's window
   const [simSpeed, setSimSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -852,7 +852,7 @@ function Editor() {
     if (view === 'plan') return; // the map's own shortcuts would act on the canvas behind the plan
     if (k === 'o') return setOverviewOpen((o) => !o);
     if (view === 'feed') return; // the Feed has its own keys for its outline (J, K, the arrows, Enter)
-    if (e.key === '.') return void fitAll(400);
+    if (e.key === '.') return void (simOn ? simFit : fitAll)(400);
     if (e.key === '+' || e.key === '=') { atFit.current = false; return void rf.zoomIn({ duration: 200 }); }
     if (e.key === '-' || e.key === '_') { atFit.current = false; return void rf.zoomOut({ duration: 200 }); }
     if (k === 'v') return setTool('select');
@@ -1117,21 +1117,37 @@ function Editor() {
     nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
-  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople, days: simDays, niche: plan.niche, start: plan.start }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
+  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople ?? EXAMPLE_PEOPLE, days: simDays, niche: plan.niche, start: plan.start }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
   // With a budget or posts on the map the people come from the plan, not from the People number.
   const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
   useEffect(() => { setPlaying(false); resetSim(simResult); }, [simResult]);
-  const simEnd = useCallback(() => {
-    setPlaying(false);
-    const r = simResult;
-    if (!r) return;
-    const pct = r.entered ? (r.converted / r.entered) * 100 : 0;
-    const drop = biggestDrop(r);
-    const at = drop && nodes.find((n) => n.id === drop.id);
-    const where = at && (at.type === 'step' || at.type === 'decision')
-      ? ` Most people leave at "${at.data.label.replace(/\s+/g, ' ')}": ${drop!.left.toLocaleString()} of the ${drop!.reached.toLocaleString()} who got there.` : '';
-    flash(`${r.converted.toLocaleString()} of ${r.entered.toLocaleString()} converted (${pct < 1 ? pct.toFixed(2) : pct.toFixed(1)}%)${r.medianDays !== null ? `, typically in ${Math.max(1, Math.round(r.medianDays))} days` : ''}.${where}`, 8000);
-  }, [simResult, flash, nodes]);
+  // The run's result stays in the simulation bar once the last day has played (no toast): who converted, and the step most people left at.
+  const simEnd = useCallback(() => setPlaying(false), []);
+  const simDrop = useMemo(() => simResult && biggestDrop(simResult), [simResult]);
+  const simLeft = simDrop && nodes.find((n) => n.id === simDrop.id);
+  const simDone = simResult ? {
+    converted: simResult.converted, entered: simResult.entered, days: simResult.medianDays,
+    drop: simDrop && simLeft && (simLeft.type === 'step' || simLeft.type === 'decision') ? { ...simDrop, label: simLeft.data.label.replace(/\s+/g, ' ') || 'Untitled' } : undefined,
+  } : undefined;
+  /*
+   * Simulate shows the whole map, clear of its bar: the bar's own height is in the fit's padding, so no card sits under it.
+   * auto: on entering the view. A map that would come out under 20% (a long journey on a phone) is left as the Map
+   * showed it: its cards would be specks. Fit, in the bar, still shows it whole.
+   */
+  const simFit = useCallback((duration: number, auto = false) => {
+    const box = canvasRef.current?.getBoundingClientRect();
+    const bar = document.querySelector('.simwrap')?.getBoundingClientRect();
+    const bottom = box && bar ? Math.round(box.bottom - bar.top) + 24 : 120;
+    const all = getNodesBounds(rf.getNodes());
+    if (auto && box && Math.min((box.width - 80) / all.width, (box.height - 40 - bottom) / all.height) < 0.2) return;
+    atFit.current = true;
+    rf.fitView({ padding: { top: px(40), right: px(40), left: px(40), bottom: px(bottom) }, duration });
+  }, [rf]);
+  useEffect(() => {
+    if (!simOn) return;
+    const frame = requestAnimationFrame(() => simFit(400, true)); // once the bar is on screen to be measured
+    return () => cancelAnimationFrame(frame);
+  }, [simOn, simFit]);
   const colorOfPiece = useCallback((id: string) => {
     const n = nodes.find((x) => x.id === id);
     return n?.type === 'step' ? COLORS[n.data.color] : COLORS.yellow;
@@ -1428,6 +1444,7 @@ function Editor() {
                 )}
                 {simOn && simResult && (
                   <>
+                    <SimZoom />
                     <SimClock result={simResult} days={simDays} playing={playing} speed={simSpeed} onEnd={simEnd} />
                     <SimDots result={simResult} days={simDays} colorOf={colorOfPiece} />
                   </>
@@ -1622,9 +1639,11 @@ function Editor() {
           )}
 
           {site ? null : simOn ? (
-            <SimBar people={simPeople} days={simDays} speed={simSpeed} playing={playing && health.path}
+            <SimBar people={simPeople ?? EXAMPLE_PEOPLE} ownPeople={simPeople !== undefined} days={simDays} ownDays={plan.days !== undefined} speed={simSpeed} playing={playing && health.path}
+              tools={<ZoomTools onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
+              onDrop={(id) => { focus(id); setTab('sim'); }}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
-              onPeople={setSimPeople} onDays={(n) => setPlan((p) => ({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
+              onPeople={setSimPeople} onDays={(n) => setPlan((p) => compact({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
           ) : (
