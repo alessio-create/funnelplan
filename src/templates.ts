@@ -1,6 +1,7 @@
 import type { Color, DecisionNode, Kind, MapDoc, NoteNode, StepNode } from './model.ts';
 import { compact, makeEdge, toSections } from './model.ts';
 
+// A channel (an ad, social, content) is named by its channel: "Meta", "Google Ads", "Instagram". Its posts go on its calendar.
 // Templates were drawn on a grid for smaller cards; scale it so 220px cards never touch.
 const X = (v: number) => Math.round(v * 1.5);
 const Y = (v: number) => Math.round(v * 1.55);
@@ -71,9 +72,9 @@ function launchFlow(): MapDoc {
       s('st', 660, 0, 'Start sequence', 'start', 'green'),
       s('hl', -260, 0, 'House email list', 'data', 'blue'),
       s('hr', 20, 180, 'Hand-raised email campaign', 'email', 'blue'),
-      s('meta', 280, 180, 'Meta ads', 'ad', 'blue'),
-      s('gads', 480, 180, 'Google ads', 'ad', 'blue'),
-      s('lads', 680, 180, 'LinkedIn ads', 'ad', 'blue'),
+      s('meta', 280, 180, 'Meta', 'ad', 'blue'),
+      s('gads', 480, 180, 'Google Ads', 'ad', 'blue'),
+      s('lads', 680, 180, 'LinkedIn', 'ad', 'blue'),
       s('oli', 940, 180, 'LinkedIn', 'social', 'blue'),
       s('ofb', 1140, 180, 'Facebook', 'social', 'blue'),
       s('oig', 1340, 180, 'Instagram', 'social', 'blue'),
@@ -107,7 +108,7 @@ function launchFlow(): MapDoc {
 function launchPlan(): MapDoc {
   const rows: [string, Kind][] = [
     ['Goals', 'goal'], ['Organic social', 'social'], ['Paid social', 'ad'], ['Email sequences', 'email'],
-    ['Webinars / lives', 'call'], ['Organic SEO', 'content'], ['Community', 'community'],
+    ['Webinars / lives', 'call'], ['Google', 'content'], ['Community', 'community'],
   ];
   const cols: [string, string[]][] = [
     ['Pre-launch · 4 weeks\nClosed → sign up to the waiting list', [
@@ -142,9 +143,9 @@ function touchpointMap(): MapDoc {
     description: 'Every path a stranger can take from an ad, a search or a LinkedIn message to a discovery call.',
     nodes: [
       s('st', 0, 230, 'Start', 'start', 'green'),
-      s('ga', 240, 0, 'Google ads', 'ad', 'blue'),
-      s('os', 240, 120, 'Organic search', 'content', 'green'),
-      s('ma', 240, 260, 'Meta ads', 'ad', 'blue'),
+      s('ga', 240, 0, 'Google Ads', 'ad', 'blue'),
+      s('os', 240, 120, 'Google', 'content', 'green'),
+      s('ma', 240, 260, 'Meta', 'ad', 'blue'),
       s('li', 240, 460, 'LinkedIn', 'social', 'green'),
       s('bp', 480, 120, 'Blog post', 'page', 'yellow'),
       s('dm', 480, 460, 'Outreach messages', 'message', 'blue'),

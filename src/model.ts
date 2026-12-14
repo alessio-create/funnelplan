@@ -107,6 +107,14 @@ export function postsInWindow(d: { posts?: Post[] }, plan?: Pick<Plan, 'start' |
   const w = planWindow(plan, today);
   return d.posts.filter((p) => p.date >= w.start && p.date <= w.last);
 }
+/** A day in two words, as the calendar and the cards say it: "Tue 16". */
+export const dayLabel = (day: string) => `${dateOf(day).toLocaleDateString('en-US', { weekday: 'short' })} ${dateOf(day).getDate()}`;
+/** A calendar in a few words: "12 posts · next Tue 16" (the first post from today on), "3 posts" when none is ahead, "No posts yet". */
+export function postsLine(posts: Post[] = [], today = isoDay(new Date())): string {
+  if (!posts.length) return 'No posts yet';
+  const next = posts.map((p) => p.date).filter((x) => x >= today).sort()[0];
+  return `${posts.length} post${posts.length === 1 ? '' : 's'}${next ? ` · next ${dayLabel(next)}` : ''}`;
+}
 /**
  * Posts from outside: a real day or the post is dropped; the title cut at 140 characters, the body at 5,000; a format
  * and a status only from the lists (an idea is stored as no status); a live address only over https; 400 posts at most.

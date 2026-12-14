@@ -1,0 +1,16 @@
+/*
+ * A channel's editorial calendar: the posts line on its card and its Plan row, and the calendar the card opens.
+ * Loaded before styles.css, so every rule here carries two classes or more.
+ */
+
+/* ---------- The posts line: how many posts and the next one; it opens the calendar ---------- */
+.card .card-posts { margin-top: 10px; display: flex; min-width: 0; }
+.card-posts .posts-line, .plan-row-head .posts-line {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid #2a2a2a; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap;
+}
+.card-posts .posts-line:hover, .plan-row-head .posts-line:hover { color: var(--text); border-color: var(--line-strong); }
+.no-status .card .card-posts { display: none; }
+/* In the Plan the number of posts says where it comes from, and that line opens the calendar. */
+.rf .rf-sub .mark.link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rf .rf-sub .mark.link:hover { color: var(--text); }

@@ -62,7 +62,7 @@ test('Copy as prompt reads the fields and the section headlines', () => {
   set('lp1', { sections: [{ id: 'a', type: 'hero', title: 'Hero', headline: 'Launch with a map', subhead: 'Four weeks early', copy: 'Join.' }] });
   const p = toPrompt(d, feedOrder(d.nodes, d.edges))!;
   assert.match(p, /- Hero\n {2}Headline: Launch with a map\n {2}Subhead: Four weeks early\n {2}Copy: Join\./);
-  assert.match(p, /- Meta ads \(ad[^\n]*Headline "Map it first", Button "Sign up"/);
+  assert.match(p, /- Meta \(ad[^\n]*Headline "Map it first", Button "Sign up"/);
   assert.doesNotMatch(p, /### 1\. Landing page[^#]*Copy: write it to fit/, 'a page with section copy is not "to write"');
 });
 

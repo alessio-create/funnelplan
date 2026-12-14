@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
 import {
-  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow,
+  COLORS, CURRENCIES, KIND_COLOR, NICHES, capturesLead, compact, makeEdge, needsLead, postsInWindow, trafficOf,
   type AppEdge, type AppNode, type Currency, type Kind, type MapDoc, type Niche, type Plan, type StepData, type StepNode,
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
@@ -11,7 +11,7 @@ import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
 import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
-import { KINDS, KindChip } from './nodes.tsx';
+import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
 type Props = {
@@ -30,14 +30,20 @@ type Props = {
   onError: (message: string) => void;
 };
 
-// The channels offered by "Add a channel": each becomes a step on the map.
+// The channels offered by "Add a channel": each becomes a step on the map, named by its channel (its posts go on its calendar).
+// label: the new step's title; a channel with no platform starts with its kind's name, as one added from the bar does.
 const CHANNELS: { label: string; kind: Kind; platform?: string }[] = [
-  { label: 'Meta ads', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn ads', kind: 'ad', platform: 'linkedin' },
-  { label: 'TikTok ads', kind: 'ad', platform: 'tiktok' }, { label: 'Google Ads', kind: 'ad', platform: 'googleads' }, { label: 'Other ads', kind: 'ad' },
-  { label: 'Instagram posts', kind: 'social', platform: 'instagram' }, { label: 'TikTok posts', kind: 'social', platform: 'tiktok' },
-  { label: 'Facebook posts', kind: 'social', platform: 'facebook' }, { label: 'LinkedIn posts', kind: 'social', platform: 'linkedin' }, { label: 'Other posts', kind: 'social' },
+  { label: 'Meta', kind: 'ad', platform: 'meta' }, { label: 'LinkedIn', kind: 'ad', platform: 'linkedin' },
+  { label: 'TikTok', kind: 'ad', platform: 'tiktok' }, { label: 'Google Ads', kind: 'ad', platform: 'googleads' }, { label: 'Ad', kind: 'ad' },
+  { label: 'Instagram', kind: 'social', platform: 'instagram' }, { label: 'TikTok', kind: 'social', platform: 'tiktok' },
+  { label: 'Facebook', kind: 'social', platform: 'facebook' }, { label: 'LinkedIn', kind: 'social', platform: 'linkedin' }, { label: 'Social', kind: 'social' },
   { label: 'Email list', kind: 'email' }, { label: 'Messages', kind: 'message' },
 ];
+/** A choice as the menu names it: "Instagram · Organic", "Meta · Paid", "Another paid channel". */
+const choice = (c: (typeof CHANNELS)[number]) => {
+  const traffic = trafficOf(c.kind);
+  return !traffic ? c.label : c.platform ? `${c.label} · ${traffic}` : `Another ${traffic.toLowerCase()} channel`;
+};
 type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
 
 /**
@@ -161,13 +167,14 @@ export default function PlanView(p: Props) {
           <ol className="plan-rows">
             {channels.map((n) => {
               const row = f.rows.find((r) => r.id === n.id);
-              const brand = platformOf(n.data)?.name;
+              const says = cardText(n.data);
               return (
                 <li key={n.id} id={`plan-row-${n.id}`} className="plan-row" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
-                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
-                    <span className="kind">{KINDS[n.data.kind].name}{brand ? ` · ${brand}` : ''}</span>
+                    <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
+                    {trafficOf(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
                     <Out label="Leads" value={row && row.clicks > 0 && !needsLead(n) ? count(row.leads) : '–'}
@@ -183,7 +190,7 @@ export default function PlanView(p: Props) {
           <label className="plan-add">
             <select value="" aria-label="Add a channel" onChange={(e) => add(Number(e.target.value))}>
               <option value="">+ Add a channel…</option>
-              {CHANNELS.map((c, i) => <option key={c.label} value={i}>{c.label}</option>)}
+              {CHANNELS.map((c, i) => <option key={choice(c)} value={i}>{choice(c)}</option>)}
             </select>
           </label>
           {channels.length > 0 && (

@@ -1,4 +1,4 @@
-import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
 import { emailChain, estimateHeight, feedOrder, layout, type PagePlan } from './flow.ts';
 import { libraryBrief } from './library.ts';
@@ -117,6 +117,7 @@ Each node is one touchpoint (an ad, a post, a page, a form, an email, a message,
 Rules:
 - 8 to 30 nodes. Begin with one "start" node. End at the outcome the strategy is for, as a "goal" node.
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
+- A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the channel's calendar, not on the map: never draw one node per post.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
@@ -155,11 +156,12 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
     const prevData = prev?.type === 'step' ? prev.data : undefined;
     return {
       id: n.id, type: 'step', position,
-      data: {
+      // A channel Claude still named by its posts is named by its channel here, as a map opened from a file is.
+      data: asChannel({
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
         sections: hasSections(kind) && aiSections(n.sections).length ? toSections(aiSections(n.sections)) : prevData?.sections,
-      },
+      }),
     };
   });
   // Lanes and sticky notes are the person's own: Claude never sees or removes them.

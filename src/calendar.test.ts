@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, ownLabel, planWindow, postsInWindow, sanitize, trafficOf, validDay,
+  addDays, asChannel, channelName, cleanPosts, makeEdge, mergePosts, ownLabel, planWindow, postsInWindow, postsLine, sanitize, trafficOf, validDay,
   type AppNode, type Kind, type Post, type StepData, type StepNode,
 } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { forecast, reachOf, simulate } from './sim.ts';
 import { planLines } from './planText.ts';
+import { platformOf } from './platforms.ts';
+import { TEMPLATES } from './templates.ts';
+import { mapRequest, toDoc } from './studio.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'pink', ...data } });
 const dataOf = (doc: ReturnType<typeof sanitize>, id: string) => doc.nodes.find((n) => n.id === id)!.data as StepData;
@@ -100,6 +103,32 @@ test('posts laid on a calendar: a known id changes that post, the rest are added
   assert.deepEqual(have, [{ id: 'a', date: '2026-12-16', title: 'Five mistakes', format: 'reel', body: 'Script' }], 'the list given is not changed');
   const full = Array.from({ length: 400 }, (_, i) => ({ id: `p${i}`, date: '2026-12-16', title: '' }));
   assert.deepEqual(mergePosts(full, [{ date: '2026-12-17', title: 'One too many' }, { id: 'p3', title: 'Renamed' }]).skipped, 1, 'the 401st is skipped; a change still lands');
+});
+
+test('a calendar in a few words, for the card', () => {
+  const posts = dated('2026-12-10', '2026-12-22', '2026-12-16');
+  assert.equal(postsLine(posts, '2026-12-14'), '3 posts · next Wed 16', 'the first post from today on, whatever their order');
+  assert.equal(postsLine(posts, '2026-12-16'), '3 posts · next Wed 16', 'today counts');
+  assert.equal(postsLine(posts, '2026-12-23'), '3 posts', 'nothing ahead');
+  assert.equal(postsLine(dated('2026-12-15'), '2026-12-14'), '1 post · next Tue 15');
+  assert.equal(postsLine([], '2026-12-14'), 'No posts yet');
+  assert.equal(postsLine(undefined, '2026-12-14'), 'No posts yet');
+});
+
+test('the templates and Claude name a channel by its channel', () => {
+  for (const t of TEMPLATES) {
+    for (const n of t.build().nodes) {
+      if (n.type === 'step' && trafficOf(n.data.kind) && platformOf(n.data)) assert.equal(n.data.label, channelName(n.data), `${t.id}: ${n.data.label}`);
+    }
+  }
+  assert.match(mapRequest('a funnel', null).system, /is a channel, never a single post: one node per channel, labelled with the channel's name alone/);
+  assert.match(mapRequest('a funnel', null).system, /The single posts go on the channel's calendar, not on the map/);
+  // Claude named one by its posts all the same: the map opens with the channel's name, and Claude's label kept.
+  const doc = toDoc({ name: 'm', description: '', edges: [], nodes: [
+    { id: 'a', label: 'Instagram reels', kind: 'social', description: '', platform: 'instagram' },
+    { id: 'b', label: 'Meta ads', kind: 'ad', description: 'Cold audiences', platform: 'meta' },
+  ] }, []);
+  assert.deepEqual(doc.nodes.map((n) => [(n.data as StepData).label, (n.data as StepData).note]), [['Instagram', 'Instagram reels'], ['Meta ads', 'Cold audiences']]);
 });
 
 // ---------- The forecast counts the calendar ----------
