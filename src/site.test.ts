@@ -234,10 +234,12 @@ test('arranged, a site gets a box of its own: its outline holds its pages and no
   }
 });
 
-test('a card is laid out as tall as it will be: standard pages and what fires make room', () => {
+test('a card is laid out as tall as it will be: the standard pages are a link at the end of the sections line, not a row of their own', () => {
   const plain = estimateHeight(page('p'));
-  assert.ok(estimateHeight(page('p', { fires: ['Meta Pixel: Lead'] })) > plain);
-  assert.ok(estimateHeight(page('p', { site: { standard: [{ id: 'a', utility: 'privacy', title: 'Privacy', sections: [] }] } })) > plain);
+  const std = { site: { standard: [{ id: 'a', utility: 'privacy' as const, title: 'Privacy', sections: [] }] } };
+  const hero = { sections: [{ id: 's', type: 'hero' as const, title: 'Hero' }] };
+  assert.ok(estimateHeight(page('p', std)) > plain, 'a home with no sections still has the line, for the link');
+  assert.equal(estimateHeight(page('p', { ...std, ...hero })), estimateHeight(page('p', hero)));
 });
 
 test('every site has its four standard pages: the one stored where it was edited, else its outline', () => {

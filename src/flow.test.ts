@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { emailChain, feedOrder, freeSpot, laneOf, layout, moveStep, nextEmail, type Moved } from './flow.ts';
-import { makeEdge, type AppEdge, type AppNode, type Kind, type LaneNode } from './model.ts';
+import { emailChain, estimateHeight, feedOrder, freeSpot, laneOf, layout, moveStep, nextEmail, type Moved } from './flow.ts';
+import { makeEdge, sanitize, type AppEdge, type AppNode, type Kind, type LaneNode } from './model.ts';
 
 const build = (id: string) => TEMPLATES.find((t) => t.id === id)!.build();
 
@@ -112,13 +112,45 @@ test('the Feed follows one way to its end before the next, and reads a step that
   assert.deepEqual([...feedOrder(nodes, ring)].sort(), nodes.map((n) => n.id).sort());
 });
 
-test('a card is laid out as tall as it will be: sections and comments make room', async () => {
-  const { estimateHeight } = await import('./flow.ts');
+test('a card is laid out as tall as it will be: every row makes its room, and long text never more than its clamp', () => {
   const page = (extra: object): AppNode => ({ id: 'p', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Landing page', kind: 'page', color: 'yellow', note: 'The page people land on', ...extra } });
   const plain = estimateHeight(page({}));
   assert.ok(estimateHeight(page({ sections: [{ id: 's1', type: 'hero' as const, title: 'Hero' }] })) > plain);
   assert.ok(estimateHeight(page({ comments: [{ id: 'c', text: 'hi', at: 0 }] })) > plain);
   assert.equal(estimateHeight({ id: 's', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Start', kind: 'start', color: 'green' } }), 50);
+  // Row by row, as styles.css draws them: the head, the description, the hook over it, the sections line, the footer, the comment.
+  const email = (extra: object): AppNode => ({ id: 'e', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Reminder', kind: 'email', color: 'blue', ...extra } });
+  assert.equal(estimateHeight(email({})), 100, 'the head and the footer ("To write")');
+  assert.equal(estimateHeight(email({ note: 'One day after the form' })), 129);
+  assert.equal(estimateHeight(email({ fields: { subject: 'Your seat is held until Friday' } })), 129, 'the hook alone takes the description\'s place');
+  assert.equal(estimateHeight(email({ fields: { subject: 'Your seat is held until Friday' }, note: 'One day after the form' })), 150, 'the hook, then the description on one line');
+  assert.equal(estimateHeight(email({ label: 'A welcome email with a longer name' })), 119, 'a title of two lines');
+  assert.equal(estimateHeight({ id: 'g', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Seat paid', kind: 'goal', color: 'red' } }), 66, 'nothing to say: the head alone');
+  assert.equal(estimateHeight(page({ note: undefined, sections: [{ id: 's1', type: 'hero' as const, title: 'Hero' }] })), 125, 'the sections line');
+  // Text that runs long never grows a card past its clamp: two lines of hook, one of description, two of comment.
+  const long = 'word '.repeat(200);
+  assert.equal(estimateHeight(email({ fields: { subject: long }, note: long, comments: [{ id: 'c', text: long, at: 0 }] })), 231);
+});
+
+/*
+ * The height of every card of the starter templates, measured in the browser (headless Edge, the built app, each card's
+ * offsetHeight at 264px wide). The estimate sizes cards before the browser has measured them, for the layout and for
+ * the lines that go around them: it must say the same. Measure again when the card's rows change (styles.css).
+ */
+const MEASURED: Record<string, Record<string, number>> = {
+  system: { aw: 50, br: 114, am: 114, cm: 114, cc: 148, ce: 148, dm: 148, ps: 148, yt: 129, li: 148, tt: 129, ig: 129, fb: 129, md: 129, ss: 129, loc: 114, d0: 153, d1: 153, d2: 153, d3: 129, d4: 148, d5: 129, d6: 129, com: 129, rh: 129, q: 172, cal: 129, pr: 95 },
+  flow: { st: 50, hl: 95, hr: 148, meta: 129, gads: 148, lads: 129, oli: 148, ofb: 129, oig: 129, sn: 129, pls: 166, lp1: 153, rt: 166, qp: 172, fu: 148, po: 95 },
+  plan: { st: 50, os: 148, meta: 148, wl: 172, ws: 148, ba: 148, ap: 153, lt: 166, pay: 129, won: 66, ps: 148, com: 129, in: 66, np: 148, nx: 172 },
+  touch: { st: 50, ga: 148, os: 129, ma: 129, li: 129, bp: 153, dm: 129, ws: 153, oi: 172, rt: 148, ld: 95, wl: 129, bk: 129, mb: 129, ty: 153, dc: 95 },
+  delivery: { p0s0: 95, p0s1: 114, p0s2: 114, p1s0: 114, p1s1: 95, p2s0: 95, p2s1: 95, p2s2: 95, p2s3: 95, p2s4: 95, p3s0: 95, p3s1: 114, p3s2: 95, p3s3: 95, p4s0: 114, p4s1: 95, p4s2: 95, p4s3: 95 },
+};
+
+test('every card of the starter templates is estimated as tall as the browser draws it, within 2px', () => {
+  for (const t of TEMPLATES) {
+    const steps = sanitize(t.build()).nodes.filter((n) => n.type === 'step');
+    assert.deepEqual(steps.map((n) => n.id).sort(), Object.keys(MEASURED[t.id]).sort(), `${t.id}: a card was added or removed: measure it`);
+    for (const n of steps) assert.ok(Math.abs(estimateHeight(n) - MEASURED[t.id][n.id]) <= 2, `${t.id}/${n.id}: estimated ${estimateHeight(n)}, measured ${MEASURED[t.id][n.id]}`);
+  }
 });
 
 test('the next email takes over every arrow onward, a dashed loop included, and the first email leads to it', () => {

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, CircleDashed, CornerDownRight, ExternalLink, GripVertical, Map as MapIcon, Maximize2, PenLine, Sparkles, X } from 'lucide-react';
-import { COLORS, answerOf, isWritten, takesContent, trafficOf, treeLinks, wordsOf, type AppEdge, type AppNode, type DecisionNode, type LaneNode, type StepNode } from './model.ts';
-import { KindChip, cardText, pad } from './nodes.tsx';
+import { COLORS, answerOf, stepState, takesContent, trafficOf, treeLinks, type AppEdge, type AppNode, type DecisionNode, type LaneNode, type Plan, type StepNode } from './model.ts';
+import { KindChip, StateChip, cardText, pad } from './nodes.tsx';
 import { platformOf } from './platforms.ts';
 import { laneOf } from './flow.ts';
 import { EditorContext, StepEditor } from './StepEditor.tsx';
@@ -13,6 +13,8 @@ type Props = {
   /** The open step: always one of `order`, null only on an empty map. */
   picked: string | null;
   onPick: (id: string) => void;
+  /** The plan's window: an organic channel is written once a post goes out inside it. */
+  plan: Pick<Plan, 'start' | 'days'>;
   /** The map's name (edited here too) and its goal and topic (read here, written in the Plan). */
   name: string; onName: (v: string) => void; goal: string; topic: string; onPlan: () => void;
   /** Steps with content written, of those that take content; steps and decisions on the map; steps "Write all" would write. */
@@ -34,14 +36,14 @@ const isPiece = (n: AppNode | undefined): n is Piece => n?.type === 'step' || n?
 const titleOf = (n: Piece) => n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled';
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Written, to write, or neither (a start, a goal, a decision have nothing to write): the same rule as the card's chip and the top bar's count. */
-const stateOf = (n: Piece) => (n.type !== 'step' || !takesContent(n.data.kind) ? null : isWritten(n.data) ? 'written' : 'todo');
+const stateOf = (n: Piece, plan: Props['plan']) => (n.type === 'step' && takesContent(n.data.kind) ? stepState(n.data, plan) : null);
 
 /**
  * The Feed: the whole journey as an outline on the left, in the order people meet it, and the step picked there open on
  * the right, shown as the thing it stands for and written in place. Dragging a row changes the order on the map.
  * On a phone the outline is the screen and a row opens its step over it.
  */
-export default function Feed({ nodes, edges, order, picked, onPick, name, onName, goal, topic, onPlan, counts, busy, onWriteAll, onOpenInMap, onMove, paused, onStart }: Props) {
+export default function Feed({ nodes, edges, order, picked, onPick, plan, name, onName, goal, topic, onPlan, counts, busy, onWriteAll, onOpenInMap, onMove, paused, onStart }: Props) {
   const x = useContext(EditorContext)!;
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const at = useMemo(() => new Map(order.map((id, i) => [id, i])), [order]);
@@ -97,9 +99,9 @@ export default function Feed({ nodes, edges, order, picked, onPick, name, onName
       const answer = edge && up?.type === 'decision' ? answerOf(edge.label) : null;
       const said = edge && !answer && typeof edge.label === 'string' ? edge.label : '';
       const back = edge && !answer && !said && !first && edge.source !== pieces[k - 1]?.id && !same(pieces[k - 1]) ? at.get(edge.source)! : null;
-      return { id, n, i: at.get(id)!, lv: level.get(id)!, lane: laneHead, group, alt: same(pieces[k - 1]) || same(pieces[k + 1]), answer, said, back, state: stateOf(n) };
+      return { id, n, i: at.get(id)!, lv: level.get(id)!, lane: laneHead, group, alt: same(pieces[k - 1]) || same(pieces[k + 1]), answer, said, back, state: stateOf(n, plan)?.is ?? null };
     });
-  }, [nodes, edges, order, byId, at]);
+  }, [nodes, edges, order, byId, at, plan.start, plan.days]);
   const shown = filter === 'all' ? rows : rows.filter((r) => r.state === filter);
   const steps = shown.map((r) => r.id);
 
@@ -292,7 +294,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, name, onName
               </button>
             );
           };
-          const state = stateOf(n);
+          const state = stateOf(n, plan);
           return (
             <article className={`doc${d ? '' : ' is-decision'}`} style={{ '--a': d ? COLORS[d.color] : COLORS.yellow } as React.CSSProperties}>
               <h2 className="ol-h">{pad(i + 1)} {titleOf(n)}</h2>
@@ -300,8 +302,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, name, onName
                 <button className="ghost small doc-back" onClick={() => setOpen(false)}><ArrowLeft size={14} /> Outline</button>
                 {d ? <KindChip kind={d.kind} emoji={d.emoji} /> : <span className="chip diamond-chip" />}
                 <span className="kind">{d ? `${cardText(d).kind}${brand ? ` · ${brand}` : ''}` : 'Decision'}</span>
-                {d && state === 'written' && <span className="status written"><PenLine size={11} /> {wordsOf(d)} words</span>}
-                {state === 'todo' && <span className="status todo"><CircleDashed size={11} /> To write</span>}
+                {state && <StateChip state={state} />}
                 <span className="spacer" />
                 <span className="doc-move">
                   <i>Move</i>

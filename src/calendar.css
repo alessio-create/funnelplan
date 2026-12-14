@@ -3,7 +3,7 @@
  * Loaded before styles.css, so every rule here carries two classes or more.
  */
 
-/* ---------- The posts line: how many posts and the next one; it opens the calendar. A paid card's budget line is the same chip ---------- */
+/* ---------- The posts line on a channel's row in the Plan: how many posts and the next one; it opens the calendar. A paid card's budget line is the same chip, on a row of its own on the card ---------- */
 .card .card-posts { margin-top: 10px; display: flex; min-width: 0; }
 .card-posts .posts-line, .plan-row-head .posts-line {
   flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px;
