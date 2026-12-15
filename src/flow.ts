@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, foldedAway, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, foldedAway, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, hasCalendar, postsOf, type AppEdge, type AppNode, type Kind, type LaneNode, type Post, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -217,6 +217,44 @@ export const sizeOf = (n: AppNode) => ({
   h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
 
+// ---------- Planned posts under the organic channels ----------
+/** A post card's height, the gap between cards, the dotted line from the channel down to them, and how many fit before "+N". */
+export const POST = { h: 76, gap: 8, up: 28, most: 4 };
+export type PostRow = { channel: string; x: number; y: number; w: number; h: number; posts: Post[]; more: number };
+
+/**
+ * Display "All organic contents": under every organic channel on the map, its planned posts as cards (date order), two to
+ * a line within the channel's own width; past POST.most, the first three and a "+N" card. With none planned, one card
+ * says so. The map makes room the way a sheet inserts a row: whatever starts below the channel's bottom edge goes down by
+ * the cards' height, a lane that reaches below that edge grows by as much, and a card beside the channel that reaches
+ * over where the cards lie goes down until it clears them. For the view only: never saved, never dragged.
+ */
+export function withPostRows(nodes: AppNode[]): { nodes: AppNode[]; rows: PostRow[] } {
+  let out = nodes;
+  const rows: PostRow[] = [];
+  const channels = nodes.filter((n): n is StepNode => n.type === 'step' && !n.hidden && hasCalendar(n.data.kind))
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  for (const { id } of channels) {
+    const c = out.find((n) => n.id === id) as StepNode;
+    const z = sizeOf(c), edge = c.position.y + z.h;
+    const posts = [...postsOf(c.data)].sort((a, b) => a.date.localeCompare(b.date));
+    const shown = posts.length > POST.most ? posts.slice(0, POST.most - 1) : posts, more = posts.length - shown.length;
+    const lines = Math.max(1, Math.ceil((shown.length + (more ? 1 : 0)) / 2));
+    const h = lines * POST.h + (lines - 1) * POST.gap, drop = POST.up + h;
+    const left = c.position.x, right = left + z.w;
+    out = out.map((n) => {
+      if (n.id === id) return n;
+      const s = sizeOf(n), top = n.position.y, bottom = top + s.h;
+      if (n.type === 'lane' && top < edge && bottom > edge) return { ...n, height: s.h + drop, measured: { ...n.measured, width: s.w, height: s.h + drop } } as AppNode;
+      const over = bottom > edge + POST.up && n.position.x < right && left < n.position.x + s.w; // reaches over the cards
+      const by = top >= edge ? drop : over ? edge + drop + POST.up - top : 0;
+      return by ? ({ ...n, position: { x: n.position.x, y: top + by } } as AppNode) : n;
+    });
+    rows.push({ channel: id, x: left, y: edge + POST.up, w: z.w, h, posts: shown, more });
+  }
+  return { nodes: out, rows };
+}
+
 // ---------- Sticky notes on cards ----------
 const NOTE_REACH = 40; // a note this close to a card (edge to edge) belongs to it
 
@@ -319,18 +357,6 @@ export function channelBoxes(nodes: AppNode[]) {
       return { id: `${traffic}-${ids[0]}`, traffic, ids, ...frame(set) };
     });
   });
-}
-
-/**
- * Folding the organic channels: each frame of two or more of them, its cards in reading order, and whether it is folded
- * (`fold` on any of its cards, saved in the map). Folded, the frame shows one card, its first; the others are off the
- * map like a folded site's side pages (`folded`, below) and stay in the Feed, the calendar, the simulation and what
- * Claude is told. Worked out with every organic channel on the map, so folding never changes which frame a card is in.
- */
-export function organicFolds(nodes: AppNode[]): { ids: string[]; folded: boolean }[] {
-  const all = nodes.map((n) => (n.hidden && n.type === 'step' && trafficOf(n.data.kind) === 'Organic' ? ({ ...n, hidden: false } as AppNode) : n));
-  const fold = new Set(all.filter((n) => n.type === 'step' && n.data.fold).map((n) => n.id));
-  return channelBoxes(all).filter((b) => b.traffic === 'Organic' && b.ids.length > 1).map((b) => ({ ids: b.ids, folded: b.ids.some((id) => fold.has(id)) }));
 }
 
 /**
@@ -456,17 +482,13 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
 }
 
 /**
- * The map with the pages its folded sites keep off it marked `hidden` (model.ts: `foldedAway`), and the organic channels
- * a folded frame keeps off it (`organicFolds`), but for one that is selected. Hidden, a page is out of
+ * The map with the pages its folded sites keep off it marked `hidden` (model.ts: `foldedAway`). Hidden, a page is out of
  * the way: no line goes around it, no new card makes room for it, no frame wraps it, and it is not untangled.
  * A page that comes back (its site unfolded, an arrow drawn to it, picked from a list) takes the nearest free place when a
  * card was put where it sat: the page moves, never the card. The same array when nothing changes.
  */
 export function folded(nodes: AppNode[], edges: { source: string; target: string }[]): AppNode[] {
-  const sites = foldedAway(nodes, edges);
-  const picked = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
-  const fresh = nodes.map((n) => (isPiece(n) && !!n.hidden !== sites.has(n.id) ? ({ ...n, hidden: sites.has(n.id) } as AppNode) : n));
-  const away = new Set([...sites, ...organicFolds(fresh).flatMap((f) => (f.folded ? f.ids.slice(1).filter((id) => !picked.has(id)) : []))]);
+  const away = foldedAway(nodes, edges);
   const back = new Set(nodes.filter((n) => n.hidden && isPiece(n) && !away.has(n.id)).map((n) => n.id));
   if (!back.size && nodes.every((n) => !!n.hidden === away.has(n.id) || !isPiece(n))) return nodes;
   const out = nodes.map((n) => (!isPiece(n) || !!n.hidden === away.has(n.id) ? n : ({ ...n, hidden: away.has(n.id) } as AppNode)));

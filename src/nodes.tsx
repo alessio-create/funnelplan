@@ -7,7 +7,7 @@ import {
 import { useSim } from './simStore.ts';
 import './calendar.css';
 import { platformOf } from './platforms.ts';
-import { TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
+import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
@@ -327,7 +327,33 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
   );
 });
 
-export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
+/**
+ * The planned posts of an organic channel, under it (Display: All organic contents): date and format, then the title,
+ * two to a line. Every card opens the channel's calendar; with none planned, one card says so and opens it to plan them.
+ */
+export type PostRowData = { posts: Post[]; more: number; open: () => void };
+const PostRow = memo(function PostRow({ data }: NodeProps) {
+  const { posts, more, open } = data as PostRowData;
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  return (
+    <div className="post-row" style={{ '--ph': `${POST.h}px`, '--pg': `${POST.gap}px`, '--pu': `${POST.up}px` } as CSSProperties}>
+      {posts.length ? posts.map((p) => (
+        <button key={p.id} className="post-card nodrag nopan" onClick={open} title={`${p.title || 'Untitled post'}: open the calendar`}>
+          <span className="post-meta">{day(p.date)}{p.format && <> · {p.format[0].toUpperCase() + p.format.slice(1)}</>}</span>
+          <span className="post-title">{p.title || 'Untitled post'}</span>
+        </button>
+      )) : (
+        <button className="post-card empty nodrag nopan" onClick={open} title="Open the calendar to plan posts">
+          <span className="post-meta">No posts planned</span>
+          <span className="post-title"><CalendarDays size={12} /> Plan posts</span>
+        </button>
+      )}
+      {more > 0 && <button className="post-card more nodrag nopan" onClick={open} title={`${more} more: open the calendar`}><span className="post-meta">+{more} more</span><span className="post-title">Open the calendar</span></button>}
+    </div>
+  );
+});
+
+export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note, posts: PostRow };
 
 /** A frame: a quiet box behind a set of cards, and on its top edge a tab that names it, counts its cards and holds the one way in. */
 type Frame = { id: string; box: Box & { up: number }; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void; fold?: { icon: LucideIcon; action: string; label: string; run: () => void } };
@@ -345,9 +371,8 @@ const TIGHT = 380; // a frame one card wide: its tab has no room for the name ne
  * The boxes lie under everything. The tabs lie in the layer of the arrows' labels, over the lines and under the cards:
  * a line that passes a tab goes behind it, as it does behind a label, and no card is ever covered.
  */
-export function Outlines({ nodes, folds = [], onFold, organic = [], onFoldOrganic, onSite, onCalendar, onBudget }: {
+export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudget }: {
   nodes: AppNode[]; folds?: { id: string; folded: boolean }[]; onFold?: (id: string, on: boolean) => void;
-  organic?: { ids: string[]; folded: boolean }[]; onFoldOrganic?: (ids: string[], on: boolean) => void;
   onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
 }) {
   const channels = (n: number) => `${n} channel${n === 1 ? '' : 's'}`;
@@ -365,18 +390,9 @@ export function Outlines({ nodes, folds = [], onFold, organic = [], onFoldOrgani
           : { icon: ListFilter, action: 'Main pages', label: `Show only the main pages of ${b.name} on the map: its entry page, the pages an arrow touches and the ones marked to stay`, run: () => onFold?.(b.id, true) },
       };
     }),
-    ...boxes.channels.map((b): Frame => {
-      const f = b.traffic === 'Organic' ? organic.find((x) => x.ids.includes(b.ids[0])) : undefined;
-      return b.traffic === 'Organic'
-      ? {
-        id: b.id, box: b, kind: 'traffic', name: 'Organic', count: f?.folded ? `${b.ids.length} of ${f.ids.length}${b.w < TIGHT ? '' : ' channels'}` : channels(b.ids.length),
-        icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]),
-        fold: !f ? undefined : f.folded
-          ? { icon: List, action: 'All channels', label: `Show all ${f.ids.length} organic channels on the map`, run: () => onFoldOrganic?.(f.ids, false) }
-          : { icon: ListFilter, action: 'One card', label: 'Show these organic channels as one card on the map', run: () => onFoldOrganic?.(f.ids, true) },
-      }
-      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) };
-    }),
+    ...boxes.channels.map((b): Frame => (b.traffic === 'Organic'
+      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
+      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
   ];
   return (
     <>
