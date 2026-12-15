@@ -35,7 +35,7 @@ import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type 
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { EXAMPLE_YES, biggestDrop, rateOf, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, furthest, rateOf, simulate } from './sim.ts';
 import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
@@ -1322,9 +1322,11 @@ function Editor() {
   }, []);
   const simDrop = useMemo(() => simResult && biggestDrop(simResult), [simResult]);
   const simLeft = simDrop && nodes.find((n) => n.id === simDrop.id);
+  const simFar = useMemo(() => (simResult && !simResult.converted ? furthest(simResult, nodes, edges) : null), [simResult]); // eslint-disable-line react-hooks/exhaustive-deps
   const simDone = simResult ? {
     converted: simResult.converted, entered: simResult.entered, days: simResult.medianDays,
     drop: simDrop && simLeft && (simLeft.type === 'step' || simLeft.type === 'decision') ? { ...simDrop, label: simLeft.data.label.replace(/\s+/g, ' ') || 'Untitled' } : undefined,
+    far: simFar ? { ...simFar, label: (() => { const n = nodes.find((m) => m.id === simFar.id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ') || 'Untitled' : 'Untitled'; })() } : undefined,
   } : undefined;
   runNow.current = simResult && { people: simPeople, days: simDays, whatIf: tried, entered: simResult.entered, leads: simResult.leads, converted: simResult.converted, drop: simDrop?.id };
   const pieceName = (id: string) => { const n = nodes.find((m) => m.id === id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled' : undefined; };

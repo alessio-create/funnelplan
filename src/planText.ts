@@ -39,6 +39,7 @@ export const budgetLine = (d: Pick<StepData, 'reach'>, plan: Pick<Plan, 'currenc
 export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): string {
   if (!x) return 'no published figure';
   if (x.from === 'yours') return 'yours';
+  if (x.from === 'automatic') return 'automatic: everyone goes on';
   if (x.from !== 'benchmark' || !x.bench) return 'example assumption';
   const b = x.bench;
   return `published: ${b.source.short}${asked !== 'all' && b.niche === 'all' && !b.category ? ', all industries' : ''}${b.flag ? `, ${b.flag}` : ''}`;

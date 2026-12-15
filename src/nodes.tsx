@@ -56,7 +56,7 @@ export function cardText(d: StepData) {
   const brand = d.emoji ? undefined : platformOf(d)?.name;
   return traffic
     ? { title: channelName(d), kind: `${traffic} · ${KINDS[d.kind].name}`, desc: cardDesc(d) }
-    : { title: d.label, kind: `${KINDS[d.kind].name}${brand ? ` · ${brand}` : ''}`, desc: cardDesc(d) };
+    : { title: d.label, kind: `${KINDS[d.kind].name}${d.auto ? ` · ${d.kind === 'email' || d.kind === 'message' ? 'Sent automatically' : 'Automatic'}` : brand ? ` · ${brand}` : ''}`, desc: cardDesc(d) };
 }
 /** A share as the card says it: 0.125 is "12.5%". */
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;

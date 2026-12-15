@@ -1,5 +1,5 @@
 import { phaseOf } from './chatText.ts';
-import { BRIEF, FIELDS, briefOf, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type Brief, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { AUTO_KINDS, BRIEF, FIELDS, briefOf, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type Brief, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
@@ -87,7 +87,7 @@ const MAP_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'label', 'kind', 'description', 'platform', 'sections'],
+        required: ['id', 'label', 'kind', 'description', 'platform', 'sections', 'automatic', 'fires'],
         properties: {
           id: { type: 'string' },
           label: { type: 'string' },
@@ -95,6 +95,8 @@ const MAP_SCHEMA = {
           description: { type: 'string' },
           platform: { type: 'string', enum: ['', ...PLATFORMS.map((p) => p.id)] },
           sections: { type: 'array', items: SECTION_ITEM },
+          automatic: { type: 'boolean' },
+          fires: { type: 'array', items: { type: 'string' } },
         },
       },
     },
@@ -122,6 +124,8 @@ const MAP_RULES = `- 8 to 30 nodes. Begin with one "start" node. End at the outc
 - Labels are 2 to 5 words. Each description is one plain sentence saying what happens there.
 - A "social", "content" or "ad" piece is a channel, never a single post: one node per channel, labelled with the channel's name alone ("Instagram", "LinkedIn", "YouTube", "Meta", "Google Ads"; not "Instagram reels" or "LinkedIn posts"), with its "platform" set. An ad is paid traffic, social and content are organic: the same platform used both ways is two nodes. Say what the channel is for in its description. The single posts go on the calendar of an organic channel (social, content), not on the map: never draw one node per post. A paid channel (ad) has no posts and no calendar: it has a budget in the plan.
 - A decision has exactly two outgoing arrows, labelled "Yes" and "No". Other arrows usually have an empty label.
+- Tracking, scoring, tagging or saving a contact is not a step people meet: never a node. List it in "fires" of the step where it happens (such as "Lead scored", "Saved in the CRM", "Email sequence starts" on a form), at most 8 short lines; otherwise "fires" is [].
+- "automatic": true for an email, a message, a page or a system step that goes out or shows by itself after the step before (a confirmation, results, a reminder, a proposal sent after a call), so nobody has to act on it to go on. A nurture email people must click to go on, and every action a person takes (a form, a booking, a call, a payment), stay false.
 - Mark arrows that loop back to an earlier step (retargeting, follow-ups, re-engagement) as dashed.
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
@@ -132,7 +136,9 @@ Rules:
 ${MAP_RULES}
 - Write in the language the person used.`;
 
-type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: { type: string; title: string }[] };
+type AiNode = { id: string; label: string; kind: Kind | 'decision'; description: string; platform?: string; sections?: { type: string; title: string }[]; automatic?: boolean; fires?: string[] };
+/** Claude's "fires": short lines, 8 at most; none is none. */
+const aiFires = (v: unknown[]) => { const l = v.filter((f): f is string => typeof f === 'string' && !!f.trim()).map((f) => f.trim().slice(0, 80)).slice(0, 8); return l.length ? l : undefined; };
 /** Claude's sections, whatever came back: only objects with a title count. */
 const aiSections = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object' && typeof x.title === 'string' && x.title.trim()) : []) as { type?: string; title: string }[];
 export type AiMap = { name: string; description: string; nodes: AiNode[]; edges: { source: string; target: string; label: string; dashed: boolean }[] };
@@ -182,6 +188,8 @@ export function toDoc(ai: AiMap, keep: AppNode[]): MapDoc {
       data: asChannel({
         ...prevData, label, kind, color: prevData?.color ?? KIND_COLOR[kind], note: String(n.description ?? '').slice(0, 400) || undefined,
         platform: platformById(n.platform) ? n.platform : prevData?.platform,
+        auto: n.automatic === undefined ? prevData?.auto : n.automatic && AUTO_KINDS.includes(kind as Kind) ? true : undefined,
+        fires: Array.isArray(n.fires) ? aiFires(n.fires) : prevData?.fires,
         sections: hasSections(kind) && aiSections(n.sections).length ? keepSections(toSections(aiSections(n.sections)), prevData?.sections) : prevData?.sections,
       }),
     };
@@ -206,8 +214,8 @@ function mapForPrompt(doc: MapDoc) {
     nodes: order.map((id) => {
       const n = byId.get(id)!;
       return n.type === 'decision'
-        ? { id, label: n.data.label, kind: 'decision', description: '', platform: '', sections: [] }
-        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: ((n as StepNode).data.sections ?? []).map((x) => ({ type: x.type, title: x.title })) };
+        ? { id, label: n.data.label, kind: 'decision', description: '', platform: '', sections: [], automatic: false, fires: [] }
+        : { id, label: (n as StepNode).data.label, kind: (n as StepNode).data.kind, description: (n as StepNode).data.note ?? '', platform: (n as StepNode).data.platform ?? '', sections: ((n as StepNode).data.sections ?? []).map((x) => ({ type: x.type, title: x.title })), automatic: !!(n as StepNode).data.auto, fires: (n as StepNode).data.fires ?? [] };
     }),
     edges: doc.edges.map((e) => ({ source: e.source, target: e.target, label: typeof e.label === 'string' ? e.label : '', dashed: !!e.data?.dashed })),
   });

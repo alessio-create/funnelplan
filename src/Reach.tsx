@@ -1,7 +1,7 @@
 import { useContext, useId, useRef, type ReactNode, type ToggleEvent } from 'react';
 import { CardActions } from './nodes.tsx';
 import { Activity, ExternalLink } from 'lucide-react';
-import { capturesLead, compact, isThankYou, type AppEdge, type AppNode, type DecisionNode, type Kind, type Niche, type Plan, type Reach, type StepData, type StepNode } from './model.ts';
+import { AUTO_KINDS, capturesLead, compact, isThankYou, type AppEdge, type AppNode, type DecisionNode, type Kind, type Niche, type Plan, type Reach, type StepData, type StepNode } from './model.ts';
 import { NICHE_NAMES, bench, type Bench } from './benchmarks.ts';
 import { EXAMPLE_DAYS, REACH_KINDS, rateOf, reachMode, reachOf, sourceOf, type Field, type Rate } from './sim.ts';
 import { count, pct } from './planText.ts';
@@ -224,6 +224,21 @@ function LeadSwitch({ node, onData }: { node: StepNode; onData: (patch: Partial<
   );
 }
 
+/** "It happens by itself": sent, shown or done by your system after the step before, so everyone who gets it goes on. */
+function AutoSwitch({ node, onData }: { node: StepNode; onData: (patch: Partial<StepData>) => void }) {
+  const d = node.data;
+  const sent = d.kind === 'email' || d.kind === 'message';
+  return (
+    <div className="lead-switch">
+      <label>
+        <span><b>{sent ? 'Sent automatically' : 'Happens by itself'}</b><small>{sent ? 'It goes out by itself after the step before (a confirmation, results, a reminder): nobody has to click it to go on.' : 'Your system shows or does it after the step before: nobody has to act on it to go on.'}</small></span>
+        <input type="checkbox" className="switch" checked={!!d.auto} onChange={(e) => onData({ auto: e.target.checked || undefined })} />
+      </label>
+      <span className="mark">{d.auto ? (d.rate === undefined ? 'on: everyone who gets it goes on' : 'on, but the share you typed is used') : 'off: people go on at the share above'}</span>
+    </div>
+  );
+}
+
 /** The Simulation tab of the side panel: what the piece brings in (when it can), what moves on, how long it takes. */
 export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
   node: StepNode | DecisionNode; nodes: AppNode[]; edges: AppEdge[]; plan: Plan; onData: (patch: Partial<StepData>) => void; simOn: boolean; onSim: () => void;
@@ -239,6 +254,7 @@ export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
       </p>
       {channel && <ReachFields node={node} nodes={nodes} edges={edges} plan={plan} onData={onData} />}
       <RateDays node={node} niche={niche} onData={onData} rate={!channel} />
+      {AUTO_KINDS.includes(node.data.kind) && <AutoSwitch node={node} onData={onData} />}
       {LEAD_SWITCH.includes(node.data.kind) && <LeadSwitch node={node} onData={onData} />}
       {!simOn && <button className="ghost" onClick={onSim}><Activity size={14} /> Run the simulation</button>}
     </section>
