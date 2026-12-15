@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, channelBoxes, feedOrder, folded, freeSpot, organicFolds, planSite, siteBoxes, sizeOf, untangle } from './flow.ts';
+import { arrange, channelBoxes, feedOrder, folded, freeSpot, planSite, siteBoxes, sizeOf, untangle } from './flow.ts';
 import { buildSite } from './library.ts';
 import { foldNote, foldedAway, makeEdge, sanitize, siteFolds, treeLinks, withFold, type AppEdge, type AppNode, type StepData, type StepNode } from './model.ts';
 import { toPrompt } from './prompt.ts';
@@ -189,20 +189,4 @@ test('the order of the steps counts every page, shown or not, and a site Claude 
   const again = planSite(nodes, edges, 'home', [{ title: 'Home', sections: [] }, { id: 'about', title: 'About us', sections: [] }, { title: 'New page', sections: [] }])!;
   assert.equal(data(again.nodes, 'home').site!.fold, true);
   assert.equal(data(again.nodes, 'about').page!.keep, true);
-});
-
-test('a folded frame of organic channels shows its first card only, and every card comes back', () => {
-  const ch = (id: string, x: number, extra: Partial<StepData> = {}) => step(id, { kind: 'social', color: 'pink', ...extra }, { x, y: 0 });
-  const nodes = [ch('ig', 0, { fold: true }), ch('li', 300), ch('yt', 600), step('ad', { kind: 'ad', color: 'blue' }, { x: 0, y: 500 }), step('land', {}, { x: 1300, y: 0 })];
-  const edges = [arrow('ig', 'land'), arrow('li', 'land'), arrow('yt', 'land'), arrow('ad', 'land')];
-  assert.deepEqual(organicFolds(nodes), [{ ids: ['ig', 'li', 'yt'], folded: true }], 'one frame of three, folded by the mark on any card');
-  const on = folded(nodes, edges);
-  assert.deepEqual(hidden(on), ['li', 'yt'], 'the first card stays, the ad is no organic channel');
-  assert.equal(folded(on, edges), on, 'the same array when nothing changes');
-  assert.deepEqual(organicFolds(on), organicFolds(nodes), 'a hidden channel is still in its frame');
-  assert.deepEqual(hidden(folded(on.map((n) => (n.id === 'yt' ? { ...n, selected: true } : n)), edges)), ['li'], 'a picked channel shows');
-  assert.deepEqual(hidden(folded(on.map((n) => (n.type === 'step' ? { ...n, data: { ...n.data, fold: undefined } } : n)), edges)), [], 'unfolded: all back');
-  const d = sanitize({ version: 1, name: 'm', nodes: [ch('ig', 0, { fold: true }), step('ad', { kind: 'ad', color: 'blue', fold: true })], edges: [] });
-  assert.equal(data(d.nodes, 'ig').fold, true, 'saved in the map');
-  assert.equal(data(d.nodes, 'ad').fold, undefined, 'only an organic channel folds');
 });

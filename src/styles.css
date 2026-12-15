@@ -427,8 +427,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 }
 .card:hover { border-color: #3a3a3a; }
 .card.selected { border-color: #d6d6d6; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }
-/* The one card a folded organic frame shows: two cards' edges behind it say the others are under it. */
-.react-flow__node.stacked .card { box-shadow: 5px 5px 0 -1px var(--surface), 5px 5px 0 0 var(--line-strong), 10px 10px 0 -1px var(--surface), 10px 10px 0 0 var(--line); }
 .card-head { display: flex; }
 .card .chip.check { border: 1.5px solid color-mix(in oklab, var(--a) 70%, var(--line)); background: transparent; color: var(--bg); }
 .card.done .chip.check { background: var(--a); }
