@@ -25,7 +25,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -776,11 +776,22 @@ function Editor() {
   // The side each card's "+" is on: the way its arrows run (flow.ts: flowDir). Positions only matter through the map's shape.
   const shape = useMemo(() => flowDir(nodes, []), [nodes]);
   const flowsDown = useMemo(() => new Set(nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && flowDir(nodes, edges, n.id) === 'TB').map((n) => n.id)), [edges, shape, nodes.length]);
-  const cardActions = useMemo(() => ({ openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
-    [openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
+  // The sticky notes on each card: where each note sits says which card it is about.
+  const stuckNotes = useMemo(() => notesOn(nodes), [nodes]);
+  const cardActions = useMemo(() => ({ notes: stuckNotes, openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
+    [stuckNotes, openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
   const edgeActions = useMemo(() => ({ insert: addOnEdge, adding: insert?.edge ?? null }), [addOnEdge, insert]);
   const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
-  const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
+  const addNote = () => {
+    const on = node ?? nodes.find((n) => n.selected && n.type === 'decision');
+    const id = addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } });
+    if (on) {
+      const box = sizeOf(on);
+      // Over the card's top right corner by 24 x 16 px: clearly on it, its title and number still readable.
+      setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, position: { x: on.position.x + box.w - 24, y: on.position.y - 164 } } : n)));
+    }
+    setEditing(id);
+  };
 
   // ---------- Your maps: open another, make one, rename, duplicate, download, delete (the map menu) ----------
   const moving = useRef(false);

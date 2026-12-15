@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, ty
 import { EdgeLabelRenderer, Handle, NodeResizer, Position, ViewportPortal, useNodesStore, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AppWindow, AtSign, Banknote, CalendarCheck, CalendarClock, CalendarDays, Check, ClipboardList, Cog, DatabaseZap, ListTodo, Mail, Megaphone,
-  CircleDashed, List, ListFilter, MessageCircle, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
+  CircleDashed, List, ListFilter, StickyNote, MessageSquareText, Newspaper, PanelsTopLeft, PenLine, Plus, PhoneCall, Rocket, Trophy, UserPlus, UsersRound, Wallet, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useSim } from './simStore.ts';
 import './calendar.css';
@@ -42,6 +42,8 @@ export const CardActions = createContext<{
   openBudget?: (ids: string[]) => void; plan?: Pick<Plan, 'currency' | 'days' | 'start'>;
   /** The "+" on a card: addAfter opens the insert menu for the step after it; down: the flow leaves this card downwards; adding: the card whose menu is open. */
   addAfter?: (id: string, opener: HTMLElement) => void; down?: (id: string) => boolean; adding?: string | null;
+  /** The sticky notes that sit on each card (flow.ts notesOn): they count with the card's own notes. */
+  notes?: Map<string, string[]>;
 }>({});
 
 /**
@@ -193,7 +195,8 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   const budget = trafficOf(data.kind) === 'Paid' && budgetLine(data, actions.plan);
   const fires = data.fires ?? [];
   const leadsIn = capturesLead({ type: 'step', data });
-  const comments = data.comments?.length ?? 0;
+  const stuck = actions.notes?.get(id)?.length ?? 0;
+  const comments = (data.comments?.length ?? 0) + stuck;
   const rate = data.rate === undefined ? '' : `${pct(data.rate)} on`;
   // The footer is one line of 234px in an 11px mono (6.6px a character), so what fits is known before it is drawn:
   // the state chip (34px around its words), then each mark (16px and its figure) 10px apart. "Leads" is spelled out while the line has room.
@@ -241,7 +244,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           <span className="card-marks">
             {leadsIn && <Mark icon={UserPlus} name="Leads come in here" tip="People leave their contact here and become leads">{leadsWord && 'Leads'}</Mark>}
             {fires.length > 0 && <Mark icon={Zap} name={`${fires.length} fire here: ${fires.join(', ')}`} tip={`Fires here:\n${fires.join('\n')}`}>{fires.length}</Mark>}
-            {comments > 0 && <Mark icon={MessageCircle} name={`${comments} comment${comments === 1 ? '' : 's'}`} tip={`${comments} comment${comments === 1 ? '' : 's'}: the latest is below`}>{comments}</Mark>}
+            {comments > 0 && <Mark icon={StickyNote} name={`${comments} note${comments === 1 ? '' : 's'}`} tip={`${comments} note${comments === 1 ? '' : 's'}${stuck ? `, ${stuck} of them on the map beside it` : ''}: open the step to read them`}>{comments}</Mark>}
             {rate && <Mark name={`${pct(data.rate!)} go on`} tip={`${pct(data.rate!)} of the people who get here go on: the number you typed`}>{rate}</Mark>}
           </span>
         </div>

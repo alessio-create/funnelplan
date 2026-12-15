@@ -1,12 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import {
-  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, noteLook, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
   type AppEdge, type AppNode, type Brief, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { budgetLine } from './planText.ts';
-import { emailChain } from './flow.ts';
+import { emailChain, notesOn } from './flow.ts';
 
 /** The next posts of an organic channel, from today on: what it publishes is its content. */
 const nextPosts = (posts: StepData['posts'] = [], n = 3) => { const today = isoDay(new Date()); return posts.filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, n); };
@@ -467,14 +467,34 @@ export function Fires({ data: d, open: startOpen = false, onChange }: { data: St
 
 /** Comments: always open in the panel; in the Feed folded to their count until opened. */
 function CommentsBlock({ id, list, mode, onChange }: { id: string; list: Comment[]; mode: 'feed' | 'panel'; onChange: (l: Comment[]) => void }) {
+  const x = useContext(EditorContext)!;
   const [open, setOpen] = useState(mode === 'panel');
-  if (mode === 'panel') return <section className="d-comments"><h3>Comments {list.length ? <span className="muted">{list.length}</span> : null}</h3><Comments list={list} onChange={onChange} /></section>;
+  // The sticky notes that sit on this card on the map.
+  const stuck = (notesOn(x.nodes).get(id) ?? []).flatMap((nid) => { const n = x.nodes.find((m) => m.id === nid); return n?.type === 'note' ? [n] : []; });
+  const total = list.length + stuck.length;
+  const body = (
+    <>
+      {stuck.length > 0 && (
+        <ul className="se-stuck" aria-label="Sticky notes on this card">
+          {stuck.map((n) => (
+            <li key={n.id} style={{ '--n': noteLook(n.data).fill } as CSSProperties}>
+              <span className="se-stuck-dot" aria-hidden="true" />
+              <span className="se-stuck-text">{n.data.text.trim() || 'An empty sticky note'}</span>
+              {mode === 'panel' && <button type="button" className="ghost small" onClick={() => x.go(n.id)}>On the map</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Comments list={list} onChange={onChange} autoFocus={mode === 'feed' && !total} hasStuck={stuck.length > 0} />
+    </>
+  );
+  if (mode === 'panel') return <section className="d-comments"><h3>Notes {total ? <span className="muted">{total}</span> : null}</h3>{body}</section>;
   return (
     <section className="se-comments" data-step-comments={id}>
       <button className="se-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {list.length ? `${list.length} comment${list.length > 1 ? 's' : ''}` : 'Comment'}
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {total ? `${total} note${total > 1 ? 's' : ''}` : 'Notes'}
       </button>
-      {open && <Comments list={list} onChange={onChange} autoFocus={!list.length} />}
+      {open && body}
     </section>
   );
 }
@@ -488,7 +508,7 @@ const ago = (at: number) => {
 };
 
 /** Comments on a piece: notes for yourself or your team, kept with the map. */
-export function Comments({ list, onChange, autoFocus }: { list: Comment[]; onChange: (list: Comment[]) => void; autoFocus?: boolean }) {
+export function Comments({ list, onChange, autoFocus, hasStuck }: { list: Comment[]; onChange: (list: Comment[]) => void; autoFocus?: boolean; hasStuck?: boolean }) {
   const [text, setText] = useState('');
   const add = () => {
     const t = text.trim();
@@ -498,11 +518,11 @@ export function Comments({ list, onChange, autoFocus }: { list: Comment[]; onCha
   };
   return (
     <section className="comments">
-      {!list.length && <p className="d-empty">No comments yet. Leave a note on this step: a question, a decision, something to check.</p>}
+      {!list.length && !hasStuck && <p className="d-empty">No notes yet. Write one here, or press N with this card selected on the map to stick a note on it.</p>}
       {list.map((c) => (
         <div key={c.id} className="comment">
           <div className="comment-head"><span className="avatar">{c.by === 'claude' ? 'C' : 'Y'}</span><b>{c.by === 'claude' ? 'Claude' : 'You'}</b><span className="muted">{ago(c.at)}</span>
-            <button className="ghost icon small" aria-label="Delete comment" onClick={() => onChange(list.filter((y) => y.id !== c.id))}><X size={12} /></button>
+            <button className="ghost icon small" aria-label="Delete note" onClick={() => onChange(list.filter((y) => y.id !== c.id))}><X size={12} /></button>
           </div>
           <p>{c.text}</p>
         </div>
