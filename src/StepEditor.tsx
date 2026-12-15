@@ -25,7 +25,7 @@ export type EditorApi = {
   nodes: AppNode[]; edges: AppEdge[];
   mapName: string;
   saved: boolean;
-  busy: boolean; writing: string | null; todoBusy: string | null;
+  busy: boolean; writing: string | null; todoBusy: string | null; briefBusy: string | null;
   draft: Draft | null;
   focusReq: { id: string; at: number; title?: boolean } | null; // title: a step just added, its name ready to be typed over
   focused: () => void; // the request was served: a later remount (back to the Feed, the panel reopened) must not take the cursor again
@@ -33,6 +33,8 @@ export type EditorApi = {
   write: (id: string, instruction: string, opts?: WriteOpts) => void;
   keep: (i: number) => void; discard: () => void; retry: () => void; stop: () => void;
   todo: (id: string) => void;
+  /** Claude fills the step's brief: the empty lines, or all four once all are written. */
+  brief: (id: string) => void;
   nextEmail: (id: string) => void;
   go: (id: string) => void;
   openSite: (id: string) => void;
@@ -113,7 +115,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const b = root.current?.querySelector<HTMLElement>('.se-brief textarea'); if (b) b.focus(); else toContent(); } }} />
-      {takesContent(d.kind) && <BriefBlock brief={d.brief} onChange={(brief) => set({ brief })} onDone={toContent} />}
+      {takesContent(d.kind) && <BriefBlock id={id} brief={d.brief} onChange={(brief) => set({ brief })} onDone={toContent} />}
       {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
       {hasCalendar(d.kind) ? (
         <div className="se-posts">
@@ -369,7 +371,9 @@ function Lines({ list, onChange, name, placeholder, max, len, focus }: {
  * The brief, at the top of a step: its job, the moment people are in, what stops them, the one action it asks. Four
  * one-line rows, a label beside each; Enter goes to the next row, then to the content. Claude reads it before it writes.
  */
-function BriefBlock({ brief, onChange, onDone }: { brief?: Brief; onChange: (b: Brief | undefined) => void; onDone: () => void }) {
+function BriefBlock({ id, brief, onChange, onDone }: { id: string; brief?: Brief; onChange: (b: Brief | undefined) => void; onDone: () => void }) {
+  const x = useContext(EditorContext)!;
+  const asking = x.briefBusy === id;
   const set = (key: keyof Brief, v: string) => {
     const next = compact({ ...brief, [key]: v.replace(/\n/g, ' ') || undefined });
     onChange(Object.keys(next).length ? next : undefined);
@@ -377,7 +381,13 @@ function BriefBlock({ brief, onChange, onDone }: { brief?: Brief; onChange: (b: 
   const filled = BRIEF.filter((f) => brief?.[f.key]?.trim()).length;
   return (
     <section className="se-brief" aria-label="Brief">
-      <span className="se-brief-head">Brief{filled ? <span className="num"> · {filled}/4</span> : null}</span>
+      <div className="se-brief-head">
+        <span>Brief{filled ? <span className="num"> · {filled}/4</span> : null}</span>
+        <button type="button" className="ghost small se-brief-ai" disabled={x.busy} onClick={() => x.brief(id)}
+          title={filled === 4 ? 'Claude writes a new brief: Undo brings yours back' : filled ? 'Claude fills the empty lines and keeps yours' : 'Claude writes the brief from the map'}>
+          <AiIcon size={13} /> {asking ? 'Claude is writing…' : filled === 4 ? 'Rewrite with Claude' : filled ? 'Fill the rest with Claude' : 'Fill with Claude'}
+        </button>
+      </div>
       {BRIEF.map((f) => (
         <div key={f.key} className="se-brief-row">
           <span className="se-brief-name" aria-hidden="true">{f.name}</span>

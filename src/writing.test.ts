@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { parseDraft, splitVariants, writeRequest, writeStep } from './studio.ts';
+import { briefRequest, parseDraft, splitVariants, writeBrief, writeRequest, writeStep } from './studio.ts';
 import { cardDesc, cardHook, isWritten, sanitize, stepState, takesContent, wordsOf, type StepData } from './model.ts';
 import { emailChain, feedOrder } from './flow.ts';
 import { checkMap } from './health.ts';
@@ -152,4 +152,23 @@ test('Keep reads Claude back into fields, body and sections', () => {
   const all = parseDraft(lp, '## a | hero | Hero\nHeadline: H1\n\nBody one\n\n## new | faq | Questions\nHeadline: Asked\n\nQ and A').sections!;
   assert.deepEqual(all.map((s) => [s.type, s.title, s.headline, s.copy]), [['hero', 'Hero', 'H1', 'Body one'], ['faq', 'Questions', 'Asked', 'Q and A']]);
   assert.deepEqual(splitVariants('One\n---\nTwo\n\n---\nThree'), ['One', 'Two', 'Three']);
+});
+
+test('Claude fills a brief: the empty lines only, the person\'s kept; all four anew when asked; the request carries the step and its neighbours', async () => {
+  const d = doc();
+  const id = stepId('Landing page');
+  const step = d.nodes.find((n) => n.id === id)!;
+  (step.data as StepData).brief = { job: 'Get the email', doubt: '' };
+  const answer = { job: 'Claude job', moment: 'Saw the ad', doubt: 'Is it spam?', action: 'Leave your email' };
+  const fake = (async () => new Response(JSON.stringify({ done: true, text: JSON.stringify(answer), structured: answer }) + '\n', { status: 200 })) as unknown as typeof fetch;
+  const kept = await withFetch(fake, () => writeBrief(d, id, new AbortController().signal));
+  assert.deepEqual(kept, { job: 'Get the email', moment: 'Saw the ad', doubt: 'Is it spam?', action: 'Leave your email' });
+  const anew = await withFetch(fake, () => writeBrief(d, id, new AbortController().signal, true));
+  assert.deepEqual(anew, answer);
+  const req = briefRequest(d, id);
+  assert.match(req.prompt, /The step: the piece "Landing page" \(page\)/);
+  assert.match(req.prompt, /Just before it, people see:/);
+  assert.match(req.prompt, /Lines the person already wrote \(return them as they are\):\n- Its job: Get the email/);
+  assert.doesNotMatch(req.prompt, /Its brief, which the words must serve/);
+  assert.match(req.system, /never a description of the step/);
 });

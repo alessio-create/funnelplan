@@ -137,9 +137,10 @@ type BarProps = {
 /** A number of the run: the person's own, or empty with the example in use shown in it and marked in amber. */
 function Field({ label, value, example, min, max, step, onChange }: { label: string; value: number | undefined; example: number; min: number; max: number; step?: number; onChange: (n: number | undefined) => void }) {
   return (
-    <label className="sim-field">
-      <span className="sim-label">{label}<span className={`mark${value === undefined ? ' example' : ''}`}>{value === undefined ? 'example' : 'yours'}</span></span>
-      <input type="number" min={min} max={max} step={step} value={value ?? ''} placeholder={String(example)}
+    <label className={`sim-chip sim-field${value === undefined ? ' example' : ''}`} title={value === undefined ? `An example: type your own ${label.toLowerCase()}` : `Your own ${label.toLowerCase()}: clear it to use the example`}>
+      <span className="k">{label}</span>
+      <input type="number" min={min} max={max} step={step} value={value ?? ''} placeholder={count(example)} aria-label={`${label}${value === undefined ? `, example ${example}` : ''}`}
+        style={{ width: `${Math.max(2, String(value ?? example).length + 1)}ch` }}
         onChange={(e) => onChange(e.target.value === '' ? undefined : Math.max(min, Math.min(max, Math.round(Number(e.target.value)) || min)))} />
     </label>
   );
@@ -167,7 +168,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
     <div className="simwrap">
       <div className="studio simbar" role="group" aria-label="Simulation">
         <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
-        <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>
+        {!done && <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>}
         {fromPlan
           ? <button type="button" className="sim-plan" onClick={onPlan} title="Open the plan">From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</button>
           : <Field label="People" value={ownPeople ? people : undefined} example={people} min={10} max={20000} step={100} onChange={onPeople} />}
@@ -175,30 +176,30 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
         <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Speed">
           {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
         </select>
+        {done ? (
+          <div className="sim-read done" role="status">
+            <span className="sim-stat"><b className="ok">{count(end.converted)}</b>/{count(end.entered)}&nbsp;converted · {share(end.entered ? (end.converted / end.entered) * 100 : 0)}%{end.days !== null && ` · ~${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}</span>
+            {end.drop && (
+              <button type="button" className="sim-stat sim-drop" onClick={() => onDrop?.(end.drop!.id)} title={`Most leave at "${end.drop.label}": ${end.drop.left} of ${end.drop.reached}. Show this step and its numbers`}>
+                <span>Most leave at <b>{end.drop.label}</b></span>
+              </button>
+            )}
+            <button type="button" className="ghost small" onClick={onPlay}><RotateCcw size={13} /> Run again</button>
+          </div>
+        ) : (
+          <div className="sim-read" role="status">
+            <span className="sim-stat mono">Day <b>{Math.floor(t)}</b>/{days}</span>
+            <span className="sim-stat"><b>{count(entered)}</b>&nbsp;in</span>
+            <span className="sim-stat" title="People who left their contact: only they can get an email, a message or a call"><b>{count(leads)}</b>&nbsp;leads</span>
+            <span className="sim-stat sim-conv"><b>{count(converted)}</b>&nbsp;converted · {share(pct)}%</span>
+          </div>
+        )}
         <span className="spacer" />
         {tools}
         <button type="button" className="tool sim-info" aria-label="Where these numbers come from" aria-describedby={tip}>
           <Info size={16} strokeWidth={1.9} />
           <span id={tip} role="tooltip" className="sim-tip">{fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.'}</span>
         </button>
-        {done ? (
-          <div className="sim-read done" role="status">
-            <span><b>{count(end.converted)}</b> of <b>{count(end.entered)}</b> converted ({share(end.entered ? (end.converted / end.entered) * 100 : 0)}%){end.days !== null && `, typically in ${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}</span>
-            {end.drop && (
-              <button type="button" className="sim-drop" onClick={() => onDrop?.(end.drop!.id)} title="Show this step and its numbers">
-                <span>Most leave at "{end.drop.label}": <b>{count(end.drop.left)}</b> of {count(end.drop.reached)}</span>
-              </button>
-            )}
-            <button type="button" className="ghost small" onClick={onPlay}><RotateCcw size={13} /> Run again</button>
-          </div>
-        ) : (
-          <div className="sim-read">
-            <span className="mono">Day {Math.floor(t)} / {days}</span>
-            <span><b>{count(entered)}</b> in</span>
-            <span title="People who left their contact: only they can get an email, a message or a call"><b>{count(leads)}</b> leads</span>
-            <span className="sim-conv"><b>{count(converted)}</b> converted · {share(pct)}%</span>
-          </div>
-        )}
         <div className="sim-track"><div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} /></div>
         <button type="button" className="ghost icon" onClick={onClose} aria-label="Close simulation"><X size={15} /></button>
       </div>

@@ -1,5 +1,5 @@
 import { phaseOf } from './chatText.ts';
-import { BRIEF, FIELDS, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type Brief, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
+import { BRIEF, FIELDS, briefOf, KIND_COLOR, KIND_KEYS, SECTION_NAMES, SECTION_TYPES, asChannel, compact, foldNote, guessType, hasSections, makeEdge, sitePages, stepText, toSections, type AppEdge, type Brief, type AppNode, type Kind, type MapDoc, type Section, type SectionType, type StepData, type StepNode } from './model.ts';
 import { POST_FORMATS, addDays, channelName, cleanPosts, hasCalendar, ownLabel, planWindow, postsInWindow, postsOf, trafficOf, type Post } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { PLATFORMS, platformById } from './platforms.ts';
@@ -269,6 +269,48 @@ export async function writeTodo(doc: MapDoc, stepId: string, signal: AbortSignal
   const clean = Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 300)).slice(0, 3) : [];
   if (!clean.length) throw new StudioError('Claude returned no instructions. Try again.');
   return clean;
+}
+
+const BRIEF_SYSTEM = `You write the brief of one step of a customer-journey map in Sitemap Studio: the four things to know before its words are written.
+- job: what this step must get done for the journey, as an outcome ("get the call booked"), never a description of the step.
+- moment: where the person is when they meet it: what they just did or saw, what they know, how they feel.
+- doubt: the one doubt or objection most likely to stop them here.
+- action: the one thing the step asks them to do, starting with a verb.
+Each is one line of 14 words at most, in plain words, about this map, its audience and what comes before and after the step.
+A line the person already wrote comes back exactly as written. Never invent a number, a price, a name or a result.
+Write in the language of the map.`;
+const BRIEF_SCHEMA = { type: 'object', additionalProperties: false, required: ['job', 'moment', 'doubt', 'action'], properties: { job: { type: 'string' }, moment: { type: 'string' }, doubt: { type: 'string' }, action: { type: 'string' } } } as const;
+
+/** The request for a step's brief: the map, the step with what comes before and after it, the plan's goal and audience, the lines already written. */
+export function briefRequest(doc: MapDoc, stepId: string): Ask {
+  const b = stepBrief(doc, stepId);
+  const step = doc.nodes.find((n) => n.id === stepId) as StepNode;
+  const have = briefLines(step.data.brief);
+  const parts = [
+    `The map:\n${mapForPrompt(doc)}`,
+    `The step: the ${b.what}`,
+    ...b.around.filter((x) => x && !x.startsWith('Its brief')),
+    doc.goal ? `Goal of the whole journey: ${doc.goal}` : '',
+    doc.topic ? `Topic: ${doc.topic}` : '',
+    doc.plan?.audience ? `Audience: ${doc.plan.audience}` : '',
+    have ? `Lines the person already wrote (return them as they are):\n${have}` : '',
+  ].filter(Boolean);
+  return { system: BRIEF_SYSTEM, prompt: parts.join('\n\n'), schema: BRIEF_SCHEMA };
+}
+
+/**
+ * Claude's brief for a step. The lines the person wrote win over Claude's: only the empty ones are filled, unless
+ * `all` (every line was written and the person asked for a new brief).
+ */
+export async function writeBrief(doc: MapDoc, stepId: string, signal: AbortSignal, all = false): Promise<Brief> {
+  const out = await ask(briefRequest(doc, stepId), signal, () => {});
+  let got: unknown = out.structured;
+  if (!got || typeof got !== 'object') { try { got = JSON.parse(out.text.slice(out.text.indexOf('{'), out.text.lastIndexOf('}') + 1)); } catch { got = null; } }
+  const fresh = briefOf(got);
+  if (!fresh) throw new StudioError('Claude returned no brief. Try again.');
+  const step = doc.nodes.find((n) => n.id === stepId);
+  const mine = all || step?.type !== 'step' ? {} : step.data.brief ?? {};
+  return briefOf({ ...fresh, ...Object.fromEntries(Object.entries(mine).filter(([, v]) => v)) }) ?? fresh;
 }
 
 // What Claude writes, per kind: the named lines first, so Keep can put each one in its field.

@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, CircleDashed, CornerDownRight, ExternalLink, GripVertical, Map as MapIcon, Maximize2, PenLine, X } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import { COLORS, answerOf, stepState, takesContent, trafficOf, treeLinks, type AppEdge, type AppNode, type DecisionNode, type LaneNode, type Plan, type StepNode } from './model.ts';
-import { KindChip, StateChip, cardText, pad } from './nodes.tsx';
+import { KINDS, KindChip, StateChip, cardText, pad } from './nodes.tsx';
 import { platformOf } from './platforms.ts';
 import { laneOf } from './flow.ts';
 import { EditorContext, StepEditor } from './StepEditor.tsx';
@@ -233,7 +233,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
           <button className="ol-goal" onClick={onPlan} title={`${topic ? `Topic: ${topic}. ` : ''}The goal and the topic are written in the Plan: open it`}>
             {goal || 'Set the goal in the Plan'}
           </button>
-          <p className="ol-count num">{counts.written} of {counts.total} written · {many(counts.steps, 'step')}{counts.decisions ? ` · ${many(counts.decisions, 'decision')}` : ''}</p>
+          <p className="ol-count num" title={`${counts.written} of ${counts.total} steps with words are written`}>{counts.written}/{counts.total} written · {many(counts.steps, 'step')}{counts.decisions ? ` · ${many(counts.decisions, 'decision')}` : ''}</p>
           {confirm ? (
             <div className="chat-confirm" role="alertdialog" aria-label="Write all with Claude">
               <span>Let Claude write {counts.todo === 1 ? '1 step' : `${counts.todo} steps, one after another`}? It uses your Claude subscription.</span>
@@ -267,6 +267,8 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
                   {said && filter === 'all' && <span className="ol-way" title={`The arrow that leads here says "${said}"`}>{said}</span>}
                   {back !== null && filter === 'all' && <span className="ol-from" title={`Reached from ${pad(back + 1)} ${label(order[back])}`}><CornerDownRight size={11} />{pad(back + 1)}</span>}
                   <span className="ol-title">{titleOf(p)}</span>
+                  {/* What the row is, read at a glance as a file's type is in a code editor: its kind, in its kind's colour. A decision has its diamond. */}
+                  {d && <span className="ol-kind" aria-hidden="true">{KINDS[d.kind].name.toLowerCase()}</span>}
                   {writing ? <span className="ol-state writing" title="Claude is writing" />
                     : state === 'written' ? <span className="ol-state written" title="Written"><PenLine size={11} /></span>
                     : state === 'todo' ? <span className="ol-state todo" title="To write"><CircleDashed size={11} /></span> : null}

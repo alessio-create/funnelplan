@@ -232,8 +232,8 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 5;
   background: var(--a); box-shadow: 0 0 0 2px color-mix(in oklab, var(--a) 30%, transparent), 0 0 12px var(--a);
 }
-.simwrap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: min(940px, calc(100% - 40px)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.main.has-detail .simwrap { left: calc((100% - 380px) / 2); width: min(940px, calc(100% - 420px)); }
+.simwrap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: min(1120px, calc(100% - 40px)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.main.has-detail .simwrap { left: calc((100% - 380px) / 2); width: min(1120px, calc(100% - 420px)); }
 .simwrap .studio { position: relative; left: auto; bottom: auto; transform: none; width: 100%; overflow: hidden; }
 .sim-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .sim-field input { width: 74px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); }
@@ -959,7 +959,9 @@ details.lib-note p { margin: 6px 0 0; }
 .se-fold .num { text-transform: none; }
 /* The brief: four one-line rows in a hairline box, a label on the left of each, the words on the right. */
 .se-brief { display: flex; flex-direction: column; padding: 6px 12px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
-.se-brief-head { padding: 2px 0 4px; font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.se-brief-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding-bottom: 2px; }
+.se-brief-head > span { font: 500 11px 'JetBrains Mono Variable', monospace; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.se-brief-ai { margin-right: -6px; }
 .se-brief-head .num { text-transform: none; }
 .se-brief-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
 .se-brief-name { font-size: 12px; line-height: 1.45; color: var(--muted); }
@@ -981,7 +983,7 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-h { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ol-goal { display: block; width: 100%; min-height: 22px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-goal:hover { color: var(--text); }
-.ol-count { margin: 2px 0 8px; color: var(--muted); line-height: 1.5; }
+.ol-count { margin: 2px 0 8px; color: var(--muted); line-height: 1.5; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ol-top { display: flex; align-items: flex-start; gap: 6px; }
 .ol-top .ghost { margin-top: -3px; }
 .ol-top .ghost { flex: none; white-space: nowrap; }
@@ -1011,6 +1013,8 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-row .diamond-chip { width: 10px; height: 10px; margin: 0 5px 0 calc(5px + var(--lv, 0) * 12px); border-radius: 2px; }
 .feed .diamond-chip { border: 0; background: #e9b949; }
 .ol-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-kind { flex: none; font: 500 10.5px 'JetBrains Mono Variable', monospace; color: color-mix(in oklab, var(--a) 80%, #fff); opacity: 0.85; }
+.ol-row.on .ol-kind, .ol-row:hover .ol-kind { opacity: 1; }
 .ol-way, .ol-from { flex: 0 1 auto; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
 .ol-way.yes { color: #4ade80; }
 .ol-way.no { color: #ef6461; }
