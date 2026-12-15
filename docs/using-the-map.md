@@ -25,9 +25,22 @@ Under the map's name:
 
 - **This map:** its name and description, edited in place, and a count of its pieces, decisions and written steps.
 - **Your maps:** every map you made, the most recently edited first, the open one marked. Open any of them, rename it, duplicate it, download it as `.json` or delete it (you confirm in the row). Past 8 maps, a search field appears.
-- **New map:** a **Blank map**, **From a template**, **Describe it to Claude** (Claude draws the map from your words), or **Open a .json**.
+- **New map:** a **Blank map**, **From a template**, **Describe it to Claude** (Claude draws the map from your words), **Start from a website** (below), or **Open a .json**.
 
-A new map, a template, a drawing by Claude, a `.json` file and a share link each open as a map of their own. Nothing replaces the map you had.
+A new map, a template, a drawing by Claude, a website, a `.json` file and a share link each open as a map of their own. Nothing replaces the map you had.
+
+### Start from a website
+
+On the start screen or under **New map**. Type an address, say whether it is **Yours** or **A competitor**, and press **Read site**. Funnelplan reads the home page, the sitemap, up to five pages that matter (contact, booking, pricing, signup, shop, about) and any Tag Manager container, then lists what those pages prove:
+
+- **Channels:** social profiles linked from the site, and ad tags (Meta, Google Ads, LinkedIn, TikTok).
+- **Capture:** email forms and list tools, booking links, chats.
+- **Shop:** a shop or a checkout.
+- **Measured on the site:** Google Analytics and Tag Manager.
+
+Each finding shows its proof as found (the link, the tag, the form) and on how many pages it was seen. At the top, what the read could not see. Tick what to keep, then **Build the map**: only ticked findings become cards, and each card's description says where its proof is. What is measured becomes a line in "What fires here" of the page it was on. What a website cannot show (whether ads run, what happens after a signup, where customers come from) becomes sticky notes beside the map, never cards. A competitor's map is named "Competitor: <domain>".
+
+It needs Funnelplan running on your computer: the site is read from there, and only public websites (nothing on your own network).
 
 ## Plan
 
