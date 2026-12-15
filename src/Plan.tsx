@@ -221,7 +221,7 @@ export default function PlanView(p: Props) {
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
                     <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
-                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} win={plan} />}
                     <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>

@@ -226,11 +226,11 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
   const sum = shown.map((n) => {
     const out = reachOf(n, niche, plan);
     const src = sourceOf(n, nodes, edges, niche, plan);
-    return { posts: postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
-  }).reduce((a, b) => ({ posts: a.posts + b.posts, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, views: 0, clicks: 0 });
+    return { posts: postsInWindow(n.data, plan).length, outside: (n.data.posts?.length ?? 0) - postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
+  }).reduce((a, b) => ({ posts: a.posts + b.posts, outside: a.outside + b.outside, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, outside: 0, views: 0, clicks: 0 });
   const typed = all ? undefined : node.data.reach?.posts;
   const says = [
-    `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window`,
+    `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window${sum.outside ? `, ${sum.outside} outside it (not counted)` : ''}`,
     typed !== undefined && `the Plan counts ${typed}, typed there`,
     sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}`,
   ].filter(Boolean).join(' · ');
@@ -240,7 +240,9 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     const Icon = p.format ? FORMATS[p.format].icon : CircleDashed;
     const status = p.status ?? 'idea';
     const on = sel?.id === p.id && sel.step === n.id;
-    const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}`;
+    // A post outside the plan's window is on the calendar but not in the forecast: faded, and its label says so.
+    const outside = p.date < win.start || p.date > win.last;
+    const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}${outside ? ', outside the plan\'s window: not counted' : ''}`;
     // Proposed by Claude, not on the calendar yet: dashed ("not yet"), and nothing to open or drag.
     if (it.ghost) return (
       <span key={`ghost-${p.id}`} className={`cal-chip ghost${more}`} title={`Proposed by Claude: ${label}`}>
@@ -248,7 +250,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
       </span>
     );
     return (
-      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
+      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${outside ? ' outside' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
         draggable onDragStart={(e) => { drag.current = { step: n.id, id: p.id }; e.dataTransfer.setData('text/plain', p.title); e.dataTransfer.effectAllowed = 'move'; }}
         onDragEnd={() => { drag.current = null; setOver(null); }}
         onClick={(e) => { e.stopPropagation(); open(it); }}>

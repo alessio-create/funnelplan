@@ -139,8 +139,12 @@ export function monthDays(first: string): string[] {
 /** A day in two words, as the calendar and the cards say it: "Tue 16". */
 export const dayLabel = (day: string) => `${dateOf(day).toLocaleDateString('en-US', { weekday: 'short' })} ${dateOf(day).getDate()}`;
 /** A calendar in a few words: "12 posts · next Tue 16" (the first post from today on), "3 posts" when none is ahead, "No posts yet". */
-export function postsLine(posts: Post[] = [], today = isoDay(new Date())): string {
+export function postsLine(posts: Post[] = [], today = isoDay(new Date()), win?: Pick<Plan, 'start' | 'days'>): string {
   if (!posts.length) return 'No posts yet';
+  // With the plan's window given, posts outside it are on the calendar but not counted: the line says how many are in it.
+  const w = win && planWindow(win, today);
+  const inside = w ? posts.filter((p) => p.date >= w.start && p.date <= w.last).length : posts.length;
+  if (inside < posts.length) return `${posts.length} post${posts.length === 1 ? '' : 's'} · ${inside} in the window`;
   const next = posts.map((p) => p.date).filter((x) => x >= today).sort()[0];
   return `${posts.length} post${posts.length === 1 ? '' : 's'}${next ? ` · next ${dayLabel(next)}` : ''}`;
 }

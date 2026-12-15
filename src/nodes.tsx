@@ -67,11 +67,13 @@ function Mark({ icon: Icon, name, tip, children }: { icon?: LucideIcon; name: st
 }
 
 /** An organic channel's calendar in one small line, on its row in the Plan: how many posts, and the next one. It opens the calendar. */
-export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
+export function PostsLine({ id, posts, win }: { id: string; posts?: Post[]; win?: Pick<Plan, 'start' | 'days'> }) {
   const { openCalendar } = useContext(CardActions);
+  const line = postsLine(posts, undefined, win);
+  const outside = line.endsWith('in the window');
   return (
-    <button className="nodrag posts-line" title="Open the calendar" onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
-      <CalendarDays size={11} /> {postsLine(posts)}
+    <button className={`nodrag posts-line${outside ? ' outside' : ''}`} title={outside ? 'Some posts fall outside the plan\'s window, so the forecast does not count them. Open the calendar' : 'Open the calendar'} onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
+      <CalendarDays size={11} /> {line}
     </button>
   );
 }
