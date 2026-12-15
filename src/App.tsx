@@ -2075,6 +2075,9 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   const { x, y, zoom } = useViewport();
   const far = zoom < FAR;
   useEffect(() => { document.querySelector('.canvas')?.classList.toggle('zoomed-out', far); }, [far]);
+  // Under 70% a card's mono section line reads at 7px and less: it steps out (styles: .canvas.small-type).
+  const small = zoom < 0.7;
+  useEffect(() => { document.querySelector('.canvas')?.classList.toggle('small-type', small); }, [small]);
   useEffect(() => { (document.querySelector('.canvas') as HTMLElement | null)?.style.setProperty('--zoom', String(zoom)); }, [zoom]);
   // The dots and the "+" of a card keep their size on screen down to 50% zoom (insert.css: --grow).
   useEffect(() => { document.querySelector<HTMLElement>('.canvas')?.style.setProperty('--grow', String(Math.min(2, Math.max(1, 1 / zoom)))); }, [zoom]);
