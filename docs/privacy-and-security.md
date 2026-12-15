@@ -23,7 +23,8 @@ Funnelplan has no analytics, no telemetry and no accounts. The fonts (Inter and 
 The server is a set of routes added to the Vite server that `npm run dev` and `npm run preview` start (see [How it works](how-it-works.md#the-local-server)).
 
 - **Only this computer.** Every route checks that the request comes from a loopback address (`127.0.0.1` or `::1`). If you start the server with `--host`, other machines can load the page, but every route still refuses them.
-- **Only the app's own page.** A request must carry the header `x-sitemap-studio: 1`, and its origin, if it has one, must be the server's own address. A web page elsewhere cannot send that header without a CORS preflight, which this server never answers, so other websites cannot call it.
+  - A tunnel (ngrok, cloudflared) added to Vite's `allowedHosts` defeats this: its requests reach the server from this computer, so every route answers them. Don't expose the server that way.
+- **Only the app's own page.** A request must carry the header `x-sitemap-studio: 1`, and its origin, if it has one, must be the server's own address. A web page elsewhere cannot send that header without a CORS preflight. Vite answers that preflight for pages on `localhost`, but the route then checks the origin of the real request and refuses any page but the app's own, so other websites cannot call it.
 - **Known host names only.** Vite refuses requests for host names it does not know, which blocks DNS rebinding.
 - **Small requests.** Request bodies are capped at 1 MB.
 - **Map files stay in their folder.** A map's file is named by its id. An id is 4 to 24 lowercase letters and digits, and it is checked where it becomes a path, so a request cannot read, write or delete a file outside the maps folder.
@@ -44,6 +45,7 @@ The local server reads the site you typed: its home page, its sitemap, up to fiv
 
 - **Only public websites.** Every address, and every redirect, is checked first: an address on your own network (`localhost`, `192.168.…`, `10.…` and the like) is refused.
 - **A page built in the browser** (little more than a script when it is fetched) is opened in the Chrome or Edge already on your computer: headless, with a new empty profile that is deleted after, for 20 seconds at most. Only an address that passed the check above is opened. That page's own scripts run in that browser as they do on any visit, so it can load what it loads (its analytics, its tags). The scan says which pages were opened this way. With no Chrome or Edge found, the page is read as it was fetched and the scan says so; set `FUNNELPLAN_BROWSER` to a browser's path to use one.
+- **What the check covers.** The private-network check covers the server's own requests. The headless browser opens the page again like a normal visit, so the redirects and requests that page makes in the browser are not checked against it.
 - **Draw a strategy with Claude** sends Claude what the scan found (the ticked findings with their proof, the page list with a short summary of each page read, the questions and the limits), like any other Claude request.
 
 ## Share links

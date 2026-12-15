@@ -44,4 +44,4 @@ body:
     attributes:
       label: Versions
       description: Funnelplan version, Node version (`node --version`), Claude Code version (`claude --version`), browser and OS
-      placeholder: Funnelplan 0.2.0, Node 22.18, Chrome, Windows 11
+      placeholder: Funnelplan 0.3.0, Node 22.18, Chrome, Windows 11

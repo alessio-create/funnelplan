@@ -11,10 +11,11 @@
 .mcp.json            the MCP server for a Claude Code session opened in this folder
 skills/              the four plugin skills: journey-map, site-plan, email-sequence, map-review
 server/
-  bridge.ts          the local server's routes, mounted on Vite (/api/map, /api/maps, /api/claude)
+  bridge.ts          the local server's routes, mounted on Vite (/api/map, /api/maps, /api/claude, /api/scan)
   claude.ts          finds and runs the Claude Code CLI
   store.ts           map.json and the maps/ folder in ~/.funnelplan
   mcp.ts             the MCP server and its 19 tools
+  scan.ts            Start from a website: fetches a public site, or opens it in a local headless browser
 src/
   App.tsx            the editor: top bar, canvas, floating bar, side panel, chat, keyboard
   Bar.tsx            the floating bar, its buttons, popovers and zoom tools
@@ -23,11 +24,14 @@ src/
   Plan.tsx, Feed.tsx, Sim.tsx, Site.tsx, Calendar.tsx, Overview.tsx, Chat.tsx
                      the other views and panels
   StepEditor.tsx     a step's content, brief, fires and notes
+  SiteScan.tsx       the Start from a website dialog
   model.ts           the map format and its rules
   flow.ts            reading order, layout, frames, inserting and moving steps
   health.ts          the Health check
   sim.ts             the simulation
   studio.ts          every request to Claude and how its answers are read
+  scan.ts            what a website's pages prove: its channels, tags, forms, pages and questions
+  fromSite.ts        a map, or the request for a strategy, from a website scan
   benchmarks.ts      the default numbers (written by scripts/pick-benchmarks.mjs)
   library.ts         the library of page kinds, project types and industries
   templates.ts       the example maps
@@ -60,7 +64,7 @@ npm run check      # tests
 Both must pass before a pull request. GitHub runs them on every push and pull request (`.github/workflows/check.yml`, Node 24), followed by `npx vite build`.
 
 - The tests use Node's built-in test runner (`node --test "src/**/*.test.ts"`), so there is nothing extra to install. They run the TypeScript files directly.
-- `src/release.test.ts` checks that `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and the top release heading in `CHANGELOG.md` name the same version.
+- `src/release.test.ts` checks that `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, the MCP server in `server/mcp.ts` and the top release heading in `CHANGELOG.md` name the same version.
 - `src/benchmarks.test.ts` runs `node scripts/pick-benchmarks.mjs --check`, which fails if `src/benchmarks.ts` and the research disagree.
 - Logic with a branch or a loop gets a test next to it.
 
@@ -69,7 +73,7 @@ Both must pass before a pull request. GitHub runs them on every push and pull re
 Point Claude Code at your clone instead of GitHub:
 
 ```bash
-claude plugin marketplace add /path/to/sitemap-studio
+claude plugin marketplace add /path/to/funnelplan
 claude plugin install funnelplan@funnelplan
 ```
 
@@ -118,7 +122,7 @@ node scripts/pick-benchmarks.mjs --check   # the table matches the research
    npm run check
    claude plugin validate .
    ```
-2. Bump `version` in `package.json`, `.claude-plugin/plugin.json` and the plugin's entry in `.claude-plugin/marketplace.json`.
+2. Bump `version` in `package.json` (and `package-lock.json`), `.claude-plugin/plugin.json`, the plugin's entry in `.claude-plugin/marketplace.json` and the `McpServer` in `server/mcp.ts`.
 3. Rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z (YYYY-MM-DD)`, and add a new empty `## Unreleased` above it.
 4. Run `npm run check` again: `src/release.test.ts` fails if any of the versions disagree.
 5. Commit as `Funnelplan X.Y.Z: <one-line headline>` and push `main`.

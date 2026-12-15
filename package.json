@@ -1,12 +1,12 @@
 {
   "name": "funnelplan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Map a customer journey or a funnel, write every step, check it and simulate it, with Claude. Runs on your computer.",
   "private": true,
   "type": "module",
   "license": "MIT",
   "author": "Alessio D'Aleo",
-  "homepage": "https://sitemapstudio.xyz",
+  "homepage": "https://github.com/alessio-create/funnelplan",
   "repository": {
     "type": "git",
     "url": "https://github.com/alessio-create/funnelplan.git"

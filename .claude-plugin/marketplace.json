@@ -3,13 +3,16 @@
   "owner": {
     "name": "Alessio D'Aleo"
   },
-  "description": "Funnelplan: customer journeys, site plans and email sequences built with Claude.",
+  "metadata": {
+    "description": "Funnelplan: customer journeys, site plans and email sequences built with Claude."
+  },
   "plugins": [
     {
       "name": "funnelplan",
       "source": "./",
       "description": "Map customer journeys, plan site pages and sections, write email sequences and check a funnel, with Claude building the map in Funnelplan.",
-      "version": "0.2.0"
+      "version": "0.3.0",
+      "category": "productivity"
     }
   ]
 }

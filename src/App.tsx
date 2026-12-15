@@ -64,7 +64,7 @@ const SHORTCUTS: [string, string][] = [
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map; on a site board, the whole site'], ['+ -', 'Zoom in or out, on the map and on a site board alike (so do the wheel, a pinch, and a drag of the board with any button)'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
-  [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, `Redo (also ${MOD} Y)`], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
+  [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, `Redo (also ${MOD} Y)`], [`${MOD} Enter`, "In a step's content: write or improve it with Claude. In Notes: add the note"], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
   ['J K', 'In the Feed: the next or the previous step (also ↓ and ↑); Enter puts the cursor in its first field'],
   ['Alt ↑ ↓', 'In the Feed: move the open step one place up or down (or drag its row in the outline)'],
   ['← → ↑ ↓', 'In a calendar (Enter or a double-click on an organic channel card opens it; on a paid one they open its budget in the Plan): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],

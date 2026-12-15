@@ -1,10 +1,10 @@
 # Is it safe to install?
 
-An app you run from a clone, and a plugin for Claude Code, can run code on your computer, so it is worth asking. This page lists everything Funnelplan does, so you can check it against the code. The server side is four files in `server/`.
+An app you run from a clone, and a plugin for Claude Code, can run code on your computer, so it is worth asking. This page lists everything Funnelplan does, so you can check it against the code. The server side is five files in `server/`.
 
 ## What it has
 
-- **npm dependencies.** The app needs 10 packages to run (React, React Flow, dagre, Lucide, the MCP TypeScript SDK, zod, html-to-image and two font packages) and 6 to build and check it (TypeScript, Vite and its React plugin, and type definitions). They are listed in `package.json` and pinned in `package-lock.json`. None of the packages in the lockfile has an install script.
+- **npm dependencies.** The app needs 10 packages to run (React, React Flow, dagre, Lucide, the MCP TypeScript SDK, zod, html-to-image and two font packages) and 6 to build and check it (TypeScript, Vite and its React plugin, and type definitions). They are listed in `package.json` and pinned in `package-lock.json`. One package in the lockfile has an install script: `fsevents`, an optional build package that npm installs only on macOS.
 - **One MCP server.** `server/mcp.ts`, started by Claude Code with `node` from your copy, either the plugin's folder or your clone. It is never downloaded at run time (no `npx`).
 - **Four skills** in `skills/`: plain Markdown instructions for Claude.
 

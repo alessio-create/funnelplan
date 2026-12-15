@@ -6,6 +6,8 @@ flowchart LR
     server <--> files["~/.funnelplan/<br/>map.json, maps/"]
     app -- "/api/claude" --> server
     server -- "claude -p, no tools" --> claude["Claude Code<br/>on your computer"]
+    app -- "/api/scan" --> server
+    server -- "public pages only" --> web["The website<br/>you typed"]
     mcp["MCP server<br/>server/mcp.ts"] <--> files
     cc["A Claude Code session"] <--> mcp
 ```
@@ -27,6 +29,7 @@ A React page (React Flow for the canvas, dagre for Arrange). Everything you see,
 | `GET`, `PUT`, `DELETE /api/maps/<id>` | Reads, saves or deletes one map |
 | `GET /api/claude/status` | Whether Claude Code was found, and its version |
 | `POST /api/claude` | Runs one Claude turn and streams the answer back |
+| `POST /api/scan` | Reads a public website for **Start from a website** and answers what its pages prove (see [Start from a website](privacy-and-security.md#start-from-a-website)) |
 
 Each route answers only requests from this computer that come from the app's own page. See [The local server](privacy-and-security.md#the-local-server) for how.
 
@@ -136,4 +139,5 @@ Every default number is copied from a published report, never estimated.
 - Maps are not synced between computers or browsers: move one with its `.json` file or a share link.
 - The forecast is an estimate from published averages and your own numbers, not a promise. A rate with no published figure is an example and is marked as one.
 - Money is shown in the currency you pick. Published figures are in US dollars, and nothing is converted.
-- The interface is in English. Importing a live page from its address is not built yet.
+- The interface is in English.
+- **Start from a website** reads what a site proves (channels, tags, forms, pages), not the words on its pages: a page card it makes has no sections or copy yet.
