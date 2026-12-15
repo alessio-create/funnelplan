@@ -3,7 +3,7 @@
 // ways to start one as a second level of the same menu.
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Columns3, CopyPlus, Download, Ellipsis, FilePlus2, FolderOpen, GitBranch, ListChecks, Network, Pencil, Plus, Route, Search,
+  ChevronLeft, ChevronRight, Columns3, CopyPlus, Download, Ellipsis, FilePlus2, FolderOpen, GitBranch, Globe, ListChecks, Network, Pencil, Plus, Route, Search,
   Trash2, WandSparkles, type LucideIcon,
 } from 'lucide-react';
 import { byRecent, count, editedAgo, type MapInfo } from './mapLibrary.ts';
@@ -66,7 +66,7 @@ export default function MapMenu(p: {
   onOpen: (id: string) => void; onRename: (id: string, name: string) => void; onDuplicate: (id: string) => void;
   onDownload: (id: string) => void; onDelete: (id: string) => void;
   templates: { id: string; name: string; description: string }[];
-  onBlank: () => void; onDescribe: () => void; onTemplate: (id: string) => void; onOpenFile: () => void;
+  onBlank: () => void; onDescribe: () => void; onWebsite: () => void; onTemplate: (id: string) => void; onOpenFile: () => void;
 }) {
   const [level, setLevel] = useState<'main' | 'new'>('main');
   const [act, setAct] = useState<Act>(null);
@@ -88,6 +88,10 @@ export default function MapMenu(p: {
           <button className="pop-item" onClick={pick(p.onDescribe)}>
             <span className="pop-icon claude"><WandSparkles size={16} /></span>
             <span className="pop-text"><b>Describe it to Claude</b><small>Claude draws the map from your words</small></span>
+          </button>
+          <button className="pop-item" onClick={pick(p.onWebsite)}>
+            <span className="pop-icon"><Globe size={16} /></span>
+            <span className="pop-text"><b>Start from a website</b><small>What a site proves: you tick what becomes a card</small></span>
           </button>
           <div className="pop-label sub">From a template</div>
           {p.templates.map((t) => {
@@ -180,7 +184,7 @@ export default function MapMenu(p: {
       <div className="pop-section">
         <button className="pop-item map-new" onClick={() => setLevel('new')}>
           <span className="pop-icon"><Plus size={16} /></span>
-          <span className="pop-text"><b>New map</b><small>Blank, drawn by Claude, from a template or a .json file</small></span>
+          <span className="pop-text"><b>New map</b><small>Blank, drawn by Claude, from a website, a template or a .json file</small></span>
           <ChevronRight size={15} aria-hidden="true" />
         </button>
       </div>

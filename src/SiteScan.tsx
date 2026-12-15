@@ -1,0 +1,120 @@
+// "Start from a website": an address, whose site it is, what its pages prove (each finding with its proof), the ticks,
+// then a new map (src/fromSite.ts). Reading a site needs the local server (POST /api/scan in server/bridge.ts).
+import { useEffect, useRef, useState } from 'react';
+import { Globe } from 'lucide-react';
+import { asModal } from './Bar.tsx';
+import { GROUPS, domainOf, groupOf, placeOf, siteMap, tickedFirst, type Whose } from './fromSite.ts';
+import type { MapDoc } from './model.ts';
+import type { Scan } from './scan.ts';
+
+type State = { at: 'ask' } | { at: 'reading'; since: number } | { at: 'failed'; error: string } | { at: 'read'; scan: Scan };
+const HOSTED = 'Reading a website needs Funnelplan running on your computer.';
+
+/** POST /api/scan: the scan, or a plain error. A copy with no local server answers no JSON: then it says what is needed. */
+async function readSite(url: string, signal: AbortSignal): Promise<Scan> {
+  let res: Response;
+  try {
+    res = await fetch('/api/scan', { method: 'POST', headers: { 'content-type': 'application/json', 'x-sitemap-studio': '1' }, body: JSON.stringify({ url }), signal });
+  } catch (e) {
+    if (signal.aborted) throw e;
+    throw new Error('The request did not go through. Is Funnelplan still running?');
+  }
+  const body = (res.headers.get('content-type') ?? '').includes('json') ? await res.json().catch(() => null) : null;
+  if (!body) throw new Error(HOSTED);
+  if (!res.ok || body.error) throw new Error(body.error ?? `The site could not be read (${res.status}).`);
+  return body as Scan;
+}
+
+export function SiteScanDialog({ hosted, onClose, onBuild }: { hosted: boolean; onClose: () => void; onBuild: (d: MapDoc) => void }) {
+  const [url, setUrl] = useState('');
+  const [whose, setWhose] = useState<Whose>('mine');
+  const [state, setState] = useState<State>({ at: 'ask' });
+  const [picked, setPicked] = useState<string[]>([]);
+  const [, tick] = useState(0);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
+  // The progress line counts the seconds while the site is read.
+  useEffect(() => {
+    if (state.at !== 'reading') return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [state.at]);
+
+  const read = async () => {
+    if (!url.trim()) return;
+    stop.current?.abort();
+    const ctrl = new AbortController();
+    stop.current = ctrl;
+    setState({ at: 'reading', since: Date.now() });
+    try {
+      const scan = await readSite(url.trim(), ctrl.signal);
+      setPicked(tickedFirst(scan.findings));
+      setState({ at: 'read', scan });
+    } catch (e) {
+      if (!ctrl.signal.aborted) setState({ at: 'failed', error: e instanceof Error ? e.message : 'The site could not be read.' });
+    }
+  };
+  const flip = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const scan = state.at === 'read' ? state.scan : null;
+  const busy = state.at === 'reading';
+  const host = (() => { try { return domainOf(/^[a-z][a-z0-9+.-]*:/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); } catch { return url.trim(); } })();
+
+  return (
+    <dialog ref={asModal} className="modal-back" aria-label="Start from a website" onClose={onClose} onClick={onClose}>
+      <form className="modal wide scan" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (scan) onBuild(siteMap(scan, picked, whose)); else if (!busy && !hosted) read(); }}>
+        <h2><Globe size={18} /> Start from a website</h2>
+        <p>Funnelplan reads the site's own pages and lists what they prove, each with its proof. Tick what to keep: only that becomes a card. What a website cannot show becomes a question beside the map.</p>
+        <div className="scan-ask">
+          <input autoFocus type="text" inputMode="url" value={url} placeholder="example.com" aria-label="Website address" disabled={busy || hosted}
+            onChange={(e) => { setUrl(e.target.value); if (state.at !== 'reading') setState({ at: 'ask' }); }} />
+          <div className="seg" role="radiogroup" aria-label="Whose site">
+            {([['mine', 'Yours'], ['competitor', 'A competitor']] as const).map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={whose === v} className={whose === v ? 'on' : ''} onClick={() => setWhose(v)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {hosted && <p className="scan-note">{HOSTED}</p>}
+        {busy && <p className="scan-progress mono" role="status">Reading {host}: home page, sitemap, the pages that matter ·{Math.round((Date.now() - state.since) / 1000)} s</p>}
+        {state.at === 'failed' && (
+          <div className="scan-error" role="alert"><span>{state.error}</span><button type="button" className="ghost small" onClick={read}>Try again</button></div>
+        )}
+        {scan && (
+          <div className="scan-body">
+            {scan.limits.length > 0 && <ul className="scan-limits">{scan.limits.map((l) => <li key={l}>{l}</li>)}</ul>}
+            {!scan.findings.length && <p>No channel, form, booking, chat, shop or tag was found on the pages read.</p>}
+            {GROUPS.map(([g, title]) => {
+              const rows = scan.findings.filter((f) => groupOf(f) === g);
+              return rows.length > 0 && (
+                <fieldset key={g} className="scan-group">
+                  <legend>{title}</legend>
+                  {rows.map((f) => (
+                    <label key={f.id} className="scan-row">
+                      <input type="checkbox" checked={picked.includes(f.id)} onChange={() => flip(f.id)} />
+                      <span className="scan-what">
+                        <b>{f.label}</b>
+                        <code className="scan-proof">{f.proof}</code>
+                        <small>seen on {f.pages.length} page{f.pages.length === 1 ? '' : 's'} · first on {placeOf(f.where, scan.site)}</small>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              );
+            })}
+            <div className="scan-group">
+              <div className="scan-legend">What the site cannot show</div>
+              <ul className="scan-questions">{scan.questions.map((q) => <li key={q}>{q}</li>)}</ul>
+              <small className="scan-hint">Each one becomes a sticky note beside the map.</small>
+            </div>
+          </div>
+        )}
+        <div className="row">
+          <span className="spacer" />
+          <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+          {scan
+            ? <button type="submit" className="primary">Build the map</button>
+            : <button type="submit" className="primary" disabled={busy || hosted || !url.trim()}>{busy ? 'Reading…' : 'Read site'}</button>}
+        </div>
+      </form>
+    </dialog>
+  );
+}
