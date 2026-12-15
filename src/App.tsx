@@ -21,7 +21,7 @@ import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Ed
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, asModal, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { SiteScanDialog } from './SiteScan.tsx';
-import { domainOf, markProposed, strategyPrompt } from './fromSite.ts';
+import { domainOf, markProposed, originOf, strategyPrompt, type Origin } from './fromSite.ts';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
@@ -96,9 +96,15 @@ const px = (n: number) => `${n}px` as const;
 const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.side), right: px(p.side), bottom: px(p.bottom), left: px(p.side) } }; };
 // What can be hidden on the map (Display menu), kept per browser.
 const DISPLAY_KEY = 'sitemap-studio:display';
-/** Display, Organic contents: the planned posts under their channels. Kept per browser; off until it is turned on. */
-function loadPosts(): boolean {
-  try { return JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}').posts === true; } catch { return false; }
+/**
+ * Display, kept per browser. posts: the planned posts under their channels, off until it is turned on.
+ * found / proposed: on a map drawn from a website, the cards seen on the site and the ones Claude proposed; off fades them.
+ */
+type Display = { posts: boolean } & Record<Origin, boolean>;
+function loadDisplay(): Display {
+  let d: Record<string, unknown> = {};
+  try { d = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') ?? {}; } catch { /* a bad value reads as the defaults */ }
+  return { posts: d.posts === true, found: d.found !== false, proposed: d.proposed !== false };
 }
 
 /**
@@ -155,8 +161,9 @@ function Editor() {
   const [newOpen, setNewOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false); // Start from a website
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [postsOn, setPostsOn] = useState(loadPosts);
-  useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify({ posts: postsOn })); }, [postsOn]);
+  const [display, setDisplay] = useState(loadDisplay);
+  useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); }, [display]);
+  const show = (k: keyof Display, on: boolean) => setDisplay((d) => ({ ...d, [k]: on }));
   const [peek, setPeek] = useState<{ id: string; x: number; y: number; up?: boolean } | null>(null); // up: y is measured from the bottom of the window
   const peekTimer = useRef<number | undefined>(undefined);
   const peekFor = useRef<string | null>(null); // the card the pause is running for, or whose preview is open
@@ -1405,7 +1412,9 @@ function Editor() {
   const lines = useLines();
   // Display "All organic contents": the posts' rows, and the map with room made for them (flow.ts). The view only.
   const hasPosts = useMemo(() => nodes.some((n) => n.type === 'step' && postsOf(n.data).length > 0), [nodes]);
-  const showPosts = postsOn && hasPosts;
+  const showPosts = display.posts && hasPosts;
+  // Display "Found on the site" / "Proposed": shown when the map was drawn from a website.
+  const origins = useMemo(() => new Set(nodes.flatMap((n) => (n.type === 'step' ? [originOf(n.data.note)] : []))), [nodes]);
   const laid = useMemo(() => (showPosts ? withPostRows(nodes) : { nodes, rows: [] }), [showPosts, nodes]);
   const { shownNodes, shownEdges } = useMemo(() => {
     const nodes = laid.nodes;
@@ -1416,6 +1425,8 @@ function Editor() {
         if (e.source === focusId || e.target === focusId) { lit.add(e.id); near.add(e.source); near.add(e.target); }
       }
     }
+    // A card whose Display switch is off is faded, and so are its arrows.
+    const faded = new Set(nodes.filter((n) => { const o = n.type === 'step' && originOf(n.data.note); return !!o && !display[o]; }).map((n) => n.id));
     const nameOf = (id: string) => {
       const n = nodes.find((x) => x.id === id);
       return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ') : 'a piece';
@@ -1426,7 +1437,7 @@ function Editor() {
       // On the canvas a label is a short tag; the full text stays in the panel, the spoken name and the line when pointed at.
       label: typeof e.label === 'string' && e.label.length > 24 ? e.label.slice(0, 23).trimEnd() + '…' : e.label,
       ariaLabel: `Arrow from ${nameOf(e.source)} to ${nameOf(e.target)}${e.label ? `, ${e.label}` : ''}`,
-      className: focusId ? (lit.has(e.id) ? 'lit' : 'dim') : undefined,
+      className: [focusId ? (lit.has(e.id) ? 'lit' : 'dim') : '', faded.has(e.source) || faded.has(e.target) ? 'faded' : ''].filter(Boolean).join(' ') || undefined,
       data: { dashed: !!e.data?.dashed, full: typeof e.label === 'string' ? e.label : undefined },
       reconnectable: !!e.selected, // the ends of a selected arrow can be put on another card (Edge.tsx draws the two grips)
     }));
@@ -1462,7 +1473,10 @@ function Editor() {
       if (n.type === 'decision') return { ...n, ariaLabel: `${place}Decision: ${n.data.label}` };
       return n;
     };
-    const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
+    const lit2 = nodes.map((n) => {
+      const c = [focusId && !near.has(n.id) && n.type !== 'lane' && n.type !== 'note' ? 'dim' : '', faded.has(n.id) ? 'faded' : ''].filter(Boolean).join(' ');
+      return c ? { ...n, className: c } : n;
+    });
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
     const rows = laid.rows.map((r) => ({
       id: `posts-${r.channel}`, type: 'posts', position: { x: r.x, y: r.y }, data: { posts: r.posts, more: r.more, open: () => openCalendar(r.channel) },
@@ -1470,7 +1484,7 @@ function Editor() {
       draggable: false, selectable: false, focusable: false, deletable: false, connectable: false,
     }) as unknown as AppNode);
     return { shownNodes: [...named, ...rows], shownEdges: withRoutes(nodes, [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
-  }, [focusId, laid, edges, order, orderMap, lines, plan.start, plan.days, openCalendar]);
+  }, [focusId, laid, edges, order, orderMap, lines, plan.start, plan.days, openCalendar, display]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1687,7 +1701,7 @@ function Editor() {
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {() => (
                 <>
-                {(foldable.length > 0 || hasPosts) && (
+                {(foldable.length > 0 || hasPosts || origins.has('found') || origins.has('proposed')) && (
                 <div className="pop-section">
                   <div className="pop-label">On the map</div>
                   {/* Saved in the map: one line for every site at once (each site's own is on its frame's tab). */}
@@ -1700,7 +1714,19 @@ function Editor() {
                   {hasPosts && (
                     <label className="pop-toggle">
                       <span className="pop-text"><b>Organic contents</b><small>The planned posts of each organic channel, as cards under it</small></span>
-                      <input type="checkbox" className="switch" checked={postsOn} onChange={(e) => setPostsOn(e.target.checked)} />
+                      <input type="checkbox" className="switch" checked={display.posts} onChange={(e) => show('posts', e.target.checked)} />
+                    </label>
+                  )}
+                  {origins.has('found') && (
+                    <label className="pop-toggle">
+                      <span className="pop-text"><b>Found on the site</b><small>Cards the website scan saw, with the proof. Off: faded</small></span>
+                      <input type="checkbox" className="switch" checked={display.found} onChange={(e) => show('found', e.target.checked)} />
+                    </label>
+                  )}
+                  {origins.has('proposed') && (
+                    <label className="pop-toggle">
+                      <span className="pop-text"><b>Proposed</b><small>Cards Claude added, not seen on the site. Off: faded</small></span>
+                      <input type="checkbox" className="switch" checked={display.proposed} onChange={(e) => show('proposed', e.target.checked)} />
                     </label>
                   )}
                 </div>
