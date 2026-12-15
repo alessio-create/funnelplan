@@ -20,10 +20,11 @@ Open http://localhost:5173. `npm run dev` starts the app and the small local ser
 
 ## Make your first map
 
-An empty map opens on three choices:
+An empty map opens on four choices:
 
 - **Open an example:** a journey from ad to booked call, 16 pieces to look at and change.
 - **Describe it to Claude:** write a few sentences about the funnel and Claude draws the map. Needs Claude Code (see below).
+- **Start from a website:** type an address (yours or a competitor's) and tick what its pages prove; that becomes the map. See [Start from a website](using-the-map.md#start-from-a-website).
 - **Start from scratch:** adds the start card. The "+" on a card adds each next step.
 
 From there:

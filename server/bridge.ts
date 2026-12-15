@@ -1,9 +1,10 @@
-// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON).
+// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), the maps, and /api/scan (a website).
 // Mounted on the Vite dev and preview servers, so it only exists on this machine.
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
 import { deleteMap, listMaps, readMap, readStore, writeMap, writeStore } from './store.ts';
+import { scanSite } from './scan.ts';
 import { MAP_ID, type MapDoc } from '../src/model.ts';
 
 function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body: string) => void) {
@@ -50,9 +51,25 @@ function library(req: Connect.IncomingMessage, res: ServerResponse) {
 }
 
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/map')) return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/map') && !req.url?.startsWith('/api/scan')) return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
   if (req.url.startsWith('/api/maps')) return library(req, res);
+
+  // Start from a website: POST { url } answers the Scan (src/scan.ts), or { error } in plain words.
+  if (req.url === '/api/scan') {
+    res.setHeader('content-type', 'application/json');
+    res.setHeader('cache-control', 'no-store');
+    if (req.method !== 'POST') { res.statusCode = 405; return res.end('{}'); }
+    return readBody(req, res, async (body) => {
+      let url: unknown;
+      try { url = JSON.parse(body).url; } catch { /* answered below */ }
+      if (typeof url !== 'string' || !url.trim() || url.length > 2000) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'Give a website address.' })); }
+      try { res.end(JSON.stringify(await scanSite(url))); } catch (e) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: e instanceof Error ? e.message : 'The site could not be read.' }));
+      }
+    });
+  }
 
   // The map shared with Claude (MCP server): the app saves here and picks up Claude's edits.
   if (req.url.startsWith('/api/map')) {

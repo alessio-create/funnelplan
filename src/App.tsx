@@ -9,7 +9,7 @@ import {
 import { toPng, toSvg } from 'html-to-image';
 import {
   Activity, ArrowDown, Rocket, ArrowRight, ChevronDown, CircleQuestionMark, ExternalLink, Eye, Gauge, ChevronLeft, ChevronRight, CopyPlus, Diamond, FileImage,
-  FileJson, GitBranch, Hand, Keyboard, LayoutList, Link2, Map as MapIcon, MousePointer2, Network,
+  FileJson, GitBranch, Globe, Hand, Keyboard, LayoutList, Link2, Map as MapIcon, MousePointer2, Network,
   PenTool, Pencil, Plus, Redo2, Rows3, Sparkles, StickyNote, Trash2, Undo2, WandSparkles, Waypoints, X,
 } from 'lucide-react';
 import {
@@ -19,7 +19,8 @@ import {
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
 import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
-import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
+import { BarButton, BarSep, FloatBar, Popover, ZoomTools, asModal, blurOnBoard, bottomRoom } from './Bar.tsx';
+import { SiteScanDialog } from './SiteScan.tsx';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
@@ -129,8 +130,6 @@ const BASE_TITLE = document.title; // index.html's, put back once a map is drawn
 const tokens = (chars: number) => (chars ? ` ${Math.round(chars / 4)} tokens` : '');
 // Under 640px a side panel (the step, the chat, the overview) is a sheet over the board (styles.css): then it takes no width from the canvas.
 const PHONE = '(max-width: 640px)';
-/** A dialog of the browser's own, opened as a modal: Tab stays inside it, and when it goes the focus is back where it was. */
-const asModal = (d: HTMLDialogElement | null) => { d?.showModal(); return () => d?.close(); };
 const usePhone = () => useSyncExternalStore((on) => { const m = matchMedia(PHONE); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, () => matchMedia(PHONE).matches);
 
 function Editor() {
@@ -153,6 +152,7 @@ function Editor() {
   // The part of the step panel that is open, and the kind of card it was picked on: it stays for the next card of that kind, another kind opens on Content.
   const [tabAt, setTabAt] = useState<{ kind: Kind; tab: PanelTab } | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false); // Start from a website
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [postsOn, setPostsOn] = useState(loadPosts);
   useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify({ posts: postsOn })); }, [postsOn]);
@@ -1661,7 +1661,7 @@ function Editor() {
                     stats={`${count(health.stats.pieces, 'piece')} · ${count(health.stats.decisions, 'decision')} · ${health.content.written} written`}
                     maps={maps} openId={mapId} pieces={health.stats.pieces} saveKey={`${MOD} S`} onShown={refreshMaps}
                     onOpen={openMap} onRename={renameMap} onDuplicate={duplicateMap} onDownload={downloadMap} onDelete={deleteMap}
-                    templates={templateInfo} onBlank={newBlank} onDescribe={() => setNewOpen(true)} onTemplate={openTemplate} onOpenFile={() => fileInput.current?.click()} />
+                    templates={templateInfo} onBlank={newBlank} onDescribe={() => setNewOpen(true)} onWebsite={() => setScanOpen(true)} onTemplate={openTemplate} onOpenFile={() => fileInput.current?.click()} />
                 )}
               </Popover>
             )}
@@ -2047,6 +2047,9 @@ function Editor() {
               <button onClick={() => { setView('map'); openChat(); }}>
                 <WandSparkles size={18} /><b>Describe it to Claude</b><small>{hosted ? 'Needs Funnelplan running on your computer' : 'Claude draws the map from a few sentences'}</small>
               </button>
+              <button onClick={() => setScanOpen(true)}>
+                <Globe size={18} /><b>Start from a website</b><small>{hosted ? 'Needs Funnelplan running on your computer' : 'What a site proves, each finding with its proof'}</small>
+              </button>
               <button onClick={() => { setView('map'); addStep('start'); }}>
                 <Rocket size={18} /><b>Start from scratch</b><small>Adds the start; the + on a card adds each next step</small>
               </button>
@@ -2065,6 +2068,7 @@ function Editor() {
           </>;
         })()}
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
+        {scanOpen && <SiteScanDialog hosted={hosted} onClose={() => setScanOpen(false)} onBuild={(d) => { setScanOpen(false); newMap(d); }} />}
         {howOpen && (
           <dialog ref={asModal} className="modal-back" aria-label="How a map works" onClose={() => setHowOpen(false)} onClick={() => setHowOpen(false)}>
             <div className="modal keys how" onClick={(e) => e.stopPropagation()}>
