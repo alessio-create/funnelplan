@@ -23,6 +23,7 @@ An app you run from a clone, and a plugin for Claude Code, can run code on your 
   - the live page preview loads the page address you typed;
   - links you click open in a new tab (source pages of the default numbers, the README on GitHub, your own page addresses);
   - share links point at `https://sitemapstudio.xyz/` when you share from your computer. See [Share links](privacy-and-security.md#share-links).
+  - **Start from a website** reads the public site you typed, from your computer. See [Start from a website](privacy-and-security.md#start-from-a-website).
 - **Claude Code**, when the app starts it, talks to Anthropic as it always does, on your account.
 
 ## The programs it starts
@@ -32,6 +33,7 @@ An app you run from a clone, and a plugin for Claude Code, can run code on your 
 | `claude --version` | when the app checks whether Claude Code is there | Showing **Claude** or **Not connected** next to Send |
 | `claude -p …` | when you use Chat, Write or another Claude button | One Claude answer, with no tools, no settings, no MCP servers and no saved session |
 | `node server/mcp.ts` | started by Claude Code, not by the app | The map tools |
+| your Chrome or Edge, `--headless=new … --dump-dom <address>` | when **Start from a website** reads a page that is built in the browser | Reading the page as it shows. It runs headless, with a new empty profile in the temporary folder that is deleted after, and is stopped after 20 seconds. It is found at the usual install places, or at `FUNNELPLAN_BROWSER` |
 
 Each program is started directly with its arguments, never through a shell. Which `claude` is used is described in [How it works](how-it-works.md#how-claude-runs-in-the-app).
 
@@ -43,6 +45,7 @@ Each program is started directly with its arguments, never through a shell. Whic
 | `~/.funnelplan/maps/<id>.json` | the local server and the MCP server | every save of a map; deleted when you delete that map |
 | a `.tmp` file next to each of them | the same | for a moment, while a file is written whole |
 | `try-map.json` in the current folder | `npm run try-map` | only when you run it |
+| a `funnelplan-render-…` folder in the temporary folder | the local server | while the browser reads a page for **Start from a website**; deleted when it ends |
 | `src/benchmarks.ts` | `node scripts/pick-benchmarks.mjs` | only when you run it, to rebuild the default numbers |
 
 Set `FUNNELPLAN_HOME` to put the map files somewhere other than `~/.funnelplan/`. The browser also keeps the open map, a few settings and each map's chat in its own storage (see [Privacy and security](privacy-and-security.md#what-is-kept-in-your-browser)).

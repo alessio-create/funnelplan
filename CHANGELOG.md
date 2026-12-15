@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Start from a website reads sites built in the browser:** such a page is opened in the Chrome or Edge on your computer, headless with an empty profile, and read as it shows. Each page read gets a short summary.
+- **Draw a strategy with Claude:** from a scan, a whole funnel as a new map. Found things keep their proof; every step the site does not prove starts with "Proposed:".
+
 ## 0.2.0 (2026-12-15)
 
 - **Sitemap Studio is now Funnelplan.** The repository moved to github.com/alessio-create/funnelplan (the old address redirects), the plugin and its MCP server are called `funnelplan`, and maps live in `~/.funnelplan`. A computer that already has `~/.sitemap-studio` keeps using it, so no map moves.

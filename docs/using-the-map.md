@@ -40,6 +40,10 @@ On the start screen or under **New map**. Type an address, say whether it is **Y
 
 Each finding shows its proof as found (the link, the tag, the form) and on how many pages it was seen. At the top, what the read could not see. Tick what to keep, then **Build the map**: only ticked findings become cards, and each card's description says where its proof is. What is measured becomes a line in "What fires here" of the page it was on. What a website cannot show (whether ads run, what happens after a signup, where customers come from) becomes sticky notes beside the map, never cards. A competitor's map is named "Competitor: <domain>".
 
+A page built in the browser (a React or similar app) is opened in the Chrome or Edge on your computer, headless, and read as it shows; the list at the top says so. With no browser found, set `FUNNELPLAN_BROWSER` to one.
+
+**Draw a strategy with Claude**, beside Build the map, turns the scan into a whole funnel, from the first touch to the goal, as a new map named "<domain> strategy". Each ticked finding keeps a card that starts with its proof ("Linked from…", "Found:…"). Every step the site does not prove starts with "Proposed:" and says why: the app adds "Proposed:" to any card that has no proof from the scan, and removes cards for what is only measured. For a competitor, Claude drafts what they appear to run and the gaps you could use, all marked Proposed. Claude is told never to invent numbers, prices, results or testimonials.
+
 It needs Funnelplan running on your computer: the site is read from there, and only public websites (nothing on your own network).
 
 ## Plan
