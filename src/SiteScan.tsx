@@ -57,7 +57,7 @@ export function SiteScanDialog({ hosted, onClose, onBuild }: { hosted: boolean; 
   const flip = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const scan = state.at === 'read' ? state.scan : null;
   const busy = state.at === 'reading';
-  const host = (() => { try { return domainOf(/^[a-z][a-z0-9+.-]*:/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); } catch { return url.trim(); } })();
+  const host = (() => { try { return domainOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); } catch { return url.trim(); } })();
 
   return (
     <dialog ref={asModal} className="modal-back" aria-label="Start from a website" onClose={onClose} onClick={onClose}>

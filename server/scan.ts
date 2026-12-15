@@ -78,7 +78,8 @@ const worth = (p: { url: string; title: string }) => { const i = WORTH.findIndex
 /** Reads the site at `raw` and says what it proves. Throws a plain message when the site cannot be read at all. */
 export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: Lookup = (h) => lookup(h, { all: true })): Promise<Scan> {
   let start: URL;
-  try { start = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`); } catch { throw new Error('That is not a website address.'); }
+  // "example.com:8080" has no scheme: only "x://" or a known one-colon scheme is one.
+  try { start = new URL(/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|tel|javascript|data|file):)/i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`); } catch { throw new Error('That is not a website address.'); }
   const read = (u: string) => get(u, fetchImpl, resolve);
   const limits: string[] = [];
   const note = (g: Got) => {

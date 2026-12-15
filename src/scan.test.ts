@@ -216,7 +216,7 @@ test('scanSite follows a sitemap index and caps the page list at 60', async () =
 test('scanSite refuses the person\'s own network, also after a redirect', async () => {
   const web = fakeWeb({ 'https://acme.example/': { status: 302, location: 'http://192.168.1.1/admin' } });
   for (const [url, resolve] of [
-    ['http://localhost:5173', PUBLIC], ['http://127.0.0.1/', PUBLIC], ['http://[::1]/', PUBLIC], ['http://printer.local/', PUBLIC], ['http://router/', PUBLIC],
+    ['http://localhost:5173', PUBLIC], ['localhost:5173', PUBLIC], ['127.0.0.1:8080/x', PUBLIC], ['http://127.0.0.1/', PUBLIC], ['http://[::1]/', PUBLIC], ['http://printer.local/', PUBLIC], ['http://router/', PUBLIC],
     ['http://169.254.169.254/latest/meta-data', PUBLIC], ['https://evil.example/', async () => [{ address: '10.0.0.5' }]],
     ['https://evil.example/', async () => [{ address: '93.184.216.34' }, { address: '::ffff:127.0.0.1' }]], ['https://acme.example/', PUBLIC],
   ] as const) {
