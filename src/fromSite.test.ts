@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
@@ -181,4 +181,12 @@ test('the strategy map: a step with no proof the scan holds says Proposed, a mea
   for (const n of steps(d.nodes)) assert.match(n.data.note ?? '', /^(Found: |Linked from |Proposed: )/, n.id);
   assert.equal(markProposed(drawn, SCAN, [], 'competitor').name, 'Competitor: acme.example strategy');
   assert.equal(new Map(steps(markProposed(drawn, SCAN, [], 'mine').nodes).map((n) => [n.id, n.data.note])).get('ig'), 'Proposed: Linked from the home page, where people find the brand.', 'an unticked finding is no proof');
+});
+
+test('originOf reads where a card comes from: the proof lines are found, "Proposed:" is proposed, anything else is neither', () => {
+  assert.equal(originOf('Found: /blog on the site, the articles'), 'found');
+  assert.equal(originOf('Linked from the home page: the booking'), 'found');
+  assert.equal(originOf('Proposed: an email after the form'), 'proposed');
+  assert.equal(originOf('Founder story on the about page'), undefined);
+  assert.equal(originOf(undefined), undefined);
 });

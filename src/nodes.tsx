@@ -10,6 +10,7 @@ import { platformOf } from './platforms.ts';
 import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
+import { originOf } from './fromSite.ts';
 import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
@@ -180,6 +181,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
   const n = useContext(OrderContext).get(id);
   const actions = useContext(CardActions);
   const says = cardText(data);
+  const origin = originOf(data.note); // a map drawn from a website: seen on the site, or proposed
   // A site's home lists its four standard pages once the site has a second page, or one of them was edited (library.ts: shownStandard).
   const home = hasSections(data.kind) && !data.page?.site;
   const pages = useNodesStore((s) => home && s.nodes.some((n) => n.type === 'step' && (n.data as StepNode['data']).page?.site === id));
@@ -222,14 +224,14 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           <div className="card-title">
             <span>{says.title || 'Untitled'}</span>
           </div>
-          <div className="card-kind">{says.kind}</div>
+          <div className="card-kind">{origin && <span className={`origin ${origin}`} title={origin === 'found' ? 'Seen on the website: the description says where' : 'Proposed by Claude: not seen on the website'}>{origin === 'found' ? 'Found' : 'Proposed'}</span>}{says.kind}</div>
         </div>
         {n !== undefined && <span className="num tag" title="Its place in the order people meet the pieces, counting from the start">{pad(n)}</span>}
       </div>
       {(hook.text || says.desc) && (
         <div className="card-say">
           {hook.text && <div className="card-hook" title={`${hook.what}: ${hook.text}`}>{hook.day && <span className="num">{hook.day}</span>}{hook.text}</div>}
-          {says.desc && <div className="card-desc">{says.desc}</div>}
+          {says.desc && <div className="card-desc">{origin === 'proposed' ? says.desc.replace(/^Proposed:\s*/, '') : says.desc}</div>}
         </div>
       )}
       {hasSections(data.kind) && (data.sections?.length || std.length) ? (

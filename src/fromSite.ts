@@ -148,6 +148,10 @@ const mapName = (scan: Scan, whose: Whose) => (whose === 'competitor' ? `Competi
 
 export const strategyName = (scan: Scan, whose: Whose) => `${mapName(scan, whose)} strategy`;
 const PROPOSED = 'Proposed: ';
+export type Origin = 'found' | 'proposed';
+/** Where a card of a map drawn from a website comes from, read from the start of its description: seen on the site, or Claude's proposal. */
+export const originOf = (note?: string): Origin | undefined =>
+  !note ? undefined : note.startsWith(PROPOSED) ? 'proposed' : /^(Found:|Linked from )/.test(note) ? 'found' : undefined;
 /** A proof line without its "(seen on n pages)": what a card's description must start with to count as found. */
 const proofStart = (f: Finding, site: string) => proofLine(f, site).replace(/ \(seen on \d+ pages\)$/, '');
 
