@@ -340,8 +340,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .examples .pill:hover { color: var(--text); }
 
 /* ================= Round 4b: overview, display, hover ================= */
-.no-num .card .num, .no-num .decision-label .num { display: none; }
-.no-desc .card-desc { display: none; }
 
 .health-pill {
   display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px;
@@ -433,11 +431,9 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .post-card { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; text-align: left;
   background: var(--surface); border: 1px solid var(--line); border-radius: 9px; color: var(--text); cursor: pointer; }
 .post-card:hover { border-color: var(--line-strong); background: var(--raise); }
-.post-card.empty { grid-column: 1 / -1; border-style: dashed; background: transparent; }
 .post-card.more .post-title { color: var(--muted); }
 .post-meta { font: 500 10.5px/1.3 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .post-title { font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.post-card.empty .post-title { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
 .card-head { display: flex; }
 .card .chip.check { border: 1.5px solid color-mix(in oklab, var(--a) 70%, var(--line)); background: transparent; color: var(--bg); }
 .card.done .chip.check { background: var(--a); }
@@ -515,7 +511,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .card-title > span:first-child { min-width: 0; }
 .card-kind { margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .num.tag { margin: 0; flex: none; padding: 2px 6px; border-radius: 6px; border: 1px solid #2f2f2f; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
-.no-num .num.tag { display: none; }
 /*
  * Under the head, at most four rows, each drawn only when it has something to say and none taller than its text allows
  * (flow.ts: estimateHeight sizes a card from these numbers before the browser measures it).
@@ -526,7 +521,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .card-hook { font-size: 12.5px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-hook .num { margin: 0 7px 0 0; color: var(--muted); }
 .card-hook + .card-desc { margin-top: 2px; -webkit-line-clamp: 1; }
-.no-desc .card-say { display: none; }
 /* The footer: one line. Where the step stands, as a chip (dashed: not yet; green: written, planned or done), then the facts as quiet marks at its right. */
 .card-foot { margin-top: 12px; display: flex; align-items: center; gap: 10px; height: 22px; min-width: 0; }
 .card-foot .status { flex: 0 1 auto; min-width: 0; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11px; color: var(--muted); background: none; border: 1px dashed #3a3a3a; white-space: nowrap; }
@@ -539,7 +533,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .card-marks { flex: none; display: flex; align-items: center; gap: 10px; }
 .card-foot .status + .card-marks { margin-left: auto; }
 .card-mark { display: inline-flex; align-items: center; gap: 4px; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); white-space: nowrap; cursor: default; }
-.no-status .card-foot { display: none; }
 
 
 /* Claude switch: connected through Claude Code on this computer */

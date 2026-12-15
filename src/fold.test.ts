@@ -191,7 +191,7 @@ test('the order of the steps counts every page, shown or not, and a site Claude 
   assert.equal(data(again.nodes, 'about').page!.keep, true);
 });
 
-test('All organic contents: the posts under each organic channel, and the map makes room for them in the view', () => {
+test('Organic contents: the posts under each organic channel that has some, and the map makes room for them in the view', () => {
   const post = (id: string, date: string) => ({ id, date, title: id });
   const five = [post('c', '2027-01-19'), post('a', '2027-01-12'), post('e', '2027-01-26'), post('b', '2027-01-15'), post('d', '2027-01-22')];
   const li = step('li', { kind: 'social', color: 'pink', posts: five }, { x: 0, y: 0 });
@@ -201,14 +201,14 @@ test('All organic contents: the posts under each organic channel, and the map ma
   const lane: AppNode = { id: 'lane', type: 'lane', position: { x: -40, y: -60 }, width: 1400, height: 600, data: { label: 'Organic', color: 'gray' } } as AppNode;
   const nodes = [lane, li, go, land, far];
   const { nodes: out, rows } = withPostRows(nodes);
-  const two = 2 * POST.h + POST.gap, one = POST.h;
-  assert.deepEqual(rows.map((r) => [r.channel, r.posts.map((p) => p.id), r.more, r.h, r.w]), [['li', ['a', 'b', 'c'], 2, two, sizeOf(li).w], ['go', [], 0, one, sizeOf(go).w]],
-    'date order, three and "+2" past four, two lines of two; a channel with none has its one card; as wide as the channel');
+  const two = 2 * POST.h + POST.gap;
+  assert.deepEqual(rows.map((r) => [r.channel, r.posts.map((p) => p.id), r.more, r.h, r.w]), [['li', ['a', 'b', 'c'], 2, two, sizeOf(li).w]],
+    'date order, three and "+2" past four, two lines of two, as wide as the channel; a channel with none planned has no cards');
   const at = (id: string) => out.find((n) => n.id === id)!.position.y;
   assert.equal(at('li'), 0, 'the channel stays');
   assert.equal(at('go'), 300 + POST.up + two, 'what starts below it goes down by the posts');
   assert.equal(rows[0].y + rows[0].h + POST.up, at('land'), 'the card beside it, over where the posts lie, goes down until it clears them');
   assert.equal(at('far'), 100, 'beside it, away from the posts: stays');
-  assert.equal(out.find((n) => n.id === 'lane')!.height, 600 + 2 * POST.up + two + one, 'a lane the posts sit in grows');
+  assert.equal(out.find((n) => n.id === 'lane')!.height, 600 + POST.up + two, 'a lane the posts sit in grows');
   assert.deepEqual(nodes.map((n) => n.position.y), [-60, 0, 300, 100, 100], 'the map itself is never changed');
 });

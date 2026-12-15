@@ -17,7 +17,7 @@ import {
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
-import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
+import { EdgeActions, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
@@ -43,7 +43,7 @@ import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Target } from 'lucide-react';
 import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
-import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
+import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsOf, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
@@ -92,21 +92,9 @@ const px = (n: number) => `${n}px` as const;
 const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.side), right: px(p.side), bottom: px(p.bottom), left: px(p.side) } }; };
 // What can be hidden on the map (Display menu), kept per browser.
 const DISPLAY_KEY = 'sitemap-studio:display';
-const DISPLAY_ITEMS = [
-  ['lanes', 'Lanes', 'Groups around channels or phases'],
-  ['notes', 'Sticky notes', 'Your own notes on the canvas'],
-  ['numbers', 'Step numbers', 'The order people meet each piece, from the start'],
-  ['desc', 'Descriptions', 'The words under each title: the hook and the description'],
-  ['status', 'Status row', 'Written or to write, leads, what fires, comments, rate'],
-  ['labels', 'Arrow labels', 'Yes, No and other labels'],
-  ['minimap', 'Minimap', 'The small map, bottom right'],
-  ['posts', 'All organic contents', 'The planned posts of each organic channel, as cards under it'],
-] as const;
-type DisplayKey = (typeof DISPLAY_ITEMS)[number][0];
-type Display = Record<DisplayKey, boolean>;
-const ALL_SHOWN: Display = { lanes: true, notes: true, numbers: true, desc: true, status: true, labels: true, minimap: true, posts: false };
-function loadDisplay(): Display {
-  try { return { ...ALL_SHOWN, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') }; } catch { return ALL_SHOWN; }
+/** Display, Organic contents: the planned posts under their channels. Kept per browser; off until it is turned on. */
+function loadPosts(): boolean {
+  try { return JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}').posts === true; } catch { return false; }
 }
 
 /**
@@ -163,8 +151,8 @@ function Editor() {
   const [tabAt, setTabAt] = useState<{ kind: Kind; tab: PanelTab } | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [display, setDisplay] = useState<Display>(loadDisplay);
-  useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); }, [display]);
+  const [postsOn, setPostsOn] = useState(loadPosts);
+  useEffect(() => { localStorage.setItem(DISPLAY_KEY, JSON.stringify({ posts: postsOn })); }, [postsOn]);
   const [peek, setPeek] = useState<{ id: string; x: number; y: number; up?: boolean } | null>(null); // up: y is measured from the bottom of the window
   const peekTimer = useRef<number | undefined>(undefined);
   const peekFor = useRef<string | null>(null); // the card the pause is running for, or whose preview is open
@@ -1379,7 +1367,9 @@ function Editor() {
   // Arrows take the color of the piece they leave; Yes / No labels become colored pills.
   const lines = useLines();
   // Display "All organic contents": the posts' rows, and the map with room made for them (flow.ts). The view only.
-  const laid = useMemo(() => (display.posts ? withPostRows(nodes) : { nodes, rows: [] }), [display.posts, nodes]);
+  const hasPosts = useMemo(() => nodes.some((n) => n.type === 'step' && postsOf(n.data).length > 0), [nodes]);
+  const showPosts = postsOn && hasPosts;
+  const laid = useMemo(() => (showPosts ? withPostRows(nodes) : { nodes, rows: [] }), [showPosts, nodes]);
   const { shownNodes, shownEdges } = useMemo(() => {
     const nodes = laid.nodes;
     const near = new Set(focusId ? [focusId] : []);
@@ -1397,7 +1387,7 @@ function Editor() {
     const shownEdges = edges.map((e) => ({
       ...e,
       // On the canvas a label is a short tag; the full text stays in the panel, the spoken name and the line when pointed at.
-      label: display.labels ? (typeof e.label === 'string' && e.label.length > 24 ? e.label.slice(0, 23).trimEnd() + '…' : e.label) : undefined,
+      label: typeof e.label === 'string' && e.label.length > 24 ? e.label.slice(0, 23).trimEnd() + '…' : e.label,
       ariaLabel: `Arrow from ${nameOf(e.source)} to ${nameOf(e.target)}${e.label ? `, ${e.label}` : ''}`,
       className: focusId ? (lit.has(e.id) ? 'lit' : 'dim') : undefined,
       data: { dashed: !!e.data?.dashed, full: typeof e.label === 'string' ? e.label : undefined },
@@ -1422,7 +1412,6 @@ function Editor() {
         selectable: false, focusable: false, deletable: false, reconnectable: false, interactionWidth: 0,
       };
     });
-    const hide = (n: AppNode) => ((n.type === 'lane' && !display.lanes) || (n.type === 'note' && !display.notes) ? { ...n, hidden: true } : n);
     const total = order.length;
     const spoken = (n: AppNode): AppNode => {
       const at = orderMap.get(n.id);
@@ -1443,8 +1432,8 @@ function Editor() {
       width: r.w, height: r.h, measured: { width: r.w, height: r.h }, // its size is known: React Flow shows a node once it has one
       draggable: false, selectable: false, focusable: false, deletable: false, connectable: false,
     }) as unknown as AppNode);
-    return { shownNodes: [...(display.lanes && display.notes ? named : named.map(hide)), ...rows], shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
-  }, [focusId, laid, edges, display, order, orderMap, lines, plan.start, plan.days, openCalendar]);
+    return { shownNodes: [...named, ...rows], shownEdges: withRoutes(nodes, [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
+  }, [focusId, laid, edges, order, orderMap, lines, plan.start, plan.days, openCalendar]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1656,29 +1645,29 @@ function Editor() {
               onClick={() => setOverviewOpen(!overviewOpen)} title={health.score === null ? "Overview (O)" : `Structure ${health.score} / 100 · Content ${health.content.written} of ${health.content.total} steps written (O)`}>
               <Gauge size={15} /> {health.score === null ? 'Overview' : <>Health <b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
             </button>
+            {/* Two switches, each there only when the map has something for it: a site with pages to fold, posts planned on a channel. */}
+            {(foldable.length > 0 || hasPosts) && (
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
-              {(close) => (
-                <>
+              {() => (
                 <div className="pop-section">
                   <div className="pop-label">On the map</div>
-                  {DISPLAY_ITEMS.map(([k, label, hint]) => (
-                    <label key={k} className="pop-toggle">
-                      <span className="pop-text"><b>{label}</b><small>{hint}</small></span>
-                      <input type="checkbox" className="switch" checked={display[k]} onChange={(e) => setDisplay({ ...display, [k]: e.target.checked })} />
-                    </label>
-                  ))}
-                  {/* Saved in the map, unlike the switches above: one line for every site at once (each site's own is on its frame's tab). */}
+                  {/* Saved in the map: one line for every site at once (each site's own is on its frame's tab). */}
                   {foldable.length > 0 && (
                     <label className="pop-toggle">
-                      <span className="pop-text"><b>All site pages</b><small>Off: each site shows its main pages only</small></span>
+                      <span className="pop-text"><b>Site pages</b><small>Every page of each site. Off: its main pages only</small></span>
                       <input type="checkbox" className="switch" checked={!foldable.some((s) => s.folded)} onChange={(e) => foldSites(foldable.map((s) => s.id), !e.target.checked)} />
                     </label>
                   )}
+                  {hasPosts && (
+                    <label className="pop-toggle">
+                      <span className="pop-text"><b>Organic contents</b><small>The planned posts of each organic channel, as cards under it</small></span>
+                      <input type="checkbox" className="switch" checked={postsOn} onChange={(e) => setPostsOn(e.target.checked)} />
+                    </label>
+                  )}
                 </div>
-                <LineSettings />
-                </>
               )}
             </Popover>
+            )}
             <Popover align="right" label={<><FileImage size={15} /> Export <ChevronDown size={13} /></>}>
               {(close) => (
                 <div className="pop-section">
@@ -1698,11 +1687,11 @@ function Editor() {
         <main ref={mainRef} className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
             <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
-              onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+              onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}`}>
               {placing && <PlaceGhost kind={placing} onPlace={placeAt} onCancel={() => setPlacing(null)} />}
               <InPlace.Provider value={inPlace}>
               <ReactFlow
-                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false} nodesDraggable={!display.posts /* the view moves cards to make room: a drag would save that place */}
+                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false} nodesDraggable={!showPosts /* the view moves cards to make room: a drag would save that place */}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={canLink}
                 onConnectStart={() => { onPeekLeave(); setLinking(true); }} onConnectEnd={onConnectEnd} connectOnClick={false /* a stray click on a dot would turn the next click on any card into an arrow */}
                 onReconnect={onReconnect} onReconnectStart={(_, e) => { rewiring.current = e.id; }} onReconnectEnd={() => { rewiring.current = null; }}
@@ -1740,7 +1729,7 @@ function Editor() {
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
                 <Outlines nodes={laid.nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
-                {display.minimap && !phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
+                {!phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />
                 )}
@@ -1864,7 +1853,7 @@ function Editor() {
             <SiteBoard nodes={nodes} edges={edges} view={site} onData={patchData} onBack={closeSite} from={siteFrom.current.view === 'feed' ? 'the Feed' : 'the Map'}
               setView={(v) => { setSite(v); if (chatShown && v.page && v.page !== site.page) setChatFocus(Date.now()); }}
               onAddPage={addSitePage} onRemovePage={removeNode} onStart={(project, industry) => applySite(buildSite(nodes, edges, siteStep.id, project, industry))}
-              busy={!!busy} minimap={display.minimap} side={side} onSide={(t) => (t === 'claude' ? openChat() : setSide(t))} chat={chatEl} pill={pill}
+              busy={!!busy} minimap side={side} onSide={(t) => (t === 'claude' ? openChat() : setSide(t))} chat={chatEl} pill={pill}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
