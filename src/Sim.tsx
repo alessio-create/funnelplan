@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ViewportPortal, useReactFlow, useViewport } from '@xyflow/react';
-import { ArrowLeft, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, Ellipsis, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
 import { noClicks, visitsAt, type SimResult } from './sim.ts';
 import { count } from './planText.ts';
@@ -259,6 +259,8 @@ const share = (pct: number) => (pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixe
 export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan, tools, end, onDrop, runs, onReplay, onForget, whatIf, steps, onWhatIf, diff }: BarProps) {
   const { t, entered, converted, leads } = useSim();
   const tip = useId();
+  // On a phone the bar is one row (play, the reading, More, close): More shows the rest under it (plan.css).
+  const [more, setMore] = useState(false);
   if (blocked) return (
     <div className="simwrap">
       <div className="studio simbar blocked" role="status">
@@ -271,7 +273,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
   const done = !!end && !playing && t >= days;
   return (
     <div className="simwrap">
-      <div className="studio simbar" role="group" aria-label="Simulation">
+      <div className={`studio simbar${more ? ' more' : ''}`} role="group" aria-label="Simulation">
         <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : done ? 'Run again' : 'Play'} title={done ? 'Run again' : undefined}>{playing ? <Pause size={15} /> : done ? <RotateCcw size={15} /> : <Play size={15} />}</button>
         {!done && <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>}
         {fromPlan
@@ -303,7 +305,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
         ) : (
           <div className="sim-read" role="status">
             <span className="sim-stat mono">Day <b>{Math.floor(t)}</b>/{days}</span>
-            <span className="sim-stat" title="People in, and those who left their contact: only they can get an email, a message or a call"><b>{count(entered)}</b>&nbsp;in · <b>{count(leads)}</b>&nbsp;leads</span>
+            <span className="sim-stat sim-in" title="People in, and those who left their contact: only they can get an email, a message or a call"><b>{count(entered)}</b>&nbsp;in · <b>{count(leads)}</b>&nbsp;leads</span>
             <span className="sim-stat sim-conv"><b>{count(converted)}</b>&nbsp;converted · {share(pct)}%</span>
           </div>
         )}
@@ -315,6 +317,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
           <span id={tip} role="tooltip" className="sim-tip">{fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.'}</span>
         </button>
         <div className="sim-track"><div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} /></div>
+        <button type="button" className="ghost icon sim-more" onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? 'Fewer controls' : 'More controls: the run\'s numbers, speed, what if, runs'}><Ellipsis size={15} /></button>
         <button type="button" className="ghost icon" onClick={onClose} aria-label="Close simulation"><X size={15} /></button>
       </div>
     </div>

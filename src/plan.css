@@ -146,6 +146,7 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 .simbar .sim-plan { flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .simbar .sim-plan:hover { border-color: var(--line-strong); }
 .simbar .sim-plan b { color: var(--text); font-weight: 600; }
+.simbar .sim-more { display: none; }
 /* A channel with views but no click rate: named on a second line, so the bar keeps its one row. */
 .simbar .sim-plan:has(.sim-norate) { display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-height: 30px; padding: 3px 10px; line-height: 1.3; }
 .simbar .sim-norate { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: #e9b949; }
@@ -231,9 +232,16 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 @media (max-width: 720px) {
   /* The simulation bar on a phone: play, the numbers, fit; pinching zooms, so the zoom buttons wait for a wider screen. */
   .simwrap .studio.simbar { row-gap: 6px; padding-right: 10px; }
-  .simwrap .studio.simbar > .ghost.icon:last-child { position: relative; order: 1; margin-left: auto; } /* in the row, so no line gives up room to it; relative, so its 40px tap area (styles.css) is its own, not the whole bar */
-  .simwrap .simbar .sim-read { order: 2; flex-wrap: wrap; gap: 2px 14px; white-space: normal; }
-  .simwrap .simbar .sim-plan { flex: 1 1 0; }
+  .simwrap .studio.simbar > .ghost.icon:last-child { position: relative; order: 1; } /* in the row, so no line gives up room to it; relative, so its 40px tap area (styles.css) is its own, not the whole bar */
+  /* One row: play, the reading, More and close. More opens the rest on the rows under it: restart, the run's numbers, speed, what if, runs, fit, info. */
+  .simwrap .simbar .sim-read { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .simwrap .simbar.more .sim-read { flex-wrap: wrap; } /* open, the reading's second chip (people in, or where most leave) goes under its first */
+  .simwrap .simbar > .spacer { display: none; }
+  .simwrap .simbar .sim-more { display: grid; position: relative; order: 1; margin-left: auto; }
+  .simwrap .simbar.more::after { content: ''; order: 1; flex-basis: 100%; height: 0; } /* the rest starts a row of its own, under the reading */
+  .simwrap .simbar > :is(.ghost.icon[aria-label="Restart"], .sim-plan, .sim-field, select, .sim-pop-at, .tool) { order: 2; }
+  .simwrap .simbar:not(.more) > :is(.ghost.icon[aria-label="Restart"], .sim-plan, .sim-field, select, .sim-pop-at, .tool), .simwrap .simbar:not(.more) :is(.sim-in, .sim-drop) { display: none; }
+  .simwrap .simbar .sim-plan { flex: 1 1 100%; }
   .simbar .tool:not(.sim-info):not([aria-label='Fit']) { display: none; }
   .simwrap .simbar .sim-plan { white-space: normal; height: auto; min-height: 30px; padding: 4px 10px; text-align: left; }
   .plan .plan-inner { padding: 24px 14px 72px; gap: 28px; }
