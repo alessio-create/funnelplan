@@ -175,6 +175,7 @@ test('the strategy map: a step with no proof the scan holds says Proposed, a mea
   assert.ok(!by.has('ga') && !by.has('gtm'), 'measured on the site: no card');
   assert.deepEqual(d.edges.map((e) => `${e.source}>${e.target}`).sort(), ['cal>mail', 'home>cal', 'ig>home', 'mail>blank'], 'the journey stays in one piece');
   assert.ok(d.nodes.some((n) => n.id === 'n1'), 'a note stays');
+  assert.deepEqual(d.nodes.filter((n) => n.type === 'note' && n.id !== 'n1').map((n) => (n.data as { text: string }).text), SCAN.questions, 'the questions are notes on a strategy map too');
   assert.equal(d.name, 'acme.example strategy');
   assert.match(d.description!, /^Drawn by Claude from a scan of acme\.example\. .*"Proposed:" is Claude's proposal, not seen on the site\. A funnel\.$/);
   for (const n of steps(d.nodes)) assert.match(n.data.note ?? '', /^(Found: |Linked from |Proposed: )/, n.id);

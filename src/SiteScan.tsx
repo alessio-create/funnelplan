@@ -107,11 +107,11 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
                 </fieldset>
               );
             })}
-            <div className="scan-group">
+            {scan.questions.length > 0 && <div className="scan-group">
               <div className="scan-legend">What the site cannot show</div>
               <ul className="scan-questions">{scan.questions.map((q) => <li key={q}>{q}</li>)}</ul>
               <small className="scan-hint">Each one becomes a sticky note beside the map.</small>
-            </div>
+            </div>}
           </div>
         )}
         {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude adds the missing steps of the funnel, each one marked Proposed.'}</p>}

@@ -59,6 +59,21 @@ const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).tri
 const plainLabel = (f: Finding) => f.label.replace(/\s*\(.*\)$/, '');
 
 /** The map a scan proves, from the findings ticked (`picked`, by id). Always a new map: it has no id. */
+/** The questions, one sticky note each, in a column right of the map: far enough off that no note belongs to a card. */
+export function questionNotes(nodes: AppNode[], questions: string[]): NoteNode[] {
+  const boxes = nodes.filter((n) => n.type !== 'note').map((n) => ({ ...n.position, ...sizeOf(n) }));
+  if (!boxes.length || !questions.length) return [];
+  const right = Math.max(...boxes.map((b) => b.x + b.w)) + 120;
+  let y = Math.min(...boxes.map((b) => b.y));
+  return questions.map((text, i) => {
+    // ponytail: about 26 letters a line at 240px; a note grows to show all its words, so a high guess only leaves air.
+    const height = 56 + Math.ceil(text.length / 26) * 20;
+    const n: NoteNode = { id: `q${i + 1}`, type: 'note', position: { x: right, y }, width: 240, height, data: { text, color: 'sky' } };
+    y += height + 24;
+    return n;
+  });
+}
+
 export function siteMap(scan: Scan, picked: string[], whose: Whose): MapDoc {
   const domain = domainOf(scan.site);
   const ticked = scan.findings.filter((f) => picked.includes(f.id));
@@ -111,17 +126,7 @@ export function siteMap(scan: Scan, picked: string[], whose: Whose): MapDoc {
   for (const p of pages) { p.position = { x: at.x, y: below }; below += sizeOf(p).h + 30; }
   laid.nodes.push(...pages);
 
-  // The questions, one sticky note each, in a column right of the map: far enough off that no note belongs to a card.
-  const boxes = laid.nodes.map((n) => ({ ...n.position, ...sizeOf(n) }));
-  const right = Math.max(...boxes.map((b) => b.x + b.w)) + 120;
-  let y = Math.min(...boxes.map((b) => b.y));
-  const notes: NoteNode[] = scan.questions.map((text, i) => {
-    // ponytail: about 26 letters a line at 240px; a note grows to show all its words, so a high guess only leaves air.
-    const height = 56 + Math.ceil(text.length / 26) * 20;
-    const n: NoteNode = { id: `q${i + 1}`, type: 'note', position: { x: right, y }, width: 240, height, data: { text, color: 'sky' } };
-    y += height + 24;
-    return n;
-  });
+  const notes = questionNotes(laid.nodes, scan.questions);
 
   const left = others.length - pages.length;
   const description = [
@@ -222,5 +227,5 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
     }
   }
   const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
-  return { ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes, edges: kept };
+  return { ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes: [...nodes, ...questionNotes(nodes, scan.questions)], edges: kept };
 }
