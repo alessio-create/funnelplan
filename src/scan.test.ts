@@ -239,7 +239,7 @@ test('scanSite stops after 3 redirects and keeps only the first 2 MB', async () 
 });
 
 // ---------- The bridge route ----------
-const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-scan-'));
+const home = mkdtempSync(join(tmpdir(), 'funnelplan-scan-'));
 process.env.SITEMAP_STUDIO_HOME = home;
 const { handler } = await import('../server/bridge.ts');
 const server = createServer((req, res) => handler(req, res, () => { res.statusCode = 404; res.end(); }));
