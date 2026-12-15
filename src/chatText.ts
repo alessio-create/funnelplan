@@ -53,6 +53,20 @@ export function phaseOf(raw: string): string {
   return 'Reading the map';
 }
 
+/**
+ * How far Claude is in drawing a map, read from its answer as it streams in (a JSON map: name, description, nodes, edges).
+ * name: the map's name once it is written; steps: the names of the steps so far, in order; arrows: the arrows have begun.
+ */
+export type DrawProgress = { name: string; steps: string[]; arrows: boolean };
+export function drawProgress(raw: string): DrawProgress {
+  const text = (s: string) => { try { return JSON.parse(`"${s}"`) as string; } catch { return s; } };
+  const name = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw)?.[1];
+  const at = raw.search(/"nodes"\s*:/);
+  const end = raw.search(/"edges"\s*:/); // arrows have labels too: only the nodes' count
+  const steps = at < 0 ? [] : [...raw.slice(at, end > at ? end : undefined).matchAll(/"label"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => text(m[1]).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return { name: name ? text(name) : '', steps, arrows: /"edges"\s*:\s*\[\s*\{/.test(raw) };
+}
+
 /** How long Claude worked, said short: "4 s", "1 min 12 s". */
 export const tookText = (ms: number) => {
   const s = Math.max(1, Math.round(ms / 1000));

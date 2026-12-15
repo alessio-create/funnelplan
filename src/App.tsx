@@ -17,7 +17,7 @@ import {
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
 import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
-import { EdgeActions, edgeTypes, useLines, withRoutes } from './Edge.tsx';
+import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { TEMPLATES } from './templates.ts';
@@ -31,7 +31,8 @@ import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
 import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeBrief, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
-import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type Refine } from './Chat.tsx';
+import { drawProgress, type DrawProgress } from './chatText.ts';
+import { AskPill, Chat, DrawingCard, PanelTabs, type PanelTab as SideTab, type Starter, type Refine } from './Chat.tsx';
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
@@ -41,9 +42,10 @@ import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
-import { Target } from 'lucide-react';
+import { Banknote, CalendarDays, PanelsTopLeft, Target } from 'lucide-react';
 import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
-import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsOf, trafficOf } from './model.ts';
+import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf } from './model.ts';
+import { budgetLine } from './planText.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
@@ -122,7 +124,8 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number; phase: string } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'brief'; id: string } | { kind: 'plan' } | null;
+type Busy = { kind: 'map'; chars: number; prompt: string; from: number; progress: DrawProgress } | { kind: 'chat'; chars: number; phase: string } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'brief'; id: string } | { kind: 'plan' } | null;
+const BASE_TITLE = document.title; // index.html's, put back once a map is drawn
 const tokens = (chars: number) => (chars ? ` ${Math.round(chars / 4)} tokens` : '');
 // Under 640px a side panel (the step, the chat, the overview) is a sheet over the board (styles.css): then it takes no width from the canvas.
 const PHONE = '(max-width: 640px)';
@@ -197,6 +200,23 @@ function Editor() {
   const [simSpeed, setSimSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  /*
+   * The tab's title while Claude draws a map, so it reads from another tab too: "Drawing your map (7 steps)…", then
+   * "Map ready" if the map was finished while the tab was away, until the person is back on it.
+   */
+  const readyTitle = useRef(false);
+  useEffect(() => {
+    if (busy?.kind === 'map') {
+      const n = busy.progress.steps.length;
+      document.title = `Drawing your map${n ? ` (${n} step${n === 1 ? '' : 's'})` : ''}… · Funnelplan`;
+      return;
+    }
+    if (!readyTitle.current) { document.title = BASE_TITLE; return; }
+    document.title = 'Map ready · Funnelplan';
+    const back = () => { if (!document.hidden) { readyTitle.current = false; document.title = BASE_TITLE; } };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [busy]);
   const fileInput = useRef<HTMLInputElement>(null);
   const rf = useReactFlow<AppNode, AppEdge>();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -1109,9 +1129,11 @@ function Editor() {
     if (needKey() || busy) return;
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setBusy({ kind: 'map', chars: 0 });
+    const from = Date.now();
+    setBusy({ kind: 'map', chars: 0, prompt, from, progress: drawProgress('') });
     try {
-      const d = await drawMap(prompt, null, ctrl.signal, (chars) => setBusy({ kind: 'map', chars }));
+      const d = await drawMap(prompt, null, ctrl.signal, (chars, text) => setBusy({ kind: 'map', chars, prompt, from, progress: drawProgress(text) }));
+      readyTitle.current = document.hidden; // drawn while the tab was away: its title says so until the person is back
       if (view === 'feed') setView('map');
       if (!lib.current) loadDoc(d);
       else await createMap(lib.current, d).catch(() => { throw new StudioError('The map was drawn, but your maps could not be saved, so it was not opened.'); });
@@ -1613,7 +1635,7 @@ function Editor() {
       queue={queue} onQueue={(t) => setQueue((q) => [...q, { id: uid(), text: t }])} onUnqueue={(qid) => setQueue((q) => q.filter((m) => m.id !== qid))} onSendQueued={sendQueued}
       onShow={(id) => { if (view === 'feed') pickStep(id); else if (!site) focus(id); else if (sitePages(nodes, site.step).some((x) => x.node.id === id)) setSite({ ...site, page: id }); }} />
   );
-  const pill = <AskPill busy={busyLabel} keyHint={!hosted} onOpen={openChat} onStop={stop} />;
+  const pill = <AskPill busy={busy?.kind === 'map' ? null : busyLabel /* a map being drawn has its own card */} keyHint={!hosted} onOpen={openChat} onStop={stop} />;
 
   const templateInfo = useMemo(() => TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.build().description ?? '' })), []);
   const newBlank = () => newMap({ version: 1, name: 'Untitled map', nodes: [], edges: [] });
@@ -1658,10 +1680,11 @@ function Editor() {
               onClick={() => setOverviewOpen(!overviewOpen)} title={health.score === null ? "Overview (O)" : `Structure ${health.score} / 100 · Content ${health.content.written} of ${health.content.total} steps written (O)`}>
               <Gauge size={15} /> {health.score === null ? 'Overview' : <>Health <b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
             </button>
-            {/* Two switches, each there only when the map has something for it: a site with pages to fold, posts planned on a channel. */}
-            {(foldable.length > 0 || hasPosts) && (
+            {/* Always there: the Lines settings, and two switches that show only when the map has something for them (a site with pages to fold, posts planned on a channel). */}
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {() => (
+                <>
+                {(foldable.length > 0 || hasPosts) && (
                 <div className="pop-section">
                   <div className="pop-label">On the map</div>
                   {/* Saved in the map: one line for every site at once (each site's own is on its frame's tab). */}
@@ -1678,9 +1701,11 @@ function Editor() {
                     </label>
                   )}
                 </div>
+                )}
+                <LineSettings />
+                </>
               )}
             </Popover>
-            )}
             <Popover align="right" label={<><FileImage size={15} /> Export <ChevronDown size={13} /></>}>
               {(close) => (
                 <div className="pop-section">
@@ -1696,6 +1721,7 @@ function Editor() {
           <input ref={fileInput} type="file" accept=".json,application/json" hidden
             onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
         </header>
+        {busy?.kind === 'map' && <DrawingCard prompt={busy.prompt} progress={busy.progress} from={busy.from} onStop={stop} />}
 
         <main ref={mainRef} className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
           {view !== 'feed' ? (
@@ -1882,6 +1908,24 @@ function Editor() {
                   </span>
                 ) : <span className="kind">Arrow</span>}
                 <span className="spacer" />
+                {/*
+                  * The step's own board, in the panel's top bar: one filled button, the same for each. A page opens its site board (a form
+                  * only when it is one page of a bigger site), an organic channel its calendar, a paid one its row in the Plan.
+                  */}
+                {node?.type === 'step' && hasSections(node.data.kind) && (node.data.kind !== 'form' || sitePages(nodes, node.id).length > 1) && (
+                  <button className="d-go" onClick={() => openSite(node.id)} title="Open the site board: every page of this site, laid out">
+                    <PanelsTopLeft size={14} /> Site board{sitePages(nodes, node.id).length > 1 && <span className="num">{sitePages(nodes, node.id).length}</span>}
+                  </button>
+                )}
+                {node?.type === 'step' && trafficOf(node.data.kind) && (hasCalendar(node.data.kind) ? (
+                  <button className="d-go" onClick={() => openCalendar(node.id)} title={`Open the calendar of ${node.data.label.replace(/\s+/g, ' ')}: ${postsLine(node.data.posts, undefined, plan)}`}>
+                    <CalendarDays size={14} /> Calendar{postsOf(node.data).length > 0 && <span className="num">{postsOf(node.data).length}</span>}
+                  </button>
+                ) : (
+                  <button className="d-go" onClick={() => openBudget([node.id])} title={`Open its row in the Plan: ${budgetLine(node.data, plan) || 'no budget yet'}`}>
+                    <Banknote size={14} /> Budget{budgetLine(node.data, plan) ? null : <span className="num">none</span>}
+                  </button>
+                ))}
                 {node && orderMap.has(node.id) && (
                   <span className="d-nav">
                     <button className="ghost icon" aria-label="Previous piece" disabled={order.indexOf(node.id) === 0} onClick={() => step(-1)}><ChevronLeft size={16} /></button>

@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { createContext, memo, useContext, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
 import { EdgeLabelRenderer, EdgeText, EdgeToolbar, Position, useInternalNode, useViewportStore, type Edge, type EdgeProps } from '@xyflow/react';
 import { Plus } from 'lucide-react';
 import { COLORS, answerOf, type AppEdge, type AppNode } from './model.ts';
@@ -11,10 +11,48 @@ import './edges.css';
  * it leaves, its corners cut at 45 degrees, a ring where it leaves and an arrowhead where it arrives.
  */
 
-/** How lines look. weight: how thick a line is, in px. gap: px between a card's edge and where its line starts and where its arrowhead ends. */
+/** The line settings (Display, Lines), kept per browser. weight: how thick a line is, in px. gap: px between a card's edge and where its line starts and where its arrowhead ends. */
 export type Lines = { weight: number; gap: number };
 const LINES: Lines = { weight: 3, gap: 0 };
-export const useLines = () => LINES;
+const LINES_KEY = 'sitemap-studio:lines';
+const within = (v: unknown, lo: number, hi: number, or: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
+function loadLines(): Lines {
+  try {
+    const s = JSON.parse(localStorage.getItem(LINES_KEY) ?? '{}');
+    return { weight: within(s.weight, 1, 6, LINES.weight), gap: within(s.gap, 0, 10, LINES.gap) };
+  } catch { return LINES; }
+}
+let lines = loadLines();
+const subs = new Set<() => void>();
+const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+function setLines(next: Lines) {
+  lines = next;
+  try { localStorage.setItem(LINES_KEY, JSON.stringify(next)); } catch { /* storage full or blocked */ }
+  subs.forEach((f) => f());
+}
+export const useLines = () => useSyncExternalStore(sub, () => lines);
+
+/** The Lines section of the Display menu. */
+export function LineSettings() {
+  const set = useLines();
+  const slider = (key: keyof Lines, label: string, min: number, max: number, step: number) => (
+    <label className="pop-range">
+      <b>{label}</b>
+      <input type="range" min={min} max={max} step={step} value={set[key]} onChange={(e) => setLines({ ...set, [key]: Number(e.target.value) })} />
+      <output className="mono">{set[key]}px</output>
+    </label>
+  );
+  return (
+    <div className="pop-section">
+      <div className="pop-head">
+        <div className="pop-label">Lines</div>
+        <button className="pop-reset" disabled={set.weight === LINES.weight && set.gap === LINES.gap} onClick={() => setLines(LINES)}>Reset</button>
+      </div>
+      {slider('weight', 'Weight', 1, 6, 0.5)}
+      {slider('gap', 'Gap from the card', 0, 10, 1)}
+    </div>
+  );
+}
 
 const FAR = 1.7; // under 50% zoom (.canvas.zoomed-out) the arrowheads grow by this much, so direction still reads
 const CUT = 10; // how far before and after a corner the line leaves the straight

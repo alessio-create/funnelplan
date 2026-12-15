@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksOf, phaseOf, spansOf, tookText } from './chatText.ts';
+import { blocksOf, drawProgress, phaseOf, spansOf, tookText } from './chatText.ts';
 
 test('an answer reads as paragraphs, labels and lists', () => {
   const text = 'The weak point is **Thank-you page**.\nIt asks for nothing.\n\nWhat to change:\n- **Thank-you page**: add the call link\n- **Email 2**: one ask\n\n1. Write it\n2. Test it\nThat is all.';
@@ -39,4 +39,14 @@ test('time worked reads short', () => {
   assert.equal(tookText(12_400), '12 s');
   assert.equal(tookText(60_000), '1 min');
   assert.equal(tookText(72_000), '1 min 12 s');
+});
+
+test('drawProgress: the name, then the steps by name as they stream in, then the arrows', () => {
+  assert.deepEqual(drawProgress(''), { name: '', steps: [], arrows: false });
+  assert.deepEqual(drawProgress('{"name":"Bookkeep'), { name: '', steps: [], arrows: false }, 'a half-written name is not shown yet');
+  const head = '{"name":"From ad to \\"call\\"","description":"A label: \\"label\\" here","nodes":[{"id":"a","label":"Google  Ads","kind":"ad"},{"id":"b","label":"Landing page","kind":"page"},{"id":"c","label":"Intake fo';
+  assert.deepEqual(drawProgress(head), { name: 'From ad to "call"', steps: ['Google Ads', 'Landing page'], arrows: false }, 'the description is not a step; the third label is not finished');
+  assert.equal(drawProgress(head + 'rm"}],"edges":[').arrows, false, 'no arrow written yet');
+  const all = drawProgress(head + 'rm"}],"edges":[{"source":"a","target":"b","label":"Click"}]}');
+  assert.deepEqual([all.steps.length, all.arrows], [3, true], 'an arrow label is not a step');
 });

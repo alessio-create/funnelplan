@@ -3,7 +3,7 @@ import { ArrowRight, Check, Copy, CornerDownLeft, PenLine, RotateCcw, Square, Un
 import { ChatIcon, ClaudeMark } from './claudeMark.tsx';
 import { FIELDS, type Kind } from './model.ts';
 import { GUIDE, parseDraft, type ChatTurn } from './studio.ts';
-import { blocksOf, spansOf, tookText } from './chatText.ts';
+import { blocksOf, spansOf, tookText, type DrawProgress } from './chatText.ts';
 import { EditorContext } from './StepEditor.tsx';
 
 export type PanelTab = 'step' | 'claude';
@@ -164,6 +164,30 @@ function DraftText({ kind, text, cards, onShow }: { kind: Kind; text: string; ca
 
 const wordCount = (s: string) => (s.match(/\S+/g) ?? []).length;
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Claude drawing a new map, shown under the top bar whatever is open (a view, a board, the panel), until the map opens:
+ * a small map whose cards light up in turn, what was asked, and the work as it arrives (the map's name, its steps by name,
+ * then the arrows), with the time and a way to stop.
+ */
+export function DrawingCard({ prompt, progress, from, onStop }: { prompt: string; progress: DrawProgress; from: number; onStop: () => void }) {
+  const { name, steps, arrows } = progress;
+  const line = arrows ? `Joining the arrows between ${steps.length} steps`
+    : steps.length ? `${steps.length} step${steps.length === 1 ? '' : 's'} so far`
+    : name ? 'Naming the steps' : 'Reading what you asked';
+  return (
+    <div className="drawing" role="status" aria-live="polite">
+      <div className="drawing-mark" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <i key={i} style={{ animationDelay: `${i * 0.18}s` }} />)}</div>
+      <div className="drawing-text">
+        <b>{name ? <>Drawing <q>{name}</q></> : 'Claude is drawing your map'}</b>
+        <span className="drawing-line">{line}<span className="chat-elapsed-sep"> · </span><Elapsed from={from} /></span>
+        {steps.length > 0 && <span className="drawing-steps">{steps.slice(-4).join(' · ')}</span>}
+        {!name && <span className="drawing-ask">{prompt.length > 90 ? `${prompt.slice(0, 89).trimEnd()}…` : prompt}</span>}
+      </div>
+      <button type="button" className="ghost small" onClick={onStop}><Square size={12} /> Stop</button>
+    </div>
+  );
+}
 
 /** Seconds since a moment, ticking while it is shown. */
 function Elapsed({ from }: { from: number }) {
