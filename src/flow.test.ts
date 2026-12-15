@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES } from './templates.ts';
-import { emailChain, estimateHeight, feedOrder, freeSpot, laneOf, layout, moveStep, nextEmail, type Moved } from './flow.ts';
+import { emailChain, notesOn, estimateHeight, feedOrder, freeSpot, laneOf, layout, moveStep, nextEmail, type Moved } from './flow.ts';
 import { makeEdge, sanitize, type AppEdge, type AppNode, type Kind, type LaneNode } from './model.ts';
 
 const build = (id: string) => TEMPLATES.find((t) => t.id === id)!.build();
@@ -500,4 +500,13 @@ test('a card\'s hook is the next post that has a title: an untitled one in betwe
   const d = { label: 'Instagram', kind: 'social' as const, color: 'pink' as const, posts: [
     { id: 'a', date: '2026-12-15', title: '' }, { id: 'b', date: '2026-12-17', title: 'The clause' }, { id: 'c', date: '2026-12-10', title: 'Old one' }] };
   assert.deepEqual(cardHook(d, '2026-12-14'), { what: 'Next post', text: 'The clause', day: 'Thu 17' });
+});
+
+test('a sticky note belongs to the card it overlaps most, else to the nearest within 40px; far away it belongs to none', () => {
+  const card = (id: string, x: number): AppNode => ({ id, type: 'step', position: { x, y: 0 }, width: 264, height: 120, data: { label: id, kind: 'page', color: 'yellow' } });
+  const note = (id: string, x: number, y: number): AppNode => ({ id, type: 'note', position: { x, y }, width: 180, height: 180, data: { text: id } });
+  const nodes = [card('a', 0), card('b', 400), note('on-a', 200, -150), note('both', 230, 0), note('near-b', 400, 150), note('far', 1200, 600)];
+  const on = notesOn(nodes);
+  // "both" covers 34px of a and 10px of b: a wins. "near-b" sits 30px under b. "far" belongs to none.
+  assert.deepEqual(Object.fromEntries(on), { a: ['on-a', 'both'], b: ['near-b'] });
 });

@@ -217,6 +217,31 @@ export const sizeOf = (n: AppNode) => ({
   h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
 
+// ---------- Sticky notes on cards ----------
+const NOTE_REACH = 40; // a note this close to a card (edge to edge) belongs to it
+
+/**
+ * The sticky notes that belong to each card (a step or a decision), by id: a note belongs to the card it overlaps most,
+ * else to the nearest one within NOTE_REACH. Read from where the notes sit, never stored: a note moved away lets go.
+ */
+export function notesOn(nodes: AppNode[]): Map<string, string[]> {
+  const cards = nodes.filter((n) => n.type === 'step' || n.type === 'decision').map((n) => ({ id: n.id, b: rectOf(n) }));
+  const out = new Map<string, string[]>();
+  for (const note of nodes) {
+    if (note.type !== 'note') continue;
+    const a = rectOf(note);
+    let best: { id: string; score: number } | null = null;
+    for (const { id, b } of cards) {
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      // Overlapping: the shared area. Apart: minus the gap between the two boxes.
+      const score = ox > 0 && oy > 0 ? ox * oy : -Math.hypot(Math.max(0, -ox), Math.max(0, -oy));
+      if (score >= -NOTE_REACH && (!best || score > best.score)) best = { id, score };
+    }
+    if (best) out.set(best.id, [...(out.get(best.id) ?? []), note.id]);
+  }
+  return out;
+}
+
 // ---------- Frames: the box around a site's pages, and around the organic and the paid channels ----------
 export type Box = { x: number; y: number; w: number; h: number };
 /**

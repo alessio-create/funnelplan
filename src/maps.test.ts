@@ -117,3 +117,20 @@ test('a goal saved red (the old colour of goals) opens green; other red cards st
   const colors = sanitize(raw).nodes.map((n) => (n.data as { color: string }).color);
   assert.deepEqual(colors, ['green', 'red']);
 });
+
+test('saved runs survive saving: bad ones drop, a what-if or a drop on a step that is gone drops, the newest 12 stay', () => {
+  const step = (id: string) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'page', color: 'yellow' } });
+  const run = (i: number, more = {}) => ({ id: `r${i}`, at: 1000 + i, days: 30, entered: 100, leads: 10, converted: i, ...more });
+  const raw = { version: 1, name: 'm', nodes: [step('a')], edges: [], runs: [
+    ...Array.from({ length: 13 }, (_, i) => run(i)),
+    run(20, { whatIf: { id: 'a', rate: 0.5 }, drop: 'a', people: 5000 }),
+    run(21, { whatIf: { id: 'gone', rate: 0.5 }, drop: 'gone' }),
+    { id: 'bad', at: 1, days: 0, entered: 1, leads: 0, converted: 0 },
+    'junk',
+  ] };
+  const runs = sanitize(raw).runs!;
+  assert.equal(runs.length, 12);
+  assert.deepEqual(runs.at(-2), run(20, { whatIf: { id: 'a', rate: 0.5 }, drop: 'a', people: 5000 }));
+  assert.deepEqual(runs.at(-1), run(21));
+  assert.equal(sanitize({ version: 1, name: 'm', nodes: [], edges: [] }).runs, undefined);
+});

@@ -25,7 +25,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -35,14 +35,14 @@ import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type 
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, rateOf, simulate } from './sim.ts';
 import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Target } from 'lucide-react';
-import type { Plan } from './model.ts';
+import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
 import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
@@ -56,7 +56,7 @@ const SHORTCUTS: [string, string][] = [
   ['A', 'Add a step: after the selected card, already connected (as the + on the card); on a selected arrow, between its two ends; with nothing selected, on its own'],
   ['↑ ↓', 'In the menu that adds a step: type to search, move through the steps, Enter adds the one marked, 1 to 0 add their kind, Esc closes it'],
   ['Drag', 'A dot of a card onto another card, anywhere on it, draws an arrow; let go on the empty canvas to add a step there. Click an arrow, then drag one of its ends to another card to move it'],
-  ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
+  ['D', 'Place a decision: it follows the pointer, a click puts it'], ['L', 'Place a lane the same way'], ['N', 'Place a sticky note (with a card selected: on that card)'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map; on a site board, the whole site'], ['+ -', 'Zoom in or out, on the map and on a site board alike (so do the wheel, a pinch, and a drag of the board with any button)'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
@@ -151,6 +151,9 @@ function Editor() {
   const [goal, setGoal] = useState(initial.goal ?? '');
   const [topic, setTopic] = useState(initial.topic ?? '');
   const [plan, setPlan] = useState<Plan>(initial.plan ?? {});
+  // The finished runs of Simulate, kept with the map (not in the undo history), and the what-if of the next run.
+  const [runs, setRuns] = useState<SimRun[]>(initial.runs ?? []);
+  const [whatIf, setWhatIf] = useState<WhatIf>();
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<AppEdge>(initial.edges);
   const [view, setView] = useState<View>('map');
@@ -208,7 +211,7 @@ function Editor() {
     setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
-  const doc = useCallback((): MapDoc => ({ version: 1, id: mapId, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, nodes, edges }), [mapId, name, description, goal, topic, plan, nodes, edges]);
+  const doc = useCallback((): MapDoc => ({ version: 1, id: mapId, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, runs: runs.length ? runs : undefined, nodes, edges }), [mapId, name, description, goal, topic, plan, runs, nodes, edges]);
   const docNow = useRef(doc); // the map as it is on screen, for what runs outside a render (a switch, Claude's own map arriving)
   docNow.current = doc;
 
@@ -228,6 +231,8 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
+    setRuns(d.runs ?? []);
+    setWhatIf(undefined);
     setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     fitSoon.current = true;
@@ -387,6 +392,8 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
+    setRuns(d.runs ?? []);
+    setWhatIf(undefined);
     setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     if (note) flash(note);
@@ -698,11 +705,11 @@ function Editor() {
     setEdges(next.edges);
   };
 
-  const addNode = (node: Omit<AppNode, 'id' | 'position'>) => {
+  const addNode = (node: Omit<AppNode, 'id' | 'position'>, at?: { x: number; y: number }) => {
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     const mid = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const c = rf.screenToFlowPosition(mid);
-    const center = freeSpot(rf.getNodes() as AppNode[], { x: Math.round((c.x - 132) / 10) * 10, y: Math.round((c.y - 70) / 10) * 10 });
+    const center = at ?? freeSpot(rf.getNodes() as AppNode[], { x: Math.round((c.x - 132) / 10) * 10, y: Math.round((c.y - 70) / 10) * 10 });
     const id = crypto.randomUUID().slice(0, 8);
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...node, id, position: center, selected: true } as AppNode]);
     return id;
@@ -723,7 +730,8 @@ function Editor() {
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
-  const addDecision = () => setEditing(addNode({ type: 'decision', data: { label: 'Yes or no?' } }));
+  // Decision, Lane and Note start a placing: the piece follows the pointer as a ghost and lands where the person clicks (PlaceGhost).
+  const addDecision = () => setPlacing((k) => (k === 'decision' ? null : 'decision'));
 
   /*
    * The insert menu (Insert.tsx), wherever it is opened from. card: the step follows this card (its "+", or the bar
@@ -776,11 +784,36 @@ function Editor() {
   // The side each card's "+" is on: the way its arrows run (flow.ts: flowDir). Positions only matter through the map's shape.
   const shape = useMemo(() => flowDir(nodes, []), [nodes]);
   const flowsDown = useMemo(() => new Set(nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && flowDir(nodes, edges, n.id) === 'TB').map((n) => n.id)), [edges, shape, nodes.length]);
-  const cardActions = useMemo(() => ({ openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
-    [openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
+  // The sticky notes on each card: where each note sits says which card it is about.
+  const stuckNotes = useMemo(() => notesOn(nodes), [nodes]);
+  const cardActions = useMemo(() => ({ notes: stuckNotes, openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
+    [stuckNotes, openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
   const edgeActions = useMemo(() => ({ insert: addOnEdge, adding: insert?.edge ?? null }), [addOnEdge, insert]);
-  const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
-  const addNote = () => setEditing(addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }));
+  const addLane = () => setPlacing((k) => (k === 'lane' ? null : 'lane'));
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const placeAt = (kind: Placing, at: { x: number; y: number }) => {
+    const { w, h } = PLACE[kind];
+    const spot = { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) };
+    setEditing(addNode(kind === 'note' ? { type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }
+      : kind === 'decision' ? { type: 'decision', data: { label: 'Yes or no?' } }
+      : { type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }, spot));
+    setPlacing(null);
+  };
+  const addNote = () => {
+    const on = node ?? nodes.find((n) => n.selected && n.type === 'decision');
+    // With no card selected, the note is placed by hand like a decision or a lane.
+    if (!on) return setPlacing((k) => (k === 'note' ? null : 'note'));
+    const id = addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } });
+    if (on) {
+      // On the card's top right corner, its bottom 8px over the card's top edge: it belongs to that card (flow.ts notesOn).
+      // A note is as tall as its words, so it is placed once it has been measured.
+      const box = sizeOf(on);
+      const place = (w: number, h: number) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, position: { x: on.position.x + box.w - w + 16, y: on.position.y + 8 - h } } : n)));
+      place(180, 180);
+      requestAnimationFrame(() => requestAnimationFrame(() => { const m = rf.getNode(id)?.measured; if (m?.width && m.height) place(m.width, m.height); }));
+    }
+    setEditing(id);
+  };
 
   // ---------- Your maps: open another, make one, rename, duplicate, download, delete (the map menu) ----------
   const moving = useRef(false);
@@ -1267,18 +1300,55 @@ function Editor() {
     nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
-  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople ?? EXAMPLE_PEOPLE, days: simDays, niche: plan.niche, start: plan.start }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
+  // What if: the one step whose share is changed for this run, on a copy of the map. A step that is gone ends it.
+  const tried = whatIf && nodes.some((n) => n.id === whatIf.id) ? whatIf : undefined;
+  const simNodes = useMemo(() => (tried ? nodes.map((n) => (n.id === tried.id && (n.type === 'step' || n.type === 'decision') ? ({ ...n, data: { ...n.data, rate: tried.rate } } as AppNode) : n)) : nodes), [nodes, tried]);
+  const simParams = { people: simPeople ?? EXAMPLE_PEOPLE, days: simDays, niche: plan.niche, start: plan.start };
+  const simResult = useMemo(() => (simOn && health.path ? simulate(simNodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, tried?.id, tried?.rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const simBase = useMemo(() => (simOn && health.path && tried ? simulate(nodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, !!tried]); // eslint-disable-line react-hooks/exhaustive-deps
   // With a budget or posts on the map the people come from the plan, not from the People number.
   const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
-  useEffect(() => { setPlaying(false); resetSim(simResult); }, [simResult]);
+  const replaying = useRef(false);
+  useEffect(() => { setPlaying(replaying.current); replaying.current = false; resetSim(simResult); }, [simResult]);
   // The run's result stays in the simulation bar once the last day has played (no toast): who converted, and the step most people left at.
-  const simEnd = useCallback(() => setPlaying(false), []);
+  const runNow = useRef<Omit<SimRun, 'id' | 'at'> | null>(null);
+  const simEnd = useCallback(() => {
+    setPlaying(false);
+    const r = runNow.current;
+    if (!r) return;
+    const same = (a: Omit<SimRun, 'id' | 'at'>, b: Omit<SimRun, 'id' | 'at'>) => a.people === b.people && a.days === b.days && a.whatIf?.id === b.whatIf?.id && a.whatIf?.rate === b.whatIf?.rate
+      && a.entered === b.entered && a.leads === b.leads && a.converted === b.converted;
+    setRuns((list) => (list.length && same(list[list.length - 1], r) ? list : [...list, compact({ id: uid(), at: Date.now(), ...r })].slice(-RUNS_KEPT)));
+  }, []);
   const simDrop = useMemo(() => simResult && biggestDrop(simResult), [simResult]);
   const simLeft = simDrop && nodes.find((n) => n.id === simDrop.id);
   const simDone = simResult ? {
     converted: simResult.converted, entered: simResult.entered, days: simResult.medianDays,
     drop: simDrop && simLeft && (simLeft.type === 'step' || simLeft.type === 'decision') ? { ...simDrop, label: simLeft.data.label.replace(/\s+/g, ' ') || 'Untitled' } : undefined,
   } : undefined;
+  runNow.current = simResult && { people: simPeople, days: simDays, whatIf: tried, entered: simResult.entered, leads: simResult.leads, converted: simResult.converted, drop: simDrop?.id };
+  const pieceName = (id: string) => { const n = nodes.find((m) => m.id === id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled' : undefined; };
+  const runRows = runs.map((r, i) => ({
+    id: r.id, at: r.at, people: r.people ?? EXAMPLE_PEOPLE, own: r.people !== undefined, days: r.days, entered: r.entered, leads: r.leads, converted: r.converted,
+    whatIf: r.whatIf && pieceName(r.whatIf.id) ? { name: pieceName(r.whatIf.id)!, rate: r.whatIf.rate } : undefined, drop: r.drop ? pieceName(r.drop) : undefined,
+    diff: i ? r.converted - runs[i - 1].converted : null,
+  })).reverse();
+  // The steps a what-if can change: every step people pass through (not the start, not a goal), in the order they meet them, with its share now.
+  const whatIfSteps = useMemo(() => (simOn ? feedOrder(nodes, edges).flatMap((id) => {
+    const n = nodes.find((m) => m.id === id);
+    if (!n || (n.type !== 'step' && n.type !== 'decision') || (n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal'))) return [];
+    const r = rateOf(n, plan.niche);
+    return [{ id, name: pieceName(id)!, rate: r.value, from: r.from, decision: n.type === 'decision' }];
+  }) : []), [simOn, nodes, edges, plan.niche]); // eslint-disable-line react-hooks/exhaustive-deps
+  const replayRun = (id: string) => {
+    const r = runs.find((x) => x.id === id);
+    if (!r) return;
+    replaying.current = true;
+    setSimPeople(r.people);
+    setWhatIf(r.whatIf && nodes.some((n) => n.id === r.whatIf!.id) ? r.whatIf : undefined);
+    resetSim(simResult);
+    setPlaying(true);
+  };
   /*
    * Simulate shows the whole map, clear of its bar: the bar's own height is in the fit's padding, so no card sits under it.
    * auto: on entering the view. A map that would come out under 20% (a long journey on a phone) is left as the Map
@@ -1618,6 +1688,7 @@ function Editor() {
           {view !== 'feed' ? (
             <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+              {placing && <PlaceGhost kind={placing} onPlace={placeAt} onCancel={() => setPlacing(null)} />}
               <InPlace.Provider value={inPlace}>
               <ReactFlow
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false}
@@ -1894,11 +1965,13 @@ function Editor() {
 
           {site ? null : simOn ? (
             <SimBar people={simPeople ?? EXAMPLE_PEOPLE} ownPeople={simPeople !== undefined} days={simDays} ownDays={plan.days !== undefined} speed={simSpeed} playing={playing && health.path}
-              tools={<ZoomTools onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
+              tools={<ZoomTools compact onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
               onDrop={(id) => { focus(id); const k = nodes.find((n) => n.id === id); if (k?.type === 'step') setTabAt({ kind: k.data.kind, tab: 'sim' }); }}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
               onPeople={setSimPeople} onDays={(n) => setPlan((p) => compact({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
+              runs={runRows} onReplay={replayRun} onForget={(id) => setRuns((list) => list.filter((r) => r.id !== id))}
+              whatIf={tried} steps={whatIfSteps} onWhatIf={(w) => { setPlaying(false); setWhatIf(w); }} diff={simBase && simResult ? simResult.converted - simBase.converted : null}
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
           ) : (
             // On the map and in the Feed: the pill that opens the chat; it steps aside while the panel shows the chat. The Plan has no chat.
@@ -2160,5 +2233,65 @@ export default function App() {
     <ReactFlowProvider>
       <Editor />
     </ReactFlowProvider>
+  );
+}
+
+/** The pieces placed by hand, and their size in the flow: the ghost's size, and the box the click centres. A note is as tall as a short one. */
+const PLACE = { note: { w: 180, h: 120 }, decision: { w: 132, h: 132 }, lane: { w: 480, h: 220 } } as const;
+type Placing = keyof typeof PLACE;
+const PLACE_WORD: Record<Placing, string> = { note: 'the note', decision: 'the decision', lane: 'the lane' };
+
+/**
+ * A piece being placed: its ghost follows the pointer at half strength, at the size it will have; a click on the board
+ * puts it there. A note's ghost says which card it will stick on. Esc or a right click cancels; the wheel still zooms.
+ */
+function PlaceGhost({ kind, onPlace, onCancel }: { kind: Placing; onPlace: (kind: Placing, at: { x: number; y: number }) => void; onCancel: () => void }) {
+  const rf = useReactFlow();
+  const { zoom } = useViewport();
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const board = document.querySelector<HTMLElement>('.canvas');
+    if (!board) return;
+    const ui = (t: EventTarget | null) => !!(t as Element | null)?.closest?.('.react-flow__panel, .floatdock, .simwrap, .studio, .detail, .item-bar');
+    const move = (e: PointerEvent) => setAt(ui(e.target) ? null : { x: e.clientX, y: e.clientY });
+    const down = (e: PointerEvent) => {
+      if (ui(e.target)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.button === 0) onPlace(kind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })); else onCancel();
+    };
+    const menu = (e: MouseEvent) => { if (!ui(e.target)) e.preventDefault(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } };
+    board.classList.add('placing');
+    board.addEventListener('pointermove', move);
+    board.addEventListener('pointerdown', down, true);
+    board.addEventListener('contextmenu', menu);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      board.classList.remove('placing');
+      board.removeEventListener('pointermove', move);
+      board.removeEventListener('pointerdown', down, true);
+      board.removeEventListener('contextmenu', menu);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [kind, onPlace, onCancel, rf]);
+  if (!at) return <div className="place-hint" role="status">Click on the board to place {PLACE_WORD[kind]} · Esc cancels</div>;
+  const { w, h } = PLACE[kind];
+  // A note sticks on the card it lands on: the ghost says which.
+  let on = '';
+  if (kind === 'note') {
+    const c = rf.screenToFlowPosition(at);
+    const probe = { id: '__ghost', type: 'note', position: { x: c.x - w / 2, y: c.y - h / 2 }, width: w, height: h, data: { text: '' } } as AppNode;
+    const all = [...(rf.getNodes() as AppNode[]).filter((n) => n.type === 'step' || n.type === 'decision'), probe];
+    const card = [...notesOn(all).entries()].find(([, ids]) => ids.includes('__ghost'))?.[0];
+    const n = card && all.find((m) => m.id === card);
+    on = n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ').trim() : '';
+  }
+  return (
+    <>
+      <div className={`place-ghost ${kind}`} aria-hidden="true" style={{ left: at.x, top: at.y, width: w * zoom, height: h * zoom }} />
+      <div className="place-hint at" role="status" style={{ left: at.x, top: at.y - (h * zoom) / 2 - 36 }}>
+        {on ? <>Sticks on <b>{on}</b></> : <>Click to place {PLACE_WORD[kind]}</>} · Esc
+      </div>
+    </>
   );
 }
