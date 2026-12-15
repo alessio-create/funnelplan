@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeEdge, sanitize, type AppNode, type Kind, type MapDoc, type StepData } from './model.ts';
+import { makeEdge, sanitize, type AppNode, type Kind, type MapDoc, type StepData, type StepNode } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
-import { isChannel } from './sim.ts';
-import { count, gapLine, money, pct, planLines, shortBy } from './planText.ts';
+import { forecast, isChannel, simulate } from './sim.ts';
+import { count, gapLine, missingInputs, missingLine, money, pct, planLines, shortBy } from './planText.ts';
+import { TEMPLATES } from './templates.ts';
 import { strategyRequest } from './studio.ts';
 
 const step = (id: string, data: object) => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'ad', color: 'blue', ...data } });
@@ -118,4 +119,20 @@ test('the strategy request gives Claude the plan, the map and the current text, 
   assert.match(req.prompt, /\n\nThe map:\n\{"name":"Law firm intake"/);
   assert.match(req.prompt, /\n\nCurrent strategy, to improve:\nAds first\.$/);
   assert.equal(req.schema, undefined);
+});
+
+test('a forecast of 0 names the inputs the channels lack (the example map, before any budget or post)', () => {
+  const doc = TEMPLATES.find((t) => t.id === 'touch')!.build();
+  const channels = doc.nodes.filter((n) => isChannel(n, doc.nodes, doc.edges)) as StepNode[];
+  const win = { start: '2026-12-01', days: 30 };
+  assert.equal(forecast(simulate(doc.nodes, doc.edges, { people: 0, days: 30, start: win.start }), doc.nodes).total.reached, 0, 'no budget, no posts: nobody comes in');
+  assert.equal(missingLine(missingInputs(channels, 'all', win)),
+    'no budget on Google Ads, Meta and Retargeting ads; no cost per 1,000 views on Retargeting ads; no posts on Google and LinkedIn; no click rate on Google, LinkedIn and Retargeting ads');
+  // Posts dated before the window are on the calendar but not counted: the line says so rather than "no posts".
+  const li = { ...channels.find((n) => n.id === 'li')!, data: { ...channels.find((n) => n.id === 'li')!.data, posts: [{ id: 'p1', date: '2026-11-20', title: 'Early' }] } } as StepNode;
+  assert.deepEqual(missingInputs([li], 'all', win).map((x) => x.input), ['every post outside the window', 'no click rate']);
+  // Everything typed: nothing is missing.
+  const full = { ...li, data: { ...li.data, rate: 0.01, reach: { posts: 4, views: 500 } } } as StepNode;
+  assert.deepEqual(missingInputs([full], 'all', win), []);
+  assert.deepEqual(missingInputs([step('m', { platform: 'meta', reach: { budget: 300 } }) as StepNode], 'all', win), [], 'a budget on Meta has a published cost and click rate');
 });

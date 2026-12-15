@@ -7,7 +7,7 @@ import {
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
-import { count, gapLine, money, shortBy, shortText } from './planText.ts';
+import { count, gapLine, listed, missingInputs, missingLine, money, shortBy, shortText } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
@@ -143,11 +143,13 @@ export default function PlanView(p: Props) {
   // What the forecast still rests on that nobody published and nobody typed.
   const gapNames = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).map(title);
   const gaps = gapNames.length;
-  const listed = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
+  // A forecast of 0 because inputs are missing says which, not a bare 0 (Simulate meanwhile runs example people).
+  const missing = count(total.reached) === '0' ? missingLine(missingInputs(channels, niche, plan)) : '';
   // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
   const short = f.target === null ? 0 : shortBy(f.target, total.reached);
-  const verdict = f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
+  const verdict = missing ? <>Forecast 0: <span className="short">{missing}</span></>
+    : f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
     : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {shortText(short)}</span> : <span className="ok">on track</span>}</>;
   const gap = gapLine(f, cur);
   // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
@@ -166,7 +168,7 @@ export default function PlanView(p: Props) {
         <button type="button" className="ghost plan-back" onClick={p.onBack}><ArrowLeft size={15} /> Back to {p.from}</button>
         {channels.length > 0
           ? <button type="button" onClick={() => totals.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Go to the totals">
-            <span className="plan-verdict-text">{verdict}{f.target === null && <span className="plan-verdict-hint"> · no target set</span>}</span>
+            <span className="plan-verdict-text">{verdict}{f.target === null && !missing && <span className="plan-verdict-hint"> · no target set</span>}</span>
             <span className="plan-verdict-go">Totals <ArrowDown size={13} /></span>
           </button>
           : <p>No forecast yet: add a channel that brings people in.</p>}
