@@ -20,6 +20,8 @@ export const answerOf = (label: unknown): 'yes' | 'no' | null =>
  * Pieces with something to write (the email, the ad, the page). Start, goal and checklist tasks have none, and neither
  * have a list or an internal system: nobody reads them. A body already written on one still shows and still counts.
  */
+/** The kinds that can happen by themselves: what a system sends, shows or does. A person's action (a form, a call, a payment) never is. */
+export const AUTO_KINDS: Kind[] = ['email', 'message', 'page', 'data', 'system', 'task'];
 export const takesContent = (k: Kind) => !['start', 'goal', 'task', 'data', 'system'].includes(k);
 
 // One accent per color; cards tint their chip, border and glow from it, in dark and light.
@@ -51,6 +53,8 @@ export type StepData = {
   label: string; kind: Kind; color: Color; note?: string; body?: string; fields?: Record<string, string>; emoji?: string; done?: boolean;
   rate?: number; days?: number; platform?: string; comments?: Comment[]; site?: Site; url?: string; todo?: string[];
   reach?: Reach; lead?: boolean; posts?: Post[];
+  /** It happens by itself after the step before (sent, shown or done by the system): people go on from it without acting on it. */
+  auto?: boolean;
   /** What the step is for, in four lines the person keeps: Claude reads them before it writes the step or answers about it. */
   brief?: Brief;
 };
@@ -769,7 +773,7 @@ function cleanNode(raw: unknown): AppNode | null {
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
-          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief),
+          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief), auto: d.auto === true && AUTO_KINDS.includes(kind(d.kind)) ? true : undefined,
         })),
       };
     case 'decision':

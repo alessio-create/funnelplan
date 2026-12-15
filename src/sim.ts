@@ -60,11 +60,13 @@ type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
 const isPiece = (n: AppNode): n is Piece => n.type === 'step' || n.type === 'decision';
 
 /** A number in use and where it comes from: the person's own, a published benchmark, or an example assumption. */
-export type Rate = { value: number; from: 'yours' | 'benchmark' | 'example'; bench?: Bench };
+export type Rate = { value: number; from: 'yours' | 'benchmark' | 'example' | 'automatic'; bench?: Bench };
 /** The share that moves on from a piece: its own rate, else the published one for its kind, platform and niche, else the example. */
 export function rateOf(n: Piece, niche: Niche = 'all'): Rate {
   if (n.data.rate !== undefined) return { value: n.data.rate, from: 'yours' };
   if (n.type === 'decision') return { value: EXAMPLE_YES, from: 'example' };
+  // Nobody has to act on a step that happens by itself: everyone who gets it goes on.
+  if (n.data.auto) return { value: 1, from: 'automatic' };
   const b = bench('rate', { kind: n.data.kind, platform: platformOf(n.data)?.id, niche });
   return b ? { value: b.value, from: 'benchmark', bench: b } : { value: EXAMPLE_RATE[n.data.kind], from: 'example' };
 }
@@ -343,6 +345,25 @@ export function forecast(result: SimResult, nodes: AppNode[], plan: Plan = {}): 
 }
 
 /** Where most people leave: the piece the most journeys stopped at without converting, and how many reached it. */
+/**
+ * The step furthest from the start (in arrows, loops left out) that anyone reached in a run, with how many did: where a
+ * run that converts no one ran out of people. null when no one moved past the start.
+ */
+export function furthest(r: SimResult, nodes: AppNode[], edges: AppEdge[]): { id: string; reached: number } | null {
+  const starts = nodes.filter((n) => n.type === 'step' && n.data.kind === 'start').map((n) => n.id);
+  const depth = new Map(starts.map((id) => [id, 0]));
+  for (let queue = [...starts]; queue.length;) {
+    const id = queue.shift()!;
+    for (const e of edges) if (e.source === id && !e.data?.dashed && !depth.has(e.target)) { depth.set(e.target, depth.get(id)! + 1); queue.push(e.target); }
+  }
+  let best: { id: string; reached: number; d: number } | null = null;
+  for (const [id, n] of r.visits) {
+    const d = depth.get(id) ?? 0;
+    if (n > 0 && d > 0 && (!best || d > best.d || (d === best.d && n > best.reached))) best = { id, reached: n, d };
+  }
+  return best && { id: best.id, reached: best.reached };
+}
+
 export function biggestDrop(r: SimResult): { id: string; left: number; reached: number } | null {
   const left = new Map<string, number>();
   for (const j of r.journeys) {

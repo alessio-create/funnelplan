@@ -116,7 +116,8 @@ export function SimDots({ result, days, colorOf }: { result: SimResult; days: nu
 export const EXAMPLE_PEOPLE = 10000;
 
 /** How a finished run ended: the people who converted, of those who came in, in how many days, and the step most of them left at. */
-export type SimEnd = { converted: number; entered: number; days: number | null; drop?: { id: string; label: string; left: number; reached: number } };
+/** far: with no one converted, the step furthest along that anyone reached, and how many did. */
+export type SimEnd = { converted: number; entered: number; days: number | null; drop?: { id: string; label: string; left: number; reached: number }; far?: { id: string; label: string; reached: number } };
 
 type BarProps = {
   /** The numbers in use, and whether the person typed them (else they are examples, and say so). */
@@ -138,7 +139,7 @@ type BarProps = {
   whatIf?: { id: string; rate: number }; steps?: WhatIfStep[]; onWhatIf?: (w: { id: string; rate: number } | undefined) => void; diff?: number | null;
 };
 export type RunRow = { id: string; at: number; people: number; own: boolean; days: number; entered: number; leads: number; converted: number; whatIf?: { name: string; rate: number }; drop?: string; diff: number | null };
-export type WhatIfStep = { id: string; name: string; rate: number; from: 'yours' | 'benchmark' | 'example'; decision: boolean };
+export type WhatIfStep = { id: string; name: string; rate: number; from: 'yours' | 'benchmark' | 'example' | 'automatic'; decision: boolean };
 
 /** A panel that opens above its chip and closes on Escape or a press outside it. */
 function usePop() {
@@ -155,7 +156,7 @@ function usePop() {
   return { open, setOpen, ref };
 }
 const pctText = (r: number) => `${Math.round(r * 1000) / 10}%`;
-const FROM = { yours: 'yours', benchmark: 'published', example: 'example' } as const;
+const FROM = { yours: 'yours', benchmark: 'published', example: 'example', automatic: 'automatic' } as const;
 
 /** What if: one step's share changed for the next run only. The chip says which; its panel picks the step and the share. */
 function WhatIfChip({ whatIf, steps, onWhatIf }: { whatIf?: { id: string; rate: number }; steps: WhatIfStep[]; onWhatIf: (w: { id: string; rate: number } | undefined) => void }) {
@@ -286,7 +287,11 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
         {done ? (
           <div className="sim-read done" role="status">
             <span className="sim-stat"><b className="ok">{count(end.converted)}</b>/{count(end.entered)}&nbsp;converted · {share(end.entered ? (end.converted / end.entered) * 100 : 0)}%{end.days !== null && ` · ~${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}{diff != null && <span className={`sim-diff ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}`} title="Converted with the what-if, against the map's own numbers"> {diff > 0 ? '+' : diff < 0 ? '' : '±'}{count(diff)} vs map</span>}</span>
-            {end.drop && (
+            {end.converted === 0 && end.far ? (
+              <button type="button" className="sim-stat sim-drop" onClick={() => onDrop?.(end.far!.id)} title={`No one reached the goal: the furthest anyone got is "${end.far.label}", where ${end.far.reached} arrived. Show this step and its numbers${end.drop ? `. Most leave at "${end.drop.label}"` : ''}`}>
+                <span>Got as far as <b>{end.far.label}</b> · {count(end.far.reached)}</span>
+              </button>
+            ) : end.drop && (
               <button type="button" className="sim-stat sim-drop" onClick={() => onDrop?.(end.drop!.id)} title={`Most leave at "${end.drop.label}": ${end.drop.left} of ${end.drop.reached}. Show this step and its numbers`}>
                 <span>Most leave at <b>{end.drop.label}</b></span>
               </button>
