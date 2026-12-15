@@ -21,6 +21,7 @@ import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Ed
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, asModal, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { SiteScanDialog } from './SiteScan.tsx';
+import { domainOf, markProposed, strategyPrompt } from './fromSite.ts';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
@@ -1125,14 +1126,16 @@ function Editor() {
   };
 
   // Claude draws a new map from the words: a map of its own, the one that was open stays in the library. (A change to the open map is asked for in the chat.)
-  const runMap = async (prompt: string) => {
+  // show: what the drawing card says was asked (a long built prompt is not shown); finish: a last pass on the map drawn.
+  const runMap = async (prompt: string, { show = prompt, finish }: { show?: string; finish?: (d: MapDoc) => MapDoc } = {}) => {
     if (needKey() || busy) return;
     const ctrl = new AbortController();
     abort.current = ctrl;
     const from = Date.now();
-    setBusy({ kind: 'map', chars: 0, prompt, from, progress: drawProgress('') });
+    setBusy({ kind: 'map', chars: 0, prompt: show, from, progress: drawProgress('') });
     try {
-      const d = await drawMap(prompt, null, ctrl.signal, (chars, text) => setBusy({ kind: 'map', chars, prompt, from, progress: drawProgress(text) }));
+      const drawn = await drawMap(prompt, null, ctrl.signal, (chars, text) => setBusy({ kind: 'map', chars, prompt: show, from, progress: drawProgress(text) }));
+      const d = finish ? finish(drawn) : drawn;
       readyTitle.current = document.hidden; // drawn while the tab was away: its title says so until the person is back
       if (view === 'feed') setView('map');
       if (!lib.current) loadDoc(d);
@@ -2068,7 +2071,13 @@ function Editor() {
           </>;
         })()}
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
-        {scanOpen && <SiteScanDialog hosted={hosted} onClose={() => setScanOpen(false)} onBuild={(d) => { setScanOpen(false); newMap(d); }} />}
+        {scanOpen && (
+          <SiteScanDialog hosted={hosted} claudeOff={claudeWhy} onClose={() => setScanOpen(false)} onBuild={(d) => { setScanOpen(false); newMap(d); }}
+            onStrategy={(scan, picked, whose) => {
+              setScanOpen(false);
+              runMap(strategyPrompt(scan, picked, whose), { show: `A strategy from ${domainOf(scan.site)}`, finish: (d) => markProposed(d, scan, picked, whose) });
+            }} />
+        )}
         {howOpen && (
           <dialog ref={asModal} className="modal-back" aria-label="How a map works" onClose={() => setHowOpen(false)} onClick={() => setHowOpen(false)}>
             <div className="modal keys how" onClick={(e) => e.stopPropagation()}>
