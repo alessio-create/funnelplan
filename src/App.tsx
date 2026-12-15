@@ -29,7 +29,7 @@ import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, f
 import { buildSite, libraryPage } from './library.ts';
 import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
-import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeStep, writeTodo, type ChatTurn } from './studio.ts';
+import { StudioError, capTurns, chat, chatKey, claudeStatus, describeChange, drawMap, keepRest, parseDraft, readTurns, splitVariants, storedTurns, toDoc, writeBrief, writeStep, writeTodo, type ChatTurn } from './studio.ts';
 import { EditorContext, StepEditor, type Draft, type EditorApi, type WriteOpts } from './StepEditor.tsx';
 import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type Refine } from './Chat.tsx';
 import { AiConnected, AiIcon } from './claudeMark.tsx';
@@ -43,7 +43,7 @@ import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Target } from 'lucide-react';
 import type { Plan } from './model.ts';
-import { capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
+import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
 import { SimTab } from './Reach.tsx';
@@ -133,7 +133,7 @@ function download(href: string, filename: string) {
   a.click();
 }
 
-type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number; phase: string } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'plan' } | null;
+type Busy = { kind: 'map'; chars: number } | { kind: 'chat'; chars: number; phase: string } | { kind: 'write'; id: string } | { kind: 'todo'; id: string } | { kind: 'brief'; id: string } | { kind: 'plan' } | null;
 const tokens = (chars: number) => (chars ? ` ${Math.round(chars / 4)} tokens` : '');
 // Under 640px a side panel (the step, the chat, the overview) is a sheet over the board (styles.css): then it takes no width from the canvas.
 const PHONE = '(max-width: 640px)';
@@ -982,6 +982,22 @@ function Editor() {
 
   const stop = () => abort.current?.abort();
 
+  // A step's brief from Claude: the empty lines filled, the person's kept; with all four written, a new brief (Undo brings them back).
+  const runBrief = async (id: string) => {
+    if (needKey() || busy) return;
+    const n = live.current.nodes.find((m) => m.id === id);
+    const all = n?.type === 'step' && BRIEF.every((f) => n.data.brief?.[f.key]);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setBusy({ kind: 'brief', id });
+    try {
+      patchData(id, { brief: await writeBrief(doc(), id, ctrl.signal, all) });
+    } catch (err) {
+      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+    } finally {
+      setBusy(null);
+    }
+  };
   // Three instructions for one step, from the map's goal and topic.
   const runTodo = async (id: string) => {
     if (needKey() || busy) return;
@@ -1485,11 +1501,11 @@ function Editor() {
   // A piece no longer picked (deleted, undone, another one clicked) closes its text.
   useEffect(() => { if (editing && !nodes.some((n) => n.id === editing)) setEditing(null); }, [editing, nodes]);
   const editor: EditorApi = {
-    nodes, edges, mapName: name, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null,
+    nodes, edges, mapName: name, saved, busy: !!busy, writing: busy?.kind === 'write' ? busy.id : null, todoBusy: busy?.kind === 'todo' ? busy.id : null, briefBusy: busy?.kind === 'brief' ? busy.id : null,
     draft, focusReq, focused: () => setFocusReq(null), onData: editData,
     write: (id, instruction, opts) => { runWrite(id, instruction, opts); },
     keep: keepDraft, discard: () => setDraft(null), retry: retryDraft, stop,
-    todo: runTodo, nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
+    todo: runTodo, brief: runBrief, nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
   };
 
   // What the chat offers before the first message, by what is on screen, and what its field and the pill say.

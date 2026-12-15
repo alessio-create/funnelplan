@@ -152,17 +152,23 @@ p.rf-info b { color: var(--text); font-weight: 600; }
  */
 .main.sim .react-flow__panel.floatdock { display: none; }
 .app > .main.sim ~ .start-screen { display: none; }
-/* The controls on one line, the reading on its own line under them, so it is never cut; the close button keeps its corner. */
-.simwrap .studio.simbar { flex-wrap: wrap; row-gap: 2px; padding: 7px 47px 8px 10px; overflow: visible; }
-.simwrap .studio.simbar > .ghost.icon:last-child { position: absolute; top: 9px; right: 7px; }
-.simwrap .simbar .sim-read { flex: 1 1 100%; min-width: 0; min-height: 26px; justify-content: flex-start; align-items: center; padding-left: 4px; }
+/* One line: play, the run's numbers and speed, the reading as chips, then zoom, info and close. A narrow screen wraps it. */
+.simwrap .studio.simbar { flex-wrap: wrap; gap: 6px; row-gap: 6px; padding: 7px 8px 9px 8px; overflow: visible; }
+.simwrap .simbar .sim-read { display: flex; flex: 0 1 auto; min-width: 0; gap: 6px; align-items: center; }
+/* A chip: the run's numbers, the reading. 30px, Raised Graphite, a hairline; the value bold, its word muted. */
+.simbar .sim-chip, .simbar .sim-stat { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.simbar .sim-stat { display: inline-block; line-height: 28px; background: none; }
+.simbar .sim-stat b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.simbar .sim-stat.mono { font: 500 11.5px/28px 'JetBrains Mono Variable', ui-monospace, monospace; }
+.simbar .sim-conv b, .simbar .sim-stat b.ok { color: #3fbf7f; }
+.simbar .sim-chip:focus-within { border-color: var(--line-strong); }
+.simbar .sim-chip .k { font-size: 12px; }
+.simbar .sim-chip input { height: 28px; min-width: 0; padding: 0; border: 0; background: none; font: 600 12.5px 'Inter Variable', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.simbar .sim-chip input::-webkit-inner-spin-button, .simbar .sim-chip input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.simbar .sim-chip input::placeholder { color: #e9b949; opacity: 1; }
+.simbar .sim-chip input:focus { outline: none; }
 .simbar .sim-track { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; }
 .simbar .sim-track .sim-progress { position: static; height: 100%; border-radius: 2px; }
-/* People and Days: the person's own number, or empty with the example in use, which says it is one. */
-.simbar .sim-field { gap: 8px; }
-.simbar .sim-label { display: flex; flex-direction: column; line-height: 1.25; }
-.simbar .sim-label .mark { font: 500 11px/1.25 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }
-.simbar .sim-label .mark.example { color: #e9b949; }
 /* Where the rates come from: a note behind an info button, shown on hover, on focus and on a tap. */
 .simbar .sim-tip {
   position: absolute; right: -6px; bottom: calc(100% + 14px); width: min(300px, 80vw); padding: 9px 11px; border-radius: 9px; opacity: 0; pointer-events: none;
@@ -171,10 +177,9 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 }
 .simbar .sim-info:hover .sim-tip, .simbar .sim-info:focus .sim-tip { opacity: 1; }
 /* The run ended: its result stays in the reading's place, with the step most people left at and the way to run it again. */
-.simbar .sim-read.done { gap: 10px; color: var(--text); }
-.simbar .sim-read.done > span { flex: none; }
-.simbar .sim-drop { flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-size: 12.5px; color: var(--muted); }
-.simbar .sim-drop > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.simbar .sim-read.done { color: var(--text); }
+.simbar .sim-drop { flex: 0 1 auto; min-width: 0; max-width: 210px; cursor: pointer; }
+.simbar .sim-drop > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .simbar .sim-drop:hover { border-color: var(--line-strong); color: var(--text); }
 .simbar .sim-drop b { color: #ef6461; }
 .simbar .sim-read.done .ghost.small { flex: none; border-color: var(--line-strong); color: var(--text); }
