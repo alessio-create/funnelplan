@@ -718,7 +718,9 @@ a.pop-item { color: inherit; text-decoration: none; }
 .canvas.zoomed-out .site-outline-tab { visibility: hidden; } /* below 50% its name floats at a readable size, like a lane's */
 /* The organic channels and the paid ones wear the same frame with no fill: a site is a thing of its own, this is a grouping. Their traffic is in the mono caps of a card's kind line. */
 .site-outline.traffic { background: none; }
-.site-outline-tab.traffic .site-outline-name { font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+.site-outline-tab.traffic .site-outline-name { flex: none; font: 500 11px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+/* "Organic" and "Paid" are never cut: short of room, the count gives way first. */
+.site-outline-tab.traffic .num { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A frame right under another has no room for a tab: its name alone sits on its top edge, as a legend does (flow.ts: frames). Its calendar or budget is on its cards. */
 .site-outline-tab.legend { height: 14px; padding: 0 5px; border: 0; border-radius: 0; background: var(--bg); }
 .site-outline-tab.legend .site-outline-name { font: 500 11px/14px 'JetBrains Mono Variable', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
