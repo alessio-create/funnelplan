@@ -25,7 +25,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, withPostRows, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -100,10 +100,11 @@ const DISPLAY_ITEMS = [
   ['status', 'Status row', 'Written or to write, leads, what fires, comments, rate'],
   ['labels', 'Arrow labels', 'Yes, No and other labels'],
   ['minimap', 'Minimap', 'The small map, bottom right'],
+  ['posts', 'All organic contents', 'The planned posts of each organic channel, as cards under it'],
 ] as const;
 type DisplayKey = (typeof DISPLAY_ITEMS)[number][0];
 type Display = Record<DisplayKey, boolean>;
-const ALL_SHOWN: Display = { lanes: true, notes: true, numbers: true, desc: true, status: true, labels: true, minimap: true };
+const ALL_SHOWN: Display = { lanes: true, notes: true, numbers: true, desc: true, status: true, labels: true, minimap: true, posts: false };
 function loadDisplay(): Display {
   try { return { ...ALL_SHOWN, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') }; } catch { return ALL_SHOWN; }
 }
@@ -1377,7 +1378,10 @@ function Editor() {
 
   // Arrows take the color of the piece they leave; Yes / No labels become colored pills.
   const lines = useLines();
+  // Display "All organic contents": the posts' rows, and the map with room made for them (flow.ts). The view only.
+  const laid = useMemo(() => (display.posts ? withPostRows(nodes) : { nodes, rows: [] }), [display.posts, nodes]);
   const { shownNodes, shownEdges } = useMemo(() => {
+    const nodes = laid.nodes;
     const near = new Set(focusId ? [focusId] : []);
     const lit = new Set<string>();
     if (focusId) {
@@ -1434,8 +1438,13 @@ function Editor() {
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
     const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
-    return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
-  }, [focusId, nodes, edges, display, order, orderMap, lines, plan.start, plan.days]);
+    const rows = laid.rows.map((r) => ({
+      id: `posts-${r.channel}`, type: 'posts', position: { x: r.x, y: r.y }, data: { posts: r.posts, more: r.more, open: () => openCalendar(r.channel) },
+      width: r.w, height: r.h, measured: { width: r.w, height: r.h }, // its size is known: React Flow shows a node once it has one
+      draggable: false, selectable: false, focusable: false, deletable: false, connectable: false,
+    }) as unknown as AppNode);
+    return { shownNodes: [...(display.lanes && display.notes ? named : named.map(hide)), ...rows], shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
+  }, [focusId, laid, edges, display, order, orderMap, lines, plan.start, plan.days, openCalendar]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1693,7 +1702,7 @@ function Editor() {
               {placing && <PlaceGhost kind={placing} onPlace={placeAt} onCancel={() => setPlacing(null)} />}
               <InPlace.Provider value={inPlace}>
               <ReactFlow
-                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false}
+                nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false} nodesDraggable={!display.posts /* the view moves cards to make room: a drag would save that place */}
                 onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={canLink}
                 onConnectStart={() => { onPeekLeave(); setLinking(true); }} onConnectEnd={onConnectEnd} connectOnClick={false /* a stray click on a dot would turn the next click on any card into an arrow */}
                 onReconnect={onReconnect} onReconnectStart={(_, e) => { rewiring.current = e.id; }} onReconnectEnd={() => { rewiring.current = null; }}
@@ -1730,7 +1739,7 @@ function Editor() {
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
-                <Outlines nodes={nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
+                <Outlines nodes={laid.nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
                 {display.minimap && !phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />

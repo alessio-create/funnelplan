@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, foldedAway, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, type AppEdge, type AppNode, type Kind, type LaneNode, type Site, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, answerOf, capturesLead, cardDesc, cardHook, channelName, compact, foldedAway, hasSections, makeEdge, sitePages, stepState, toSections, trafficOf, treeLinks, hasCalendar, postsOf, type AppEdge, type AppNode, type Kind, type LaneNode, type Post, type Site, type StepData, type StepNode } from './model.ts';
 
 type XY = { x: number; y: number };
 const CARD = { w: 264, h: 140 };
@@ -216,6 +216,44 @@ export const sizeOf = (n: AppNode) => ({
   w: n.measured?.width ?? n.width ?? (n.type === 'decision' ? 132 : CARD.w),
   h: n.measured?.height ?? n.height ?? estimateHeight(n),
 });
+
+// ---------- Planned posts under the organic channels ----------
+/** A post card's height, the gap between cards, the dotted line from the channel down to them, and how many fit before "+N". */
+export const POST = { h: 76, gap: 8, up: 28, most: 4 };
+export type PostRow = { channel: string; x: number; y: number; w: number; h: number; posts: Post[]; more: number };
+
+/**
+ * Display "All organic contents": under every organic channel on the map, its planned posts as cards (date order), two to
+ * a line within the channel's own width; past POST.most, the first three and a "+N" card. With none planned, one card
+ * says so. The map makes room the way a sheet inserts a row: whatever starts below the channel's bottom edge goes down by
+ * the cards' height, a lane that reaches below that edge grows by as much, and a card beside the channel that reaches
+ * over where the cards lie goes down until it clears them. For the view only: never saved, never dragged.
+ */
+export function withPostRows(nodes: AppNode[]): { nodes: AppNode[]; rows: PostRow[] } {
+  let out = nodes;
+  const rows: PostRow[] = [];
+  const channels = nodes.filter((n): n is StepNode => n.type === 'step' && !n.hidden && hasCalendar(n.data.kind))
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  for (const { id } of channels) {
+    const c = out.find((n) => n.id === id) as StepNode;
+    const z = sizeOf(c), edge = c.position.y + z.h;
+    const posts = [...postsOf(c.data)].sort((a, b) => a.date.localeCompare(b.date));
+    const shown = posts.length > POST.most ? posts.slice(0, POST.most - 1) : posts, more = posts.length - shown.length;
+    const lines = Math.max(1, Math.ceil((shown.length + (more ? 1 : 0)) / 2));
+    const h = lines * POST.h + (lines - 1) * POST.gap, drop = POST.up + h;
+    const left = c.position.x, right = left + z.w;
+    out = out.map((n) => {
+      if (n.id === id) return n;
+      const s = sizeOf(n), top = n.position.y, bottom = top + s.h;
+      if (n.type === 'lane' && top < edge && bottom > edge) return { ...n, height: s.h + drop, measured: { ...n.measured, width: s.w, height: s.h + drop } } as AppNode;
+      const over = bottom > edge + POST.up && n.position.x < right && left < n.position.x + s.w; // reaches over the cards
+      const by = top >= edge ? drop : over ? edge + drop + POST.up - top : 0;
+      return by ? ({ ...n, position: { x: n.position.x, y: top + by } } as AppNode) : n;
+    });
+    rows.push({ channel: id, x: left, y: edge + POST.up, w: z.w, h, posts: shown, more });
+  }
+  return { nodes: out, rows };
+}
 
 // ---------- Sticky notes on cards ----------
 const NOTE_REACH = 40; // a note this close to a card (edge to edge) belongs to it

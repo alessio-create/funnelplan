@@ -7,7 +7,7 @@ import {
 import { useSim } from './simStore.ts';
 import './calendar.css';
 import { platformOf } from './platforms.ts';
-import { TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
+import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } from './flow.ts';
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
@@ -327,7 +327,33 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
   );
 });
 
-export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note };
+/**
+ * The planned posts of an organic channel, under it (Display: All organic contents): date and format, then the title,
+ * two to a line. Every card opens the channel's calendar; with none planned, one card says so and opens it to plan them.
+ */
+export type PostRowData = { posts: Post[]; more: number; open: () => void };
+const PostRow = memo(function PostRow({ data }: NodeProps) {
+  const { posts, more, open } = data as PostRowData;
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  return (
+    <div className="post-row" style={{ '--ph': `${POST.h}px`, '--pg': `${POST.gap}px`, '--pu': `${POST.up}px` } as CSSProperties}>
+      {posts.length ? posts.map((p) => (
+        <button key={p.id} className="post-card nodrag nopan" onClick={open} title={`${p.title || 'Untitled post'}: open the calendar`}>
+          <span className="post-meta">{day(p.date)}{p.format && <> · {p.format[0].toUpperCase() + p.format.slice(1)}</>}</span>
+          <span className="post-title">{p.title || 'Untitled post'}</span>
+        </button>
+      )) : (
+        <button className="post-card empty nodrag nopan" onClick={open} title="Open the calendar to plan posts">
+          <span className="post-meta">No posts planned</span>
+          <span className="post-title"><CalendarDays size={12} /> Plan posts</span>
+        </button>
+      )}
+      {more > 0 && <button className="post-card more nodrag nopan" onClick={open} title={`${more} more: open the calendar`}><span className="post-meta">+{more} more</span><span className="post-title">Open the calendar</span></button>}
+    </div>
+  );
+});
+
+export const nodeTypes = { step: Step, decision: Decision, lane: Lane, note: Note, posts: PostRow };
 
 /** A frame: a quiet box behind a set of cards, and on its top edge a tab that names it, counts its cards and holds the one way in. */
 type Frame = { id: string; box: Box & { up: number }; kind: 'site' | 'traffic'; name: string; count: string; icon: LucideIcon; action: string; label: string; open: () => void; fold?: { icon: LucideIcon; action: string; label: string; run: () => void } };

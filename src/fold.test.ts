@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, channelBoxes, feedOrder, folded, freeSpot, planSite, siteBoxes, sizeOf, untangle } from './flow.ts';
+import { POST, withPostRows, arrange, channelBoxes, feedOrder, folded, freeSpot, planSite, siteBoxes, sizeOf, untangle } from './flow.ts';
 import { buildSite } from './library.ts';
 import { foldNote, foldedAway, makeEdge, sanitize, siteFolds, treeLinks, withFold, type AppEdge, type AppNode, type StepData, type StepNode } from './model.ts';
 import { toPrompt } from './prompt.ts';
@@ -189,4 +189,26 @@ test('the order of the steps counts every page, shown or not, and a site Claude 
   const again = planSite(nodes, edges, 'home', [{ title: 'Home', sections: [] }, { id: 'about', title: 'About us', sections: [] }, { title: 'New page', sections: [] }])!;
   assert.equal(data(again.nodes, 'home').site!.fold, true);
   assert.equal(data(again.nodes, 'about').page!.keep, true);
+});
+
+test('All organic contents: the posts under each organic channel, and the map makes room for them in the view', () => {
+  const post = (id: string, date: string) => ({ id, date, title: id });
+  const five = [post('c', '2027-01-19'), post('a', '2027-01-12'), post('e', '2027-01-26'), post('b', '2027-01-15'), post('d', '2027-01-22')];
+  const li = step('li', { kind: 'social', color: 'pink', posts: five }, { x: 0, y: 0 });
+  const go = step('go', { kind: 'content', color: 'pink' }, { x: 0, y: 300 });
+  const land = step('land', {}, { x: 200, y: 100 }); // beside LinkedIn, over where its posts go
+  const far = step('far', {}, { x: 900, y: 100 });
+  const lane: AppNode = { id: 'lane', type: 'lane', position: { x: -40, y: -60 }, width: 1400, height: 600, data: { label: 'Organic', color: 'gray' } } as AppNode;
+  const nodes = [lane, li, go, land, far];
+  const { nodes: out, rows } = withPostRows(nodes);
+  const two = 2 * POST.h + POST.gap, one = POST.h;
+  assert.deepEqual(rows.map((r) => [r.channel, r.posts.map((p) => p.id), r.more, r.h, r.w]), [['li', ['a', 'b', 'c'], 2, two, sizeOf(li).w], ['go', [], 0, one, sizeOf(go).w]],
+    'date order, three and "+2" past four, two lines of two; a channel with none has its one card; as wide as the channel');
+  const at = (id: string) => out.find((n) => n.id === id)!.position.y;
+  assert.equal(at('li'), 0, 'the channel stays');
+  assert.equal(at('go'), 300 + POST.up + two, 'what starts below it goes down by the posts');
+  assert.equal(rows[0].y + rows[0].h + POST.up, at('land'), 'the card beside it, over where the posts lie, goes down until it clears them');
+  assert.equal(at('far'), 100, 'beside it, away from the posts: stays');
+  assert.equal(out.find((n) => n.id === 'lane')!.height, 600 + 2 * POST.up + two + one, 'a lane the posts sit in grows');
+  assert.deepEqual(nodes.map((n) => n.position.y), [-60, 0, 300, 100, 100], 'the map itself is never changed');
 });
