@@ -3,7 +3,8 @@
 // address on their own network: only public http and https sites are read.
 import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { BlockList, isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -106,20 +107,27 @@ export function renderPage(url: string, bin: string): Promise<string> {
       '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
       '--virtual-time-budget=8000', '--dump-dom', url,
     ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const timer = setTimeout(() => { child.kill(); fail(new Error('it took longer than 20 seconds')); }, RENDER_TIMEOUT);
-    child.stdout.on('data', (d: Buffer) => {
-      if (size >= MAX_BYTES) return;
-      chunks.push(d);
-      size += d.length;
-      if (size >= MAX_BYTES) child.kill(); // the rest is not read, as with a page fetched
+    let text = '', ended = false;
+    const end = (why?: string) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      child.kill(); // a browser that printed its page can take seconds more to quit: it is not waited for
+      if (why) fail(new Error(why)); else if (text.trim()) done(text.slice(0, MAX_BYTES)); else fail(new Error('the browser gave no page'));
+    };
+    const timer = setTimeout(() => end('it took longer than 20 seconds'), RENDER_TIMEOUT);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d: string) => {
+      text += d;
+      // The whole page is printed (or the first 2 MB of it, the rest not read, as with a page fetched).
+      if (/<\/html>\s*$/i.test(text) || text.length >= MAX_BYTES) end();
     });
-    child.on('error', (e) => { clearTimeout(timer); fail(e); });
-    child.on('close', () => { clearTimeout(timer); const html = Buffer.concat(chunks).subarray(0, MAX_BYTES).toString('utf8'); html.trim() ? done(html) : fail(new Error('the browser gave no page')); });
-  }).finally(() => {
-    // The browser's helper processes may hold the profile for a moment after it ends.
-    try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* left in the temp folder */ }
+    child.on('error', (e) => end(e.message));
+    child.on('close', () => {
+      end();
+      // The browser's helper processes may hold the profile for a moment after it ends.
+      rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => { /* left in the temp folder */ });
+    });
   });
 }
 const defaultRender = (): Render | null => { const bin = browserBin(); return bin ? (u) => renderPage(u, bin) : null; };
