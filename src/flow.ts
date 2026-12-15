@@ -223,9 +223,8 @@ export const POST = { h: 76, gap: 8, up: 28, most: 4 };
 export type PostRow = { channel: string; x: number; y: number; w: number; h: number; posts: Post[]; more: number };
 
 /**
- * Display "All organic contents": under every organic channel on the map, its planned posts as cards (date order), two to
- * a line within the channel's own width; past POST.most, the first three and a "+N" card. With none planned, one card
- * says so. The map makes room the way a sheet inserts a row: whatever starts below the channel's bottom edge goes down by
+ * Display "Organic contents": under every organic channel on the map that has posts planned, its posts as cards (date
+ * order), two to a line within the channel's own width; past POST.most, the first three and a "+N" card. The map makes room the way a sheet inserts a row: whatever starts below the channel's bottom edge goes down by
  * the cards' height, a lane that reaches below that edge grows by as much, and a card beside the channel that reaches
  * over where the cards lie goes down until it clears them. For the view only: never saved, never dragged.
  */
@@ -238,8 +237,9 @@ export function withPostRows(nodes: AppNode[]): { nodes: AppNode[]; rows: PostRo
     const c = out.find((n) => n.id === id) as StepNode;
     const z = sizeOf(c), edge = c.position.y + z.h;
     const posts = [...postsOf(c.data)].sort((a, b) => a.date.localeCompare(b.date));
+    if (!posts.length) continue;
     const shown = posts.length > POST.most ? posts.slice(0, POST.most - 1) : posts, more = posts.length - shown.length;
-    const lines = Math.max(1, Math.ceil((shown.length + (more ? 1 : 0)) / 2));
+    const lines = Math.ceil((shown.length + (more ? 1 : 0)) / 2);
     const h = lines * POST.h + (lines - 1) * POST.gap, drop = POST.up + h;
     const left = c.position.x, right = left + z.w;
     out = out.map((n) => {

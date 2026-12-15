@@ -328,8 +328,8 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 });
 
 /**
- * The planned posts of an organic channel, under it (Display: All organic contents): date and format, then the title,
- * two to a line. Every card opens the channel's calendar; with none planned, one card says so and opens it to plan them.
+ * The planned posts of an organic channel, under it (Display: Organic contents): date and format, then the title, two to
+ * a line. Every card opens the channel's calendar.
  */
 export type PostRowData = { posts: Post[]; more: number; open: () => void };
 const PostRow = memo(function PostRow({ data }: NodeProps) {
@@ -337,17 +337,12 @@ const PostRow = memo(function PostRow({ data }: NodeProps) {
   const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
   return (
     <div className="post-row" style={{ '--ph': `${POST.h}px`, '--pg': `${POST.gap}px`, '--pu': `${POST.up}px` } as CSSProperties}>
-      {posts.length ? posts.map((p) => (
+      {posts.map((p) => (
         <button key={p.id} className="post-card nodrag nopan" onClick={open} title={`${p.title || 'Untitled post'}: open the calendar`}>
           <span className="post-meta">{day(p.date)}{p.format && <> · {p.format[0].toUpperCase() + p.format.slice(1)}</>}</span>
           <span className="post-title">{p.title || 'Untitled post'}</span>
         </button>
-      )) : (
-        <button className="post-card empty nodrag nopan" onClick={open} title="Open the calendar to plan posts">
-          <span className="post-meta">No posts planned</span>
-          <span className="post-title"><CalendarDays size={12} /> Plan posts</span>
-        </button>
-      )}
+      ))}
       {more > 0 && <button className="post-card more nodrag nopan" onClick={open} title={`${more} more: open the calendar`}><span className="post-meta">+{more} more</span><span className="post-title">Open the calendar</span></button>}
     </div>
   );
