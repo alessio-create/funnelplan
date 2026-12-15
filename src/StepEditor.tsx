@@ -528,9 +528,9 @@ export function Comments({ list, onChange, autoFocus, hasStuck }: { list: Commen
         </div>
       ))}
       <div className="comment-new">
-        <textarea rows={2} value={text} placeholder="Write a comment… (Ctrl Enter posts)" autoFocus={autoFocus} onChange={(e) => setText(e.target.value)}
+        <textarea rows={2} value={text} placeholder="Write a note… (Ctrl Enter adds it)" autoFocus={autoFocus} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add(); } }} aria-label="New comment" />
-        <button className="primary small" disabled={!text.trim()} onClick={add}>Comment</button>
+        <button className="primary small" disabled={!text.trim()} onClick={add}>Add note</button>
       </div>
     </section>
   );

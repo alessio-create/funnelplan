@@ -35,14 +35,14 @@ import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type 
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { EXAMPLE_YES, biggestDrop, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, rateOf, simulate } from './sim.ts';
 import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Target } from 'lucide-react';
-import type { Plan } from './model.ts';
+import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
 import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, trafficOf } from './model.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
@@ -151,6 +151,9 @@ function Editor() {
   const [goal, setGoal] = useState(initial.goal ?? '');
   const [topic, setTopic] = useState(initial.topic ?? '');
   const [plan, setPlan] = useState<Plan>(initial.plan ?? {});
+  // The finished runs of Simulate, kept with the map (not in the undo history), and the what-if of the next run.
+  const [runs, setRuns] = useState<SimRun[]>(initial.runs ?? []);
+  const [whatIf, setWhatIf] = useState<WhatIf>();
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<AppEdge>(initial.edges);
   const [view, setView] = useState<View>('map');
@@ -208,7 +211,7 @@ function Editor() {
     setTimeout(() => setToast((t) => (t.text === msg ? { text: '' } : t)), ms);
   }, []);
 
-  const doc = useCallback((): MapDoc => ({ version: 1, id: mapId, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, nodes, edges }), [mapId, name, description, goal, topic, plan, nodes, edges]);
+  const doc = useCallback((): MapDoc => ({ version: 1, id: mapId, name, description: description || undefined, goal: goal || undefined, topic: topic || undefined, plan, runs: runs.length ? runs : undefined, nodes, edges }), [mapId, name, description, goal, topic, plan, runs, nodes, edges]);
   const docNow = useRef(doc); // the map as it is on screen, for what runs outside a render (a switch, Claude's own map arriving)
   docNow.current = doc;
 
@@ -228,6 +231,8 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
+    setRuns(d.runs ?? []);
+    setWhatIf(undefined);
     setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     fitSoon.current = true;
@@ -387,6 +392,8 @@ function Editor() {
     setGoal(d.goal ?? '');
     setTopic(d.topic ?? '');
     setPlan(d.plan ?? {});
+    setRuns(d.runs ?? []);
+    setWhatIf(undefined);
     setNodes(untangle(folded(d.nodes, d.edges)));
     setEdges(d.edges);
     if (note) flash(note);
@@ -786,9 +793,12 @@ function Editor() {
     const on = node ?? nodes.find((n) => n.selected && n.type === 'decision');
     const id = addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } });
     if (on) {
+      // On the card's top right corner, its bottom 8px over the card's top edge: it belongs to that card (flow.ts notesOn).
+      // A note is as tall as its words, so it is placed once it has been measured.
       const box = sizeOf(on);
-      // Over the card's top right corner by 24 x 16 px: clearly on it, its title and number still readable.
-      setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, position: { x: on.position.x + box.w - 24, y: on.position.y - 164 } } : n)));
+      const place = (w: number, h: number) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, position: { x: on.position.x + box.w - w + 16, y: on.position.y + 8 - h } } : n)));
+      place(180, 180);
+      requestAnimationFrame(() => requestAnimationFrame(() => { const m = rf.getNode(id)?.measured; if (m?.width && m.height) place(m.width, m.height); }));
     }
     setEditing(id);
   };
@@ -1278,18 +1288,55 @@ function Editor() {
     nodes.map((n) => (n.type === 'step' ? [n.id, n.data.kind, n.data.rate, n.data.days, n.data.reach, platformOf(n.data)?.id, n.data.lead, capturesLead(n), n.data.page?.kind, postsInWindow(n.data, plan).length] : n.type === 'decision' ? [n.id, n.data.rate] : 0)),
     edges.map((e) => [e.source, e.target, e.label, e.data?.dashed]),
   ]);
-  const simResult = useMemo(() => (simOn && health.path ? simulate(nodes, edges, { people: simPeople ?? EXAMPLE_PEOPLE, days: simDays, niche: plan.niche, start: plan.start }) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path]);
+  // What if: the one step whose share is changed for this run, on a copy of the map. A step that is gone ends it.
+  const tried = whatIf && nodes.some((n) => n.id === whatIf.id) ? whatIf : undefined;
+  const simNodes = useMemo(() => (tried ? nodes.map((n) => (n.id === tried.id && (n.type === 'step' || n.type === 'decision') ? ({ ...n, data: { ...n.data, rate: tried.rate } } as AppNode) : n)) : nodes), [nodes, tried]);
+  const simParams = { people: simPeople ?? EXAMPLE_PEOPLE, days: simDays, niche: plan.niche, start: plan.start };
+  const simResult = useMemo(() => (simOn && health.path ? simulate(simNodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, tried?.id, tried?.rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const simBase = useMemo(() => (simOn && health.path && tried ? simulate(nodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, !!tried]); // eslint-disable-line react-hooks/exhaustive-deps
   // With a budget or posts on the map the people come from the plan, not from the People number.
   const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
-  useEffect(() => { setPlaying(false); resetSim(simResult); }, [simResult]);
+  const replaying = useRef(false);
+  useEffect(() => { setPlaying(replaying.current); replaying.current = false; resetSim(simResult); }, [simResult]);
   // The run's result stays in the simulation bar once the last day has played (no toast): who converted, and the step most people left at.
-  const simEnd = useCallback(() => setPlaying(false), []);
+  const runNow = useRef<Omit<SimRun, 'id' | 'at'> | null>(null);
+  const simEnd = useCallback(() => {
+    setPlaying(false);
+    const r = runNow.current;
+    if (!r) return;
+    const same = (a: Omit<SimRun, 'id' | 'at'>, b: Omit<SimRun, 'id' | 'at'>) => a.people === b.people && a.days === b.days && a.whatIf?.id === b.whatIf?.id && a.whatIf?.rate === b.whatIf?.rate
+      && a.entered === b.entered && a.leads === b.leads && a.converted === b.converted;
+    setRuns((list) => (list.length && same(list[list.length - 1], r) ? list : [...list, compact({ id: uid(), at: Date.now(), ...r })].slice(-RUNS_KEPT)));
+  }, []);
   const simDrop = useMemo(() => simResult && biggestDrop(simResult), [simResult]);
   const simLeft = simDrop && nodes.find((n) => n.id === simDrop.id);
   const simDone = simResult ? {
     converted: simResult.converted, entered: simResult.entered, days: simResult.medianDays,
     drop: simDrop && simLeft && (simLeft.type === 'step' || simLeft.type === 'decision') ? { ...simDrop, label: simLeft.data.label.replace(/\s+/g, ' ') || 'Untitled' } : undefined,
   } : undefined;
+  runNow.current = simResult && { people: simPeople, days: simDays, whatIf: tried, entered: simResult.entered, leads: simResult.leads, converted: simResult.converted, drop: simDrop?.id };
+  const pieceName = (id: string) => { const n = nodes.find((m) => m.id === id); return n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled' : undefined; };
+  const runRows = runs.map((r, i) => ({
+    id: r.id, at: r.at, people: r.people ?? EXAMPLE_PEOPLE, own: r.people !== undefined, days: r.days, entered: r.entered, leads: r.leads, converted: r.converted,
+    whatIf: r.whatIf && pieceName(r.whatIf.id) ? { name: pieceName(r.whatIf.id)!, rate: r.whatIf.rate } : undefined, drop: r.drop ? pieceName(r.drop) : undefined,
+    diff: i ? r.converted - runs[i - 1].converted : null,
+  })).reverse();
+  // The steps a what-if can change: every step people pass through (not the start, not a goal), in the order they meet them, with its share now.
+  const whatIfSteps = useMemo(() => (simOn ? feedOrder(nodes, edges).flatMap((id) => {
+    const n = nodes.find((m) => m.id === id);
+    if (!n || (n.type !== 'step' && n.type !== 'decision') || (n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal'))) return [];
+    const r = rateOf(n, plan.niche);
+    return [{ id, name: pieceName(id)!, rate: r.value, from: r.from, decision: n.type === 'decision' }];
+  }) : []), [simOn, nodes, edges, plan.niche]); // eslint-disable-line react-hooks/exhaustive-deps
+  const replayRun = (id: string) => {
+    const r = runs.find((x) => x.id === id);
+    if (!r) return;
+    replaying.current = true;
+    setSimPeople(r.people);
+    setWhatIf(r.whatIf && nodes.some((n) => n.id === r.whatIf!.id) ? r.whatIf : undefined);
+    resetSim(simResult);
+    setPlaying(true);
+  };
   /*
    * Simulate shows the whole map, clear of its bar: the bar's own height is in the fit's padding, so no card sits under it.
    * auto: on entering the view. A map that would come out under 20% (a long journey on a phone) is left as the Map
@@ -1905,11 +1952,13 @@ function Editor() {
 
           {site ? null : simOn ? (
             <SimBar people={simPeople ?? EXAMPLE_PEOPLE} ownPeople={simPeople !== undefined} days={simDays} ownDays={plan.days !== undefined} speed={simSpeed} playing={playing && health.path}
-              tools={<ZoomTools onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
+              tools={<ZoomTools compact onFit={() => simFit(400)} onManual={() => { atFit.current = false; }} />} end={simDone}
               onDrop={(id) => { focus(id); const k = nodes.find((n) => n.id === id); if (k?.type === 'step') setTabAt({ kind: k.data.kind, tab: 'sim' }); }}
               blocked={health.path ? undefined : health.stats.pieces ? 'Nothing to simulate yet: connect a start to a goal with arrows, so people have a path to follow.' : 'Nothing to simulate yet: add a start, a goal and the steps between them.'}
               onPeople={setSimPeople} onDays={(n) => setPlan((p) => compact({ ...p, days: n }))} onSpeed={setSimSpeed} fromPlan={simFromPlan} onPlan={() => setView('plan')}
               onPlay={() => { if (!playing && simStore.get().t >= simDays) resetSim(simResult); setPlaying(!playing); }}
+              runs={runRows} onReplay={replayRun} onForget={(id) => setRuns((list) => list.filter((r) => r.id !== id))}
+              whatIf={tried} steps={whatIfSteps} onWhatIf={(w) => { setPlaying(false); setWhatIf(w); }} diff={simBase && simResult ? simResult.converted - simBase.converted : null}
               onReset={() => { setPlaying(false); resetSim(simResult); }} onClose={() => setView('map')} />
           ) : (
             // On the map and in the Feed: the pill that opens the chat; it steps aside while the panel shows the chat. The Plan has no chat.

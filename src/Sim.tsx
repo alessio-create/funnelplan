@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ViewportPortal, useReactFlow, useViewport } from '@xyflow/react';
-import { ArrowLeft, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
 import { visitsAt, type SimResult } from './sim.ts';
 import { count } from './planText.ts';
@@ -132,7 +132,111 @@ type BarProps = {
   end?: SimEnd;
   /** Show the step most people left at. */
   onDrop?: (id: string) => void;
+  /** The runs kept with the map, newest first: replay one (its people and what-if), or forget it. */
+  runs?: RunRow[]; onReplay?: (id: string) => void; onForget?: (id: string) => void;
+  /** What if: the step changed for this run and the steps that can be; diff: converted with it, minus without it. */
+  whatIf?: { id: string; rate: number }; steps?: WhatIfStep[]; onWhatIf?: (w: { id: string; rate: number } | undefined) => void; diff?: number | null;
 };
+export type RunRow = { id: string; at: number; people: number; own: boolean; days: number; entered: number; leads: number; converted: number; whatIf?: { name: string; rate: number }; drop?: string; diff: number | null };
+export type WhatIfStep = { id: string; name: string; rate: number; from: 'yours' | 'benchmark' | 'example'; decision: boolean };
+
+/** A panel that opens above its chip and closes on Escape or a press outside it. */
+function usePop() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', out, true);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+const pctText = (r: number) => `${Math.round(r * 1000) / 10}%`;
+const FROM = { yours: 'yours', benchmark: 'published', example: 'example' } as const;
+
+/** What if: one step's share changed for the next run only. The chip says which; its panel picks the step and the share. */
+function WhatIfChip({ whatIf, steps, onWhatIf }: { whatIf?: { id: string; rate: number }; steps: WhatIfStep[]; onWhatIf: (w: { id: string; rate: number } | undefined) => void }) {
+  const pop = usePop();
+  const on = whatIf && steps.find((x) => x.id === whatIf.id);
+  const [pick, setPick] = useState(whatIf?.id ?? steps[0]?.id ?? '');
+  const step = steps.find((x) => x.id === pick);
+  const [val, setVal] = useState('');
+  const openIt = () => { const id = whatIf?.id ?? pick ?? steps[0]?.id; const st = steps.find((x) => x.id === id); setPick(id); setVal(String(Math.round(((whatIf?.id === id ? whatIf.rate : st?.rate) ?? 0) * 1000) / 10)); pop.setOpen(true); };
+  const num = Number(val);
+  const ok = val.trim() !== '' && Number.isFinite(num) && num >= 0 && num <= 100;
+  return (
+    <div className="sim-pop-at" ref={pop.ref}>
+      {on ? (
+        <span className="sim-chip sim-whatif on">
+          <button type="button" className="sim-whatif-open" onClick={openIt} title="Change the what-if"><FlaskConical size={13} /> What if <b>{on.name}</b> {pctText(whatIf!.rate)}</button>
+          <button type="button" className="sim-whatif-x" aria-label="Back to the map's own numbers" title="Back to the map's own numbers" onClick={() => onWhatIf(undefined)}><X size={12} /></button>
+        </span>
+      ) : (
+        <button type="button" className="sim-chip sim-whatif" onClick={openIt} disabled={!steps.length} aria-expanded={pop.open}><FlaskConical size={13} /> What if</button>
+      )}
+      {pop.open && (
+        <div className="sim-pop" role="dialog" aria-label="What if">
+          <b className="sim-pop-h">What if one step did better, or worse?</b>
+          <label className="sim-pop-row"><span>Step</span>
+            <select value={pick} onChange={(e) => { const st = steps.find((x) => x.id === e.target.value); setPick(e.target.value); setVal(String(Math.round((st?.rate ?? 0) * 1000) / 10)); }}>
+              {steps.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+          <label className="sim-pop-row"><span>{step?.decision ? 'Say yes' : 'Go on'}</span>
+            <span className="sim-pop-num"><input type="number" min={0} max={100} step={0.5} value={val} autoFocus onChange={(e) => setVal(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && ok) { onWhatIf({ id: pick, rate: num / 100 }); pop.setOpen(false); } }} />%</span>
+          </label>
+          {step && <p className="sim-pop-note">Now {pctText(step.rate)}, {FROM[step.from]}. The map keeps its own number: only this run changes, and the result says what it did.</p>}
+          <div className="sim-pop-actions">
+            <button type="button" className="primary small" disabled={!ok || !step} onClick={() => { onWhatIf({ id: pick, rate: num / 100 }); pop.setOpen(false); }}>Try it</button>
+            <button type="button" className="ghost small" onClick={() => pop.setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const when = (at: number) => {
+  const d = new Date(at), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`;
+};
+
+/** The runs kept with this journey, newest first: what was run, what came out, the change from the run before; Replay and Forget. */
+function RunsChip({ runs, onReplay, onForget }: { runs: RunRow[]; onReplay: (id: string) => void; onForget: (id: string) => void }) {
+  const pop = usePop();
+  return (
+    <div className="sim-pop-at end" ref={pop.ref}>
+      <button type="button" className="sim-chip" onClick={() => pop.setOpen(!pop.open)} aria-expanded={pop.open} title="The runs kept with this journey"><History size={13} /> Runs <b>{runs.length}</b></button>
+      {pop.open && (
+        <div className="sim-pop sim-runs" role="dialog" aria-label="Runs of this journey">
+          <b className="sim-pop-h">Runs of this journey<span> · the last 12, kept with the map</span></b>
+          {!runs.length && <p className="sim-pop-note">None yet. A run that plays to its last day is kept here.</p>}
+          <ol>
+            {runs.map((r) => (
+              <li key={r.id}>
+                <div className="sim-run-top">
+                  <span className="mono">{when(r.at)}</span>
+                  <span>{count(r.people)} people{r.own ? '' : ' (example)'} · {r.days} days{r.whatIf ? <> · what if <b>{r.whatIf.name}</b> {pctText(r.whatIf.rate)}</> : null}</span>
+                </div>
+                <div className="sim-run-out">
+                  <span><b className="ok">{count(r.converted)}</b> converted ({share(r.entered ? (r.converted / r.entered) * 100 : 0)}%) · {count(r.leads)} leads{r.drop ? ` · most leave at ${r.drop}` : ''}</span>
+                  {r.diff !== null && r.diff !== 0 && <span className={`sim-diff ${r.diff > 0 ? 'up' : 'down'}`} title="Converted, against the run before it">{r.diff > 0 ? '+' : ''}{count(r.diff)}</span>}
+                  <button type="button" className="ghost small" onClick={() => { onReplay(r.id); pop.setOpen(false); }}><Play size={12} /> Replay</button>
+                  <button type="button" className="ghost icon small" aria-label="Forget this run" title="Forget this run" onClick={() => onForget(r.id)}><X size={12} /></button>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** A number of the run: the person's own, or empty with the example in use shown in it and marked in amber. */
 function Field({ label, value, example, min, max, step, onChange }: { label: string; value: number | undefined; example: number; min: number; max: number; step?: number; onChange: (n: number | undefined) => void }) {
@@ -151,7 +255,7 @@ const share = (pct: number) => (pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixe
  * The one bar of Simulate: play, the run's numbers, the speed, zoom and fit, and under them the reading, which becomes
  * the result when the run ends and stays until it is run again.
  */
-export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan, tools, end, onDrop }: BarProps) {
+export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan, tools, end, onDrop, runs, onReplay, onForget, whatIf, steps, onWhatIf, diff }: BarProps) {
   const { t, entered, converted, leads } = useSim();
   const tip = useId();
   if (blocked) return (
@@ -167,34 +271,36 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
   return (
     <div className="simwrap">
       <div className="studio simbar" role="group" aria-label="Simulation">
-        <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
+        <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : done ? 'Run again' : 'Play'} title={done ? 'Run again' : undefined}>{playing ? <Pause size={15} /> : done ? <RotateCcw size={15} /> : <Play size={15} />}</button>
         {!done && <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>}
         {fromPlan
           ? <button type="button" className="sim-plan" onClick={onPlan} title="Open the plan">From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</button>
           : <Field label="People" value={ownPeople ? people : undefined} example={people} min={10} max={20000} step={100} onChange={onPeople} />}
         <Field label="Days" value={ownDays ? days : undefined} example={days} min={1} max={365} onChange={onDays} />
-        <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Speed">
-          {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
-        </select>
+        {!done && (
+          <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Speed">
+            {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
+          </select>
+        )}
+        {onWhatIf && <WhatIfChip whatIf={whatIf} steps={steps ?? []} onWhatIf={onWhatIf} />}
         {done ? (
           <div className="sim-read done" role="status">
-            <span className="sim-stat"><b className="ok">{count(end.converted)}</b>/{count(end.entered)}&nbsp;converted · {share(end.entered ? (end.converted / end.entered) * 100 : 0)}%{end.days !== null && ` · ~${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}</span>
+            <span className="sim-stat"><b className="ok">{count(end.converted)}</b>/{count(end.entered)}&nbsp;converted · {share(end.entered ? (end.converted / end.entered) * 100 : 0)}%{end.days !== null && ` · ~${Math.max(1, Math.round(end.days))} ${Math.max(1, Math.round(end.days)) === 1 ? 'day' : 'days'}`}{diff != null && <span className={`sim-diff ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}`} title="Converted with the what-if, against the map's own numbers"> {diff > 0 ? '+' : diff < 0 ? '' : '±'}{count(diff)} vs map</span>}</span>
             {end.drop && (
               <button type="button" className="sim-stat sim-drop" onClick={() => onDrop?.(end.drop!.id)} title={`Most leave at "${end.drop.label}": ${end.drop.left} of ${end.drop.reached}. Show this step and its numbers`}>
                 <span>Most leave at <b>{end.drop.label}</b></span>
               </button>
             )}
-            <button type="button" className="ghost small" onClick={onPlay}><RotateCcw size={13} /> Run again</button>
           </div>
         ) : (
           <div className="sim-read" role="status">
             <span className="sim-stat mono">Day <b>{Math.floor(t)}</b>/{days}</span>
-            <span className="sim-stat"><b>{count(entered)}</b>&nbsp;in</span>
-            <span className="sim-stat" title="People who left their contact: only they can get an email, a message or a call"><b>{count(leads)}</b>&nbsp;leads</span>
+            <span className="sim-stat" title="People in, and those who left their contact: only they can get an email, a message or a call"><b>{count(entered)}</b>&nbsp;in · <b>{count(leads)}</b>&nbsp;leads</span>
             <span className="sim-stat sim-conv"><b>{count(converted)}</b>&nbsp;converted · {share(pct)}%</span>
           </div>
         )}
         <span className="spacer" />
+        {runs && onReplay && onForget && <RunsChip runs={runs} onReplay={onReplay} onForget={onForget} />}
         {tools}
         <button type="button" className="tool sim-info" aria-label="Where these numbers come from" aria-describedby={tip}>
           <Info size={16} strokeWidth={1.9} />

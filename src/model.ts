@@ -490,7 +490,15 @@ export type Niche = (typeof NICHES)[number];
  * id: the map's own, made once and kept in files and share links. The library of maps files each map under it
  * (src/mapLibrary.ts); a map from before ids, a template or a drawing by Claude has none until it is opened.
  */
-export type MapDoc = { version: 1; id?: string; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; nodes: AppNode[]; edges: AppEdge[] };
+export type MapDoc = { version: 1; id?: string; name: string; description?: string; goal?: string; topic?: string; plan?: Plan; runs?: SimRun[]; nodes: AppNode[]; edges: AppEdge[] };
+/** What if: one step's share that moves on (a decision's share that says yes), changed for a run only. The map keeps its own. */
+export type WhatIf = { id: string; rate: number };
+/**
+ * One finished run of Simulate, kept with the map: the newest RUNS_KEPT. people: the number typed (none: the example);
+ * days: the window it ran over; drop: the step most people left at. Names are read from the map when shown.
+ */
+export type SimRun = { id: string; at: number; people?: number; days: number; whatIf?: WhatIf; entered: number; leads: number; converted: number; drop?: string };
+export const RUNS_KEPT = 12;
 /**
  * What a map id looks like: 4 to 24 lowercase letters and digits. It names a file on disk, so it is checked wherever one
  * comes from outside; "com1" to "lpt9" are left out because Windows reads those names as devices, not files.
@@ -718,6 +726,21 @@ const fields = (v: unknown) => {
 };
 const webUrl = (v: unknown) => (typeof v === 'string' && /^https?:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
 const handle = (v: unknown) => (['t', 'r', 'b', 'l'].includes(v as string) ? (v as string) : null);
+/** Saved runs as kept: whole numbers in range, a what-if only on a step that is still on the map, the newest RUNS_KEPT. */
+export function runsOf(v: unknown, ids: Set<string>): SimRun[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const count = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 10_000_000 ? (x as number) : undefined);
+  const list = v.flatMap((raw): SimRun[] => {
+    const r = obj(raw);
+    const w = obj(r.whatIf);
+    const days = whole(r.days, 1, 365), at = typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : undefined;
+    const entered = count(r.entered), leads = count(r.leads), converted = count(r.converted);
+    if (typeof r.id !== 'string' || !r.id || days === undefined || at === undefined || entered === undefined || leads === undefined || converted === undefined) return [];
+    const whatIf = typeof w.id === 'string' && ids.has(w.id) && unit(w.rate) !== undefined ? { id: w.id, rate: unit(w.rate)! } : undefined;
+    return [compact({ id: str(r.id, 16), at, people: whole(r.people, 10, 20000), days, whatIf, entered, leads, converted, drop: typeof r.drop === 'string' && ids.has(r.drop) ? r.drop : undefined })];
+  });
+  return list.length ? list.slice(-RUNS_KEPT) : undefined;
+}
 /** A brief as saved: its four lines, each one line of 300 characters at most; none written is no brief. */
 export function briefOf(v: unknown): Brief | undefined {
   const o = obj(v);
@@ -788,5 +811,5 @@ export function sanitize(raw: unknown): MapDoc {
   });
   return compact({ version: 1 as const, id: typeof r.id === 'string' && MAP_ID.test(r.id) ? r.id : undefined,
     name: str(r.name, 120) || 'Untitled map', description: str(r.description, 600) || undefined,
-    goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, plan: plan(r.plan), nodes, edges });
+    goal: str(r.goal, 300) || undefined, topic: str(r.topic, 600) || undefined, plan: plan(r.plan), runs: runsOf(r.runs, new Set(nodes.map((n) => n.id))), nodes, edges });
 }

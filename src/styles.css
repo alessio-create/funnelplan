@@ -232,8 +232,8 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 5;
   background: var(--a); box-shadow: 0 0 0 2px color-mix(in oklab, var(--a) 30%, transparent), 0 0 12px var(--a);
 }
-.simwrap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: min(1120px, calc(100% - 40px)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.main.has-detail .simwrap { left: calc((100% - 380px) / 2); width: min(1120px, calc(100% - 420px)); }
+.simwrap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: min(1200px, calc(100% - 40px)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.main.has-detail .simwrap { left: calc((100% - 380px) / 2); width: min(1200px, calc(100% - 420px)); }
 .simwrap .studio { position: relative; left: auto; bottom: auto; transform: none; width: 100%; overflow: hidden; }
 .sim-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .sim-field input { width: 74px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); }

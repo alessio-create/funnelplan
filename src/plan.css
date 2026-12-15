@@ -167,6 +167,41 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 .simbar .sim-chip input::-webkit-inner-spin-button, .simbar .sim-chip input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .simbar .sim-chip input::placeholder { color: #e9b949; opacity: 1; }
 .simbar .sim-chip input:focus { outline: none; }
+/* What if and Runs: chips that open a panel above the bar. What if, once set, is outlined in Decision Amber with its step and share. */
+.simbar .sim-pop-at { position: relative; display: inline-flex; }
+.simbar button.sim-chip { color: var(--muted); cursor: pointer; }
+.simbar button.sim-chip:hover:not(:disabled), .simbar button.sim-chip[aria-expanded="true"] { border-color: var(--line-strong); color: var(--text); }
+.simbar .sim-chip b { color: var(--text); font-weight: 650; }
+.simbar .sim-whatif.on { padding: 0 3px 0 0; border-color: color-mix(in oklab, #e9b949 55%, transparent); }
+.simbar .sim-whatif-open { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 170px; padding: 0 4px 0 10px; border: 0; background: none; color: #e9b949; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.simbar .sim-whatif-open b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.simbar .sim-whatif-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.simbar .sim-whatif-x:hover { background: var(--hover); color: var(--text); }
+.simbar .sim-pop { position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 5; display: flex; flex-direction: column; gap: 10px; width: 320px; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); font-size: 13px; color: var(--text); animation: pop-in 0.14s ease-out; }
+.simbar .sim-pop-at.end .sim-pop { left: auto; right: 0; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px); } }
+.simbar .sim-pop-h { font-size: 13px; font-weight: 650; }
+.simbar .sim-pop-h span { font-weight: 400; color: var(--muted); }
+.simbar .sim-pop-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.simbar .sim-pop-row select { width: 100%; min-width: 0; }
+.simbar .sim-pop-num { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.simbar .sim-pop-num input { width: 84px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.simbar .sim-pop-num input::-webkit-inner-spin-button, .simbar .sim-pop-num input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.simbar .sim-pop-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.simbar .sim-pop-actions { display: flex; gap: 6px; }
+.simbar .sim-runs { width: 440px; max-height: min(420px, 60vh); overflow-y: auto; }
+.simbar .sim-runs ol { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.simbar .sim-runs li { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; border-top: 1px solid var(--line); }
+.simbar .sim-run-top { display: flex; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
+.simbar .sim-run-top .mono { flex: none; font: 500 11px/1.6 "JetBrains Mono Variable", ui-monospace, monospace; }
+.simbar .sim-run-top b { color: #e9b949; font-weight: 600; }
+.simbar .sim-run-out { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.simbar .sim-run-out > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.simbar .sim-runs b.ok, .simbar .sim-stat b.ok { color: #3fbf7f; }
+.simbar .sim-diff { flex: none; font: 600 11.5px "JetBrains Mono Variable", ui-monospace, monospace; color: var(--muted); }
+.simbar .sim-diff.up { color: #3fbf7f; }
+.simbar .sim-diff.down { color: #ef6461; }
+@media (prefers-reduced-motion: reduce) { .simbar .sim-pop { animation: none; } }
 .simbar .sim-track { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; }
 .simbar .sim-track .sim-progress { position: static; height: 100%; border-radius: 2px; }
 /* Where the rates come from: a note behind an info button, shown on hover, on focus and on a tap. */
@@ -178,7 +213,7 @@ p.rf-info b { color: var(--text); font-weight: 600; }
 .simbar .sim-info:hover .sim-tip, .simbar .sim-info:focus .sim-tip { opacity: 1; }
 /* The run ended: its result stays in the reading's place, with the step most people left at and the way to run it again. */
 .simbar .sim-read.done { color: var(--text); }
-.simbar .sim-drop { flex: 0 1 auto; min-width: 0; max-width: 210px; cursor: pointer; }
+.simbar .sim-drop { flex: 0 1 auto; min-width: 0; max-width: 150px; cursor: pointer; }
 .simbar .sim-drop > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .simbar .sim-drop:hover { border-color: var(--line-strong); color: var(--text); }
 .simbar .sim-drop b { color: #ef6461; }
