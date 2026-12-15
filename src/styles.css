@@ -227,6 +227,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 }
 .decision .sim-badge { top: 6px; right: 6px; --a: #e9b949; }
 .sim-badge.zero { background: var(--raise); color: var(--faint); border: 1px solid var(--line); box-shadow: none; }
+.sim-badge.zero.norate { color: #e9b949; border-color: color-mix(in oklab, #e9b949 40%, transparent); white-space: nowrap; }
 .sim-badge.goal:not(.zero) { background: #3fbf7f; color: var(--bg); box-shadow: 0 0 0 4px color-mix(in oklab, #3fbf7f 25%, transparent); }
 .sim-dot {
   position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 5;

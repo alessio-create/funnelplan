@@ -35,7 +35,7 @@ import { AskPill, Chat, PanelTabs, type PanelTab as SideTab, type Starter, type 
 import { AiConnected, AiIcon } from './claudeMark.tsx';
 import { SiteBoard, type SiteView } from './Site.tsx';
 import Feed from './Feed.tsx';
-import { EXAMPLE_YES, biggestDrop, furthest, rateOf, simulate } from './sim.ts';
+import { EXAMPLE_YES, biggestDrop, furthest, noClicks, rateOf, simulate } from './sim.ts';
 import { EXAMPLE_PEOPLE, SimBar, SimClock, SimDots, SimZoom, resetSim } from './Sim.tsx';
 import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
@@ -1296,7 +1296,9 @@ function Editor() {
   const simResult = useMemo(() => (simOn && health.path ? simulate(simNodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, tried?.id, tried?.rate]); // eslint-disable-line react-hooks/exhaustive-deps
   const simBase = useMemo(() => (simOn && health.path && tried ? simulate(nodes, edges, simParams) : null), [simOn, simKey, simPeople, simDays, plan.niche, health.path, !!tried]); // eslint-disable-line react-hooks/exhaustive-deps
   // With a budget or posts on the map the people come from the plan, not from the People number.
-  const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0) } : undefined;
+  // noRate: the channels whose views send nobody on (no click rate), named so their 0 does not read as a fault.
+  const simFromPlan = simResult?.seen.size ? { views: [...simResult.seen.values()].reduce((a, b) => a + b, 0), clicks: [...simResult.clicks.values()].reduce((a, b) => a + b, 0),
+    noRate: noClicks(simResult).map((id) => { const n = nodes.find((m) => m.id === id); return n?.type === 'step' ? n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled' : 'Untitled'; }) } : undefined;
   const replaying = useRef(false);
   useEffect(() => { setPlaying(replaying.current); replaying.current = false; resetSim(simResult); }, [simResult]);
   // The run's result stays in the simulation bar once the last day has played (no toast): who converted, and the step most people left at.

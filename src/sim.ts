@@ -313,7 +313,13 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   };
 }
 
-export type ForecastRow = { id: string; label: string; views: number; clicks: number; leads: number; reached: number; cost: number; perResult: number | null };
+/**
+ * The sources that have views but send nobody on: no click rate typed and none published (organic posts mostly), so
+ * their views turn into no clicks. Simulate names them, or their 0 reads as a fault.
+ */
+export const noClicks = (r: SimResult) => [...r.seen].filter(([id, views]) => views > 0 && !((r.clicks.get(id) ?? 0) > 0)).map(([id]) => id);
+
+export type ForecastRow ={ id: string; label: string; views: number; clicks: number; leads: number; reached: number; cost: number; perResult: number | null };
 /** short: how many people the forecast is under the target; 0 = on track; null = no target set. */
 export type Forecast = { rows: ForecastRow[]; total: Omit<ForecastRow, 'id' | 'label'>; target: number | null; short: number | null };
 

@@ -134,9 +134,11 @@ const accent = (c: string) => ({ '--a': c }) as CSSProperties;
 
 /** Live count of people who reached this piece, shown while the simulation runs. */
 function SimBadge({ id, goal, channel }: { id: string; goal?: boolean; channel?: boolean }) {
-  const { counts } = useSim();
+  const { counts, noRate } = useSim();
   if (!counts) return null;
   const n = counts.get(id) ?? 0;
+  // Views but no click rate (organic posts mostly): nobody goes on from here. Its 0 is amber, and the Simulate bar names it.
+  if (noRate?.has(id)) return <span className="sim-badge zero norate" title="This channel has views but no click rate: none typed and none published, so nobody goes on from here. Type its click rate in its row of the Plan.">0</span>;
   // A channel at 0 sends nobody on: most often it has views but no click rate yet, which the Plan asks for.
   const why = channel && !n ? 'Nobody went on from this channel: a channel sends people only once its click rate (or a budget with a cost per click) is in its row of the Plan.' : undefined;
   return <span className={`sim-badge${goal ? ' goal' : ''}${n ? '' : ' zero'}`} title={why}>{n.toLocaleString()}</span>;
