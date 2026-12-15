@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { detect, detectScript, limitsOf, mergeFindings, pagesOf, questions, sitemapPages, type Finding } from './scan.ts';
+import { detect, detectScript, limitsOf, mergeFindings, pagesOf, questions, sitemapPages, titleOf, type Finding } from './scan.ts';
 import { scanSite } from '../server/scan.ts';
 
 const URL0 = 'https://shop.example/';
@@ -130,6 +130,7 @@ test('the site\'s pages, the sitemap, and a page built in the browser', () => {
     { url: 'https://shop.example/about', title: 'About us' }, { url: 'https://www.shop.example/contact', title: 'Contact' }, { url: 'https://shop.example/team', title: 'Our team' },
   ]);
   assert.deepEqual(sitemapPages('<urlset><url><loc>https://shop.example/</loc></url><url><loc> https://shop.example/a?x=1&amp;y=2 </loc></url></urlset>'), ['https://shop.example/', 'https://shop.example/a?x=1&y=2']);
+  assert.equal(titleOf('<title>Subscribe &amp; Save &ndash; Death&#8217;s &#x41; &amp;lt; &bogus;</title>'), 'Subscribe & Save – Death’s A &lt; &bogus;', 'entities read once; an unknown one stays');
   const spa = `<html><head><title>App</title><script type="module" src="/assets/index-abc.js"></script></head><body><div id="root"></div></body></html>`;
   assert.equal(limitsOf(spa, URL0).length, 1);
   assert.match(limitsOf(spa, URL0)[0], /built in the browser/);

@@ -76,7 +76,12 @@ export const RULES: Rule[] = [
   { id: 'stripe', kind: 'payment', platform: 'stripe', label: 'Stripe checkout', link: /^https?:\/\/(?:buy|checkout)\.stripe\.com\/[\w-]+/i, tag: re(String.raw`js\.stripe\.com${S}v\d|(?:buy|checkout)\.stripe\.com${S}[\w-]+`) },
 ];
 
-const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&#0?38;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+// HTML entities in one pass ("&amp;lt;" reads "&lt;"): numbers, and the names page titles use. An unknown name stays as written.
+const NAMED: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', middot: '·', copy: '©', reg: '®', trade: '™' };
+const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}));/gi, (m, d, h, n) => {
+  const code = d ? Number(d) : h ? parseInt(h, 16) : -1;
+  return code >= 0 ? (code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m) : NAMED[n.toLowerCase()] ?? m;
+});
 // Escapes inside script strings (\" and \/) are dropped, so a proof reads as written: pixel_id":"708...
 const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s).replace(/\s+/g, ' ').replace(/\\+(?=["'/])/g, '');
 const abs = (href: string, base: string) => { try { return new URL(decode(href.trim()), base).href; } catch { return ''; } };
