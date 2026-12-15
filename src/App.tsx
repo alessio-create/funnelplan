@@ -1742,7 +1742,7 @@ function Editor() {
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
                 <Outlines nodes={laid.nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
-                {!phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
+                {!phone && order.length > 0 && !showSide && ( // not on a phone, not over the three ways to start an empty map, and not beside the open panel, where it would cover cards
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />
                 )}
