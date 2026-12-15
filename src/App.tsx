@@ -2011,12 +2011,12 @@ function Editor() {
         })()}
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
         {howOpen && (
-          <div className="modal-back" onClick={() => setHowOpen(false)}>
-            <div className="modal keys how" role="dialog" aria-label="How a map works" onClick={(e) => e.stopPropagation()}>
+          <dialog ref={asModal} className="modal-back" aria-label="How a map works" onClose={() => setHowOpen(false)} onClick={() => setHowOpen(false)}>
+            <div className="modal keys how" onClick={(e) => e.stopPropagation()}>
               <h2><CircleQuestionMark size={18} /> How a map works<span className="spacer" /><button className="ghost icon small" aria-label="Close" autoFocus onClick={() => setHowOpen(false)}><X size={15} /></button></h2>
               <dl>{HOW_IT_WORKS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
             </div>
-          </div>
+          </dialog>
         )}
         {keysOpen && (
           <dialog ref={asModal} className="modal-back" aria-label="Keyboard shortcuts" onClose={() => setKeysOpen(false)} onClick={() => setKeysOpen(false)}>
@@ -2201,7 +2201,7 @@ const NEW_MAP_EXAMPLES = [
 function NewMapDialog({ onClose, onDraw }: { onClose: () => void; onDraw: (text: string) => void }) {
   const [text, setText] = useState('');
   return (
-    <div className="modal-back" onClick={onClose}>
+    <dialog ref={asModal} className="modal-back" aria-label="Describe your map" onClose={onClose} onClick={onClose}>
       <form className="modal wide" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (text.trim()) onDraw(text.trim()); }}>
         <h2><WandSparkles size={18} /> Describe your map</h2>
         <p>Say who it is for, where people come from and where you want them to end up. Claude draws every step, the decisions and the loops back.</p>
@@ -2215,7 +2215,7 @@ function NewMapDialog({ onClose, onDraw }: { onClose: () => void; onDraw: (text:
           <button type="submit" className="primary" disabled={!text.trim()}><AiIcon size={15} /> Draw the map</button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }
 
