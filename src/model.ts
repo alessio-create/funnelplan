@@ -55,6 +55,8 @@ export type StepData = {
   reach?: Reach; lead?: boolean; posts?: Post[];
   /** It happens by itself after the step before (sent, shown or done by the system): people go on from it without acting on it. */
   auto?: boolean;
+  /** An organic channel: its frame shows as one card on the map (flow.ts: organicFolds). Saved on every card of the frame. */
+  fold?: boolean;
   /** What the step is for, in four lines the person keeps: Claude reads them before it writes the step or answers about it. */
   brief?: Brief;
 };
@@ -773,7 +775,7 @@ function cleanNode(raw: unknown): AppNode | null {
           done: d.done === true ? true : undefined,
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
-          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief), auto: d.auto === true && AUTO_KINDS.includes(kind(d.kind)) ? true : undefined,
+          reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief), auto: d.auto === true && AUTO_KINDS.includes(kind(d.kind)) ? true : undefined, fold: d.fold === true && trafficOf(kind(d.kind)) === 'Organic' ? true : undefined,
         })),
       };
     case 'decision':
