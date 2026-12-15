@@ -214,7 +214,7 @@ test('simulation: a map with no email, message or call gives the numbers it gave
 
 // ---------- For Claude and for the builder: the plan in words, the build prompt, a card's height ----------
 test('the plan in words counts the leads and says where they are captured; the build prompt names those steps', () => {
-  const doc = (nodes: AppNode[]): MapDoc => ({ version: 1, name: 'Sitemap Studio launch', nodes, edges: HIS_ARROWS() });
+  const doc = (nodes: AppNode[]): MapDoc => ({ version: 1, name: 'Funnelplan launch', nodes, edges: HIS_ARROWS() });
   const text = planLines(doc(HIS_SIM())).lines.join('\n');
   assert.ok(text.includes('\nLeads (people who leave their contact: only they can get an email, a message or a call): 20 in 30 days. Captured at: Starter kit sign-up.'), text);
   const none = planLines(doc(HIS_SIM().map((n) => (n.id === 'form' && n.type === 'step' ? { ...n, data: { ...n.data, lead: false } } : n)))).lines.join('\n');

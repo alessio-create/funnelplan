@@ -1,0 +1,47 @@
+name: Bug report
+description: Something went wrong in the app, with Claude, or with the Claude Code plugin
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't paste private maps, client content or screenshots of them.
+        Security problems: use the Security tab's **Report a vulnerability** instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The steps, starting from an empty map or one of the examples if you can.
+      placeholder: |
+        1. Open an example
+        2. Select the landing page card
+        3. Press A
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Any error the app showed, and anything printed in the terminal running `npm run dev` or in the browser console.
+      render: text
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where were you using it?
+      options:
+        - The app (npm run dev or npm run preview)
+        - The Claude Code plugin
+        - The MCP server added by hand (Claude Code or Claude Desktop)
+        - A static build (npm run build)
+        - Other
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Funnelplan version, Node version (`node --version`), Claude Code version (`claude --version`), browser and OS
+      placeholder: Funnelplan 0.2.0, Node 22.18, Chrome, Windows 11

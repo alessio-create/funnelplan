@@ -1,8 +1,8 @@
 ---
 name: map-review
-description: Review a customer journey in Sitemap Studio like a strategist: run the health check, find dead ends, missing decisions, steps with no content or no instructions, pages with no sections, and say what to fix first. Use when the user asks to check, review, audit or improve their funnel or journey map.
+description: Review a customer journey in Funnelplan like a strategist: run the health check, find dead ends, missing decisions, steps with no content or no instructions, pages with no sections, and say what to fix first. Use when the user asks to check, review, audit or improve their funnel or journey map.
 when_to_use: 'Phrases such as check my funnel, review the map, what is missing, is this journey complete, controlla il funnel, cosa manca'
-allowed-tools: mcp__plugin_sitemap-studio_sitemap-studio__*
+allowed-tools: mcp__plugin_funnelplan_funnelplan__*
 ---
 
 # Review a journey map

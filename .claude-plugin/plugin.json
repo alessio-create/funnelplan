@@ -1,12 +1,12 @@
 {
-  "name": "sitemap-studio",
+  "name": "funnelplan",
   "version": "0.2.0",
-  "description": "Map customer journeys, plan the pages of a site, write email sequences and check a funnel, with Claude building the map live in Sitemap Studio.",
+  "description": "Map customer journeys, plan the pages of a site, write email sequences and check a funnel, with Claude building the map live in Funnelplan.",
   "author": {
     "name": "Alessio D'Aleo"
   },
   "homepage": "https://sitemapstudio.xyz",
-  "repository": "https://github.com/alessio-create/sitemap-studio",
+  "repository": "https://github.com/alessio-create/funnelplan",
   "license": "MIT",
   "keywords": [
     "customer-journey",

@@ -1,6 +1,6 @@
-// The map the app and Claude share on this computer: ~/.sitemap-studio/map.json.
+// The map the app and Claude share on this computer: ~/.funnelplan/map.json.
 // Every save bumps `rev` and records who made it, so the app can pick up Claude's changes.
-// Next to it, the library: every map the person has made, one file each, in ~/.sitemap-studio/maps.
+// Next to it, the library: every map the person has made, one file each, in ~/.funnelplan/maps.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,9 @@ import { byRecent, infoOf, nextEntry, readEntry, type MapEntry, type MapInfo } f
 
 export type Stored = { rev: number; by: 'app' | 'claude'; doc: MapDoc };
 
-export const DIR = process.env.SITEMAP_STUDIO_HOME ?? join(homedir(), '.sitemap-studio');
+// Before the name Funnelplan the folder was ~/.funnelplan: a computer that has it (and no ~/.funnelplan) keeps using it.
+const HOME = join(homedir(), '.funnelplan'), OLD = join(homedir(), '.sitemap-studio');
+export const DIR = process.env.FUNNELPLAN_HOME ?? process.env.SITEMAP_STUDIO_HOME ?? (!existsSync(HOME) && existsSync(OLD) ? OLD : HOME);
 const FILE = join(DIR, 'map.json');
 const EMPTY: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] };
 

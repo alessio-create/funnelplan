@@ -1,8 +1,8 @@
 ---
 name: site-plan
-description: Plan the website behind a page in Sitemap Studio, as a tree of pages each with its sections (hero, features, FAQ, form...), starting from a library of project types and industries. Use when the user asks for a sitemap, the pages of a site or a funnel, the sections of a landing page, or to plan a website before building it in Lovable, v0, Bolt or Cursor.
+description: Plan the website behind a page in Funnelplan, as a tree of pages each with its sections (hero, features, FAQ, form...), starting from a library of project types and industries. Use when the user asks for a sitemap, the pages of a site or a funnel, the sections of a landing page, or to plan a website before building it in Lovable, v0, Bolt or Cursor.
 when_to_use: 'Phrases such as plan the site, sitemap, which pages do I need, sections of the landing page, website structure, struttura del sito, pagine del sito'
-allowed-tools: mcp__plugin_sitemap-studio_sitemap-studio__*
+allowed-tools: mcp__plugin_funnelplan_funnelplan__*
 ---
 
 # Plan a site

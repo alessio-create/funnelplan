@@ -1,8 +1,8 @@
 ---
 name: email-sequence
-description: Plan and write an email sequence inside a Sitemap Studio journey: how many emails, when each one goes out, and the first emails written in full, each serving the map's goal. Use when the user asks for an email sequence, a nurture or onboarding flow, follow-up emails, or "how many emails should I send".
+description: Plan and write an email sequence inside a Funnelplan journey: how many emails, when each one goes out, and the first emails written in full, each serving the map's goal. Use when the user asks for an email sequence, a nurture or onboarding flow, follow-up emails, or "how many emails should I send".
 when_to_use: 'Phrases such as email sequence, nurture emails, onboarding emails, follow-up, how many emails, sequenza email, email di benvenuto'
-allowed-tools: mcp__plugin_sitemap-studio_sitemap-studio__*
+allowed-tools: mcp__plugin_funnelplan_funnelplan__*
 ---
 
 # Plan and write an email sequence

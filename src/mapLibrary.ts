@@ -1,6 +1,6 @@
 // The library of maps: every map the person has made, kept. One entry per map, on this computer's disk when the app
 // runs here (the bridge answers /api/maps, server/store.ts), in this browser's storage on the hosted copy.
-// ~/.sitemap-studio/map.json stays "the open map"; its entry here is the same map, filed under its id.
+// ~/.funnelplan/map.json stays "the open map"; its entry here is the same map, filed under its id.
 import { MAP_ID, newMapId, sanitize, type MapDoc } from './model.ts';
 
 /** What a listing says about a map. pieces: its steps and decisions, as the app counts them everywhere. */
@@ -62,7 +62,7 @@ export function browserLibrary(storage: Storage): MapLibrary {
   };
 }
 
-// ---------- Back end 2: the bridge on this computer (files in ~/.sitemap-studio/maps) ----------
+// ---------- Back end 2: the bridge on this computer (files in ~/.funnelplan/maps) ----------
 export function bridgeLibrary(base = ''): MapLibrary {
   const call = async (path: string, method = 'GET', body?: unknown) => {
     const r = await fetch(`${base}/api/maps${path}`, {

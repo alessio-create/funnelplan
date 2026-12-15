@@ -9,12 +9,12 @@ import { MAP_ID, sanitize, type MapDoc } from './model.ts';
 import { decodeMap, encodeMap } from './share.ts';
 import { addMap, bridgeLibrary, browserLibrary, count, editedAgo, fileOpen, isBlank, leaveMap, openLibrary, type MapLibrary } from './mapLibrary.ts';
 
-// The bridge keeps its files in SITEMAP_STUDIO_HOME, read when server/store.ts loads: point it at a fresh folder first.
-const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-test-'));
-process.env.SITEMAP_STUDIO_HOME = home;
+// The bridge keeps its files in FUNNELPLAN_HOME, read when server/store.ts loads: point it at a fresh folder first.
+const home = mkdtempSync(join(tmpdir(), 'funnelplan-test-'));
+process.env.FUNNELPLAN_HOME = home;
 const store = await import('../server/store.ts');
 const { handler } = await import('../server/bridge.ts');
-assert.equal(store.DIR, home, 'these tests never touch the real ~/.sitemap-studio');
+assert.equal(store.DIR, home, 'these tests never touch the real ~/.funnelplan');
 // The real bridge, on a port of its own, answering this computer only.
 const server = createServer((req, res) => handler(req, res, () => { res.statusCode = 404; res.end(); }));
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

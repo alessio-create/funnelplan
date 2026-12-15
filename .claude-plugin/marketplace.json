@@ -1,14 +1,14 @@
 {
-  "name": "sitemap-studio",
+  "name": "funnelplan",
   "owner": {
     "name": "Alessio D'Aleo"
   },
-  "description": "Sitemap Studio: customer journeys, site plans and email sequences built with Claude.",
+  "description": "Funnelplan: customer journeys, site plans and email sequences built with Claude.",
   "plugins": [
     {
-      "name": "sitemap-studio",
+      "name": "funnelplan",
       "source": "./",
-      "description": "Map customer journeys, plan site pages and sections, write email sequences and check a funnel, with Claude building the map in Sitemap Studio.",
+      "description": "Map customer journeys, plan site pages and sections, write email sequences and check a funnel, with Claude building the map in Funnelplan.",
       "version": "0.2.0"
     }
   ]

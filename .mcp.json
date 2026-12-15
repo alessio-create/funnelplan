@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "sitemap-studio": {
+    "funnelplan": {
       "command": "node",
       "args": [
         "server/mcp.ts"

@@ -206,7 +206,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
       <div className="chat-thread" ref={thread} role="log" aria-label="Chat with Claude">
         {p.hostedLink ? (
           <div className="chat-empty">
-            <p>Claude draws and writes maps when Sitemap Studio runs on your computer.</p>
+            <p>Claude draws and writes maps when Funnelplan runs on your computer.</p>
             <a className="ghost small" href={p.hostedLink} target="_blank" rel="noreferrer">How to run it</a>
           </div>
         ) : !p.turns.length && (

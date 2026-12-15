@@ -1,13 +1,13 @@
 ---
 name: journey-map
-description: Map a customer journey or funnel in Sitemap Studio, step by step, from the goal and topic down to every touchpoint, decision and loop. Use when the user asks for a customer journey, a funnel map, a marketing plan as a flow, the steps that bring someone from a channel to a sale or a booked call, or "map this in Sitemap Studio".
-when_to_use: 'Phrases such as map my funnel, customer journey, touchpoints, how do people get from the ad to the call, draw it in Sitemap Studio, mappa del funnel, customer journey map'
-allowed-tools: mcp__plugin_sitemap-studio_sitemap-studio__*
+description: Map a customer journey or funnel in Funnelplan, step by step, from the goal and topic down to every touchpoint, decision and loop. Use when the user asks for a customer journey, a funnel map, a marketing plan as a flow, the steps that bring someone from a channel to a sale or a booked call, or "map this in Funnelplan".
+when_to_use: 'Phrases such as map my funnel, customer journey, touchpoints, how do people get from the ad to the call, draw it in Funnelplan, mappa del funnel, customer journey map'
+allowed-tools: mcp__plugin_funnelplan_funnelplan__*
 ---
 
 # Map a customer journey
 
-You build the map with the Sitemap Studio tools; the person watches it appear in the open app (`npm run dev` in the Sitemap Studio folder, then http://localhost:5173). The map they have open is the one you change: read it first.
+You build the map with the Funnelplan tools; the person watches it appear in the open app (`npm run dev` in the Funnelplan folder, then http://localhost:5173). The map they have open is the one you change: read it first.
 
 1. **Read what is there.** Call `get_map`. If it already holds a journey, ask whether to extend it or start a new one (`new_map` starts another map and opens it; the one that was open stays in the person's maps).
 2. **Settle the brief.** Ask for, or infer and confirm in one line: the goal (the outcome the journey is for, such as a booked call, a sale, an install) and the topic (what it is about, for whom). Save them with `set_brief`. Every later step serves them.

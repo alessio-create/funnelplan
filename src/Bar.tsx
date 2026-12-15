@@ -42,7 +42,7 @@ export function BarButton({ icon: Icon, name, label, hint, active, disabled, onC
 export const BarSep = () => <span className="fb-sep" aria-hidden="true" />;
 
 /**
- * The floating bar at the bottom of a board, one pill (the live Sitemap Studio's pattern). Under 640px it folds to
+ * The floating bar at the bottom of a board, one pill (the live Funnelplan's pattern). Under 640px it folds to
  * one round button that opens it.
  */
 export function FloatBar({ label, children }: { label: string; children: ReactNode }) {

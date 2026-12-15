@@ -1,5 +1,5 @@
 ---
-name: Sitemap Studio
+name: Funnelplan
 description: A dark drafting table for customer journeys and funnels, drawn with Claude.
 colors:
   canvas-black: "#0e0e0e"
@@ -165,13 +165,13 @@ components:
     width: "380px"
 ---
 
-# Design System: Sitemap Studio
+# Design System: Funnelplan
 
 ## Overview
 
 **Creative North Star: "The Night Blueprint"**
 
-Sitemap Studio is a dark drafting table. The canvas is a sheet of near-black paper ruled with a fine dot grid, the cards are cut from one shade lighter, and the lines between them are drawn like a metro map, each in the colour of the card it leaves. The strategy is the drawing: every pixel of chrome exists to frame the map and then get out of its way. Color is not decoration here, it is information. A card's accent says what kind of touchpoint it is; green says something is written, running, or connected; red says a person leaks out or a link is broken.
+Funnelplan is a dark drafting table. The canvas is a sheet of near-black paper ruled with a fine dot grid, the cards are cut from one shade lighter, and the lines between them are drawn like a metro map, each in the colour of the card it leaves. The strategy is the drawing: every pixel of chrome exists to frame the map and then get out of its way. Color is not decoration here, it is information. A card's accent says what kind of touchpoint it is; green says something is written, running, or connected; red says a person leaks out or a link is broken.
 
 The look borrows its restraint from floorplan, Figma and Higgsfield: flat surfaces separated by shade, hairline borders, white type, one bright thing at a time. The tool must stay fast to read at a glance and calm to work in for an hour. What it rejects is equally deliberate: no purple, no theme toggle (black only), no glossy gradients or glows on cards, no boxes nested inside boxes, no default grey browser scrollbars.
 
@@ -377,7 +377,7 @@ Under the map's name, 360px wide, three sections top to bottom. Every map is kep
 A double-click on the name in the top bar turns it into the same field, in place of the menu's button. Below 720px the menu takes the width of the screen, under the first row of the bar. A map that arrives through a share link opens as a new map with one toast, "Opened as a new map: <name>"; nothing is asked.
 
 ### Floating bar
-One pill at the bottom centre of the board (the live Sitemap Studio's pattern): Card Charcoal, a Hairline Strong border, 14px radius, 46px high, the Bar shadow. Left to right on the map: Select (V) and Hand (H), "+ Step", Decision (D), Note (N), Lane (L); a hairline divider; Undo and Redo; a divider; zoom out, the zoom in mono (a click goes back to 100%), zoom in, Fit, Arrange (a menu: left to right, top to bottom); a divider; Help (a menu: Shortcuts, "How a map works" in five lines, the README on GitHub; `?` still opens the shortcuts). When the opening fit shows only the first cards of a big map, a quiet tag above the zoom figure says so until the view moves. Buttons are 34px squares; hover fills them with white at 12%; the active tool fills Hover Graphite with an inset Hairline Strong ring. A tooltip rises above each with its name and key. "+ Step" (A) opens the insert menu above the bar (below): on its own, or after the selected card. Hand (the default) drags the map; Select drags a box around pieces. The site board uses the same bar with its own tools: + Page, + Section, Undo, Redo, zoom, Fit, Shortcuts. In Simulate the bar rises above the simulation bar. Below 640px it folds to one 48px round button that opens it (wrapping to two rows, above the Ask Claude pill).
+One pill at the bottom centre of the board (the live Funnelplan's pattern): Card Charcoal, a Hairline Strong border, 14px radius, 46px high, the Bar shadow. Left to right on the map: Select (V) and Hand (H), "+ Step", Decision (D), Note (N), Lane (L); a hairline divider; Undo and Redo; a divider; zoom out, the zoom in mono (a click goes back to 100%), zoom in, Fit, Arrange (a menu: left to right, top to bottom); a divider; Help (a menu: Shortcuts, "How a map works" in five lines, the README on GitHub; `?` still opens the shortcuts). When the opening fit shows only the first cards of a big map, a quiet tag above the zoom figure says so until the view moves. Buttons are 34px squares; hover fills them with white at 12%; the active tool fills Hover Graphite with an inset Hairline Strong ring. A tooltip rises above each with its name and key. "+ Step" (A) opens the insert menu above the bar (below): on its own, or after the selected card. Hand (the default) drags the map; Select drags a box around pieces. The site board uses the same bar with its own tools: + Page, + Section, Undo, Redo, zoom, Fit, Shortcuts. In Simulate the bar rises above the simulation bar. Below 640px it folds to one 48px round button that opens it (wrapping to two rows, above the Ask Claude pill).
 
 ### Simulate bar
 One line, the floating bar's look, up to 1120px wide (it wraps only on a narrow screen). Left to right: Play (the Chalk square), Restart (hidden once the run has ended), People and Days as 30px chips (Raised Graphite, hairline, 8px radius: the name in Ink Muted, the number bold; Decision Amber while it is the example in use, Chalk once it is yours; no spinner arrows), the speed, then the reading as hairline chips with no fill: "Day 16/30", "5,596 in", "1 leads", "0 converted · 0.00%" (the converted number in Run Green). When the run ends the reading becomes the result: "0/10,000 converted · 0.00% · ~9 days", "Most leave at <step>" (a chip that shows that step, its name in Leak Red), Run again. Then zoom, Fit, the info note and close. The progress line runs along the bottom edge.
@@ -439,7 +439,7 @@ A 32px pill with a status dot and a small switch: green dot and Chalk text when 
 
 ### Don't:
 - **Don't** use purple anywhere, including card accents.
-- **Don't** add a light theme or a theme toggle; Sitemap Studio is black only.
+- **Don't** add a light theme or a theme toggle; Funnelplan is black only.
 - **Don't** give canvas cards shadows, gradients or glows (sticky notes keep their Sticky shadow).
 - **Don't** let an arrowhead leave its line, round a line's corners or run a line across a card, a note or a lane that is not its own.
 - **Don't** open the side panel for a decision, lane or note, or put anything on the left edge of the board.

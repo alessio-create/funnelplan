@@ -24,7 +24,7 @@ async function ask(req: Ask, signal: AbortSignal, onText: (chunk: string) => voi
   } catch (e) {
     if (signal.aborted) throw new StudioError('Stopped.');
     // The real reason: the bar may well show Claude as connected, so "not connected" would be a guess.
-    throw new StudioError(`The request to Claude did not go through (${e instanceof Error ? e.message : String(e)}). Is Sitemap Studio still running?`);
+    throw new StudioError(`The request to Claude did not go through (${e instanceof Error ? e.message : String(e)}). Is Funnelplan still running?`);
   }
   if (!res.ok || !res.body) {
     const why = (await res.text().catch(() => '')).trim().slice(0, 200);
@@ -130,7 +130,7 @@ const MAP_RULES = `- 8 to 30 nodes. Begin with one "start" node. End at the outc
 - An email, a message or a call only reaches people who left their contact: on every path to it put a form, a booking, a payment or a thank-you page first. The exception is one that opens the journey, joined to the start alone: a list the person already owns.
 - When a piece happens on a named channel or tool, set "platform" to its id (instagram, meta, googleads, google, youtube, tiktok, typeform, calendly, stripe, gmail, whatsapp, and so on from the list). Leave it empty for anything that is not on a specific platform.
 - For "page" and "form" pieces, list the page's sections top to bottom in "sections" (3 to 7), each with its type and a short title (such as hero "Hero with the promise", features "What you get", steps "How it works", faq "Questions people ask", cta "Book a call"). Leave it empty for every other piece.`;
-const MAP_SYSTEM = `You design customer-journey and funnel maps for Sitemap Studio, a visual canvas used by marketers and builders.
+const MAP_SYSTEM = `You design customer-journey and funnel maps for Funnelplan, a visual canvas used by marketers and builders.
 ${MAP_SHAPE}
 Rules:
 ${MAP_RULES}
@@ -279,7 +279,7 @@ export async function writeTodo(doc: MapDoc, stepId: string, signal: AbortSignal
   return clean;
 }
 
-const BRIEF_SYSTEM = `You write the brief of one step of a customer-journey map in Sitemap Studio: the four things to know before its words are written.
+const BRIEF_SYSTEM = `You write the brief of one step of a customer-journey map in Funnelplan: the four things to know before its words are written.
 - job: what this step must get done for the journey, as an outcome ("get the call booked"), never a description of the step.
 - moment: where the person is when they meet it: what they just did or saw, what they know, how they feel.
 - doubt: the one doubt or objection most likely to stop them here.
@@ -575,7 +575,7 @@ function channelBrief(doc: MapDoc, step: StepNode): string[] {
   ].filter(Boolean);
 }
 
-const POST_SYSTEM = `You write one post of an editorial calendar in Sitemap Studio: the caption, the script or the text itself, ready to publish on its channel.
+const POST_SYSTEM = `You write one post of an editorial calendar in Funnelplan: the caption, the script or the text itself, ready to publish on its channel.
 Write the post, not advice about it. No preamble, no closing remarks, no markdown headings. Short paragraphs; "- " for lists.
 Fit the channel and the format: a reel, a video or a story is a spoken script, hook first; a carousel is one short line per slide; a thread is numbered posts; an article is the article; an ad is its primary text.
 Serve the goal, the topic and the audience, and end by leading people to where the channel sends them.
@@ -621,7 +621,7 @@ export async function writePost(doc: MapDoc, stepId: string, postId: string, ins
   return out.text || full;
 }
 
-const POSTS_SYSTEM = `You plan the editorial calendar of one organic channel in Sitemap Studio: which posts go out on which days of the plan's window.
+const POSTS_SYSTEM = `You plan the editorial calendar of one organic channel in Funnelplan: which posts go out on which days of the plan's window.
 Rules:
 - Each post has a date (yyyy-mm-dd, inside the window), a format from the list, and a title: its hook, the first line people read or hear, under 100 characters, specific to the topic and the audience.
 - Propose a rhythm a small team can keep, spread over the whole window. When the plan already counts a number of posts for this channel, propose that many, less the ones already on the calendar.
@@ -683,7 +683,7 @@ export async function planPosts(doc: MapDoc, stepId: string, signal: AbortSignal
   return posts;
 }
 
-const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Sitemap Studio, from its own numbers.
+const STRATEGY_SYSTEM = `You write the short strategy of a marketing plan in Funnelplan, from its own numbers.
 Cover, in this order, each under a plain label on its own line: what each channel is for; why the budget is split this way; the content rhythm (how many pieces, where, how often over the window); what to measure each week; the weakest assumption (the one number that changes the plan most if it is wrong).
 Short paragraphs or "- " lists, 220 words at most. No markdown headings, no preamble, no closing remarks.
 Use only the numbers you are given, and say where a number is an example assumption or missing. Never invent a price, a result, a rate or a benchmark, and never promise an outcome: the forecast is an estimate from published averages.
@@ -740,7 +740,7 @@ export type ChatAnswer = { say: string; map: AiMap | null; write: { step: string
 const WRITE_SCHEMA = { type: 'object', additionalProperties: false, required: ['step', 'text'], properties: { step: { type: 'string' }, text: { type: 'string' } } } as const;
 const orNull = (schema: object) => ({ anyOf: [{ type: 'null' }, schema] });
 
-const CHAT_SYSTEM = `You are Claude, working beside a customer-journey map in Sitemap Studio, a visual canvas used by marketers and builders. The person talks to you in a chat next to the map.
+const CHAT_SYSTEM = `You are Claude, working beside a customer-journey map in Funnelplan, a visual canvas used by marketers and builders. The person talks to you in a chat next to the map.
 ${MAP_SHAPE}
 You answer with three things:
 - "say": always. Your answer to a question, or one or two plain sentences on what you changed or wrote.

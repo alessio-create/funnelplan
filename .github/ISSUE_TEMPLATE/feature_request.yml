@@ -1,0 +1,30 @@
+name: Feature idea
+description: Something that would make planning a journey easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+      description: Start with the problem, not the solution. What were you planning, writing or checking, and what got in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea, if you have one.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which part is it about?
+      options:
+        - Plan
+        - Map
+        - Feed
+        - Simulate
+        - Site board
+        - Calendar
+        - Chat with Claude
+        - Claude Code plugin or MCP tools
+        - Something else

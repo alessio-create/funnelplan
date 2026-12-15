@@ -4,7 +4,7 @@ import type { ReactFlowInstance } from '@xyflow/react';
 /*
  * How a board zooms and pans: the journey map and a site board take all of it from here, so a hand finds the same on both.
  *
- * Eased wheel zoom, ported from the original Sitemap Studio canvas: each wheel tick moves a
+ * Eased wheel zoom, ported from the original Funnelplan canvas: each wheel tick moves a
  * target zoom, and every frame the view glides a share of the way there, keeping the point
  * under the cursor still. Fast flicks are clamped so the view never overshoots.
  */
