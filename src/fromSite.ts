@@ -131,7 +131,96 @@ export function siteMap(scan: Scan, picked: string[], whose: Whose): MapDoc {
     left > 0 ? `${left} more page${left === 1 ? '' : 's'} of the site ${left === 1 ? 'is' : 'are'} left off the map (it shows the first ${SITE_PAGES}).` : '',
   ].filter(Boolean).join(' ');
   return {
-    version: 1, name: whose === 'competitor' ? `Competitor: ${domain}` : domain, description: short(description, 600),
+    version: 1, name: mapName(scan, whose), description: short(description, 600),
     nodes: [...(laid.nodes as AppNode[]), ...notes], edges: laid.edges,
   };
+}
+const mapName = (scan: Scan, whose: Whose) => (whose === 'competitor' ? `Competitor: ${domainOf(scan.site)}` : domainOf(scan.site));
+
+// ---------- Draw a strategy with Claude ----------
+// The scan as a prompt, then the rule enforced on what comes back: a card either carries a proof the scan holds, or says
+// it is a proposal. Claude cannot make a guess read as found.
+
+export const strategyName = (scan: Scan, whose: Whose) => `${mapName(scan, whose)} strategy`;
+const PROPOSED = 'Proposed: ';
+/** A proof line without its "(seen on n pages)": what a card's description must start with to count as found. */
+const proofStart = (f: Finding, site: string) => proofLine(f, site).replace(/ \(seen on \d+ pages\)$/, '');
+
+/** The request for "Draw a strategy with Claude": everything the scan proves, the ticked findings with their proof, and the rules. */
+export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): string {
+  const ticked = scan.findings.filter((f) => picked.includes(f.id));
+  const cards =ticked.filter((f) => groupOf(f) !== 'measured');
+  const measured = ticked.filter((f) => groupOf(f) === 'measured');
+  const list = (xs: string[], none: string) => (xs.length ? xs.map((x) => `- ${x}`).join('\n') : `- ${none}`);
+  return [
+    whose === 'competitor'
+      ? `Draw the funnel strategy of a competitor, ${scan.site}, from what its own website proves: what they appear to run, and the gaps the person could use against them.`
+      : `Draw a full funnel strategy for ${scan.site}, the person's own business, from what its website proves: from the first touch to the goal.`,
+    `Name the map "${strategyName(scan, whose)}". Write in the language of the site's pages.`,
+    '',
+    'Found on the site (each one ticked by the person, with its proof; its description must start with the line after "Card:"):',
+    list(cards.map((f) => `${f.label} [${groupOf(f)}]. Proof: ${f.proof}. Card: "${proofLine(f, scan.site)}"`), 'nothing was ticked'),
+    '',
+    'Measured on the site (never a card: put each in "fires" of the step it was found on):',
+    list(measured.map((f) => `${f.label}, ${placeOf(f.where, scan.site)}`), 'nothing'),
+    '',
+    `The site's pages (a page card for one of these starts its description with "Found: <its path> on the site"):`,
+    list(scan.pages.map((p) => `${new URL(p.url).pathname}${p.title ? ` "${p.title}"` : ''}${p.summary ? `: ${p.summary}` : ''}`), 'none listed'),
+    '',
+    'What the website cannot show (answer none of these yourself):',
+    list(scan.questions, 'nothing'),
+    '',
+    'What the read could not see:',
+    list(scan.limits, 'nothing'),
+    '',
+    'Rules:',
+    '- Keep one card for every finding under "Found on the site", and start its description with its "Card:" line, word for word.',
+    `- Every other step is not proved by the site: start its description with "${PROPOSED}" and say why in a few words (such as "${PROPOSED}nothing on the site follows up a booking").`,
+    whose === 'competitor'
+      ? `- Add the steps this competitor likely runs but the site does not prove, and the gaps the person could use, each one "${PROPOSED}…".`
+      : `- Add the missing steps of a full funnel for this business, from the first touch to the goal, each one "${PROPOSED}…".`,
+    '- Never invent numbers, prices, results, testimonials or names of people. Where a step needs one, say what to find out.',
+  ].join('\n');
+}
+
+/**
+ * Claude's strategy map, made honest: a step whose description does not start with a proof the scan holds (a ticked
+ * finding's proof line, the home page or a page of the site) starts with "Proposed: ". A card for something only
+ * measured (analytics, Tag Manager) is removed, its arrows joined across it. Named after the scan; the description says
+ * what "Proposed:" means.
+ */
+export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose): MapDoc {
+  const ticked = scan.findings.filter((f) => picked.includes(f.id));
+  const proofs = [
+    ...ticked.filter((f) => groupOf(f) !== 'measured').map((f) => proofStart(f, scan.site)),
+    `Found: the home page`, ...scan.pages.map((p) => `Found: ${new URL(p.url).pathname} on the site`),
+  ];
+  const measured = scan.findings.filter((f) => groupOf(f) === 'measured');
+  const isMeasure = (n: StepNode) => {
+    const label = n.data.label.toLowerCase();
+    return measured.some((f) => (!!f.platform && n.data.platform === f.platform) || (n.data.note ?? '').startsWith(proofStart(f, scan.site))
+      || label.startsWith(plainLabel(f).replace(/ container.*$/i, '').toLowerCase()));
+  };
+  const gone = new Set(doc.nodes.filter((n) => n.type === 'step' && isMeasure(n)).map((n) => n.id));
+  const nodes = doc.nodes.filter((n) => !gone.has(n.id)).map((n) => {
+    if (n.type !== 'step') return n;
+    const note = (n.data.note ?? '').trim();
+    return proofs.some((p) => note.startsWith(p)) || note.startsWith(PROPOSED) ? n : { ...n, data: { ...n.data, note: `${PROPOSED}${note || 'not on the site.'}` } };
+  });
+  // An arrow into removed cards is joined to the cards they led to, so the journey stays in one piece.
+  const kept = doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target));
+  const joined = new Set(kept.map((e) => `${e.source}>${e.target}`));
+  for (const a of doc.edges.filter((e) => gone.has(e.target) && !gone.has(e.source))) {
+    const walk = [a.target], seen = new Set(walk);
+    for (const id of walk) {
+      for (const b of doc.edges.filter((e) => e.source === id)) {
+        if (gone.has(b.target)) { if (!seen.has(b.target)) { seen.add(b.target); walk.push(b.target); } continue; }
+        if (joined.has(`${a.source}>${b.target}`)) continue;
+        joined.add(`${a.source}>${b.target}`);
+        kept.push(makeEdge({ id: `${a.source}>${b.target}`, source: a.source, target: b.target, sourceHandle: 'r', targetHandle: 'l' }));
+      }
+    }
+  }
+  const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
+  return { ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes, edges: kept };
 }

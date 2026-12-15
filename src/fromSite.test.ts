@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
-import { sanitize, type AppNode, type StepNode } from './model.ts';
+import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
 
 const SITE = 'https://www.acme.example/';
@@ -119,4 +119,65 @@ test('a site page is named from its title without the brand and without shouting
   assert.equal(pageName('', u), 'Store locator');
   assert.equal(pageName('/pages/store-locator', u), 'Store locator', 'a title that is only the path');
   assert.equal(pageName('UX', u), 'UX', 'a short acronym stays');
+});
+
+// ---------- Draw a strategy with Claude ----------
+test('the strategy prompt holds the site, whose it is, every ticked finding with its proof, the pages, questions and limits', () => {
+  const scan: Scan = { ...SCAN, pages: [{ url: SITE, title: 'Acme', summary: 'Headline: Coffee by post' }, { url: `${SITE}contact`, title: 'Contact' }], limits: ['https://www.acme.example/: the page is built in the browser, so it was opened in a browser on this computer.'] };
+  const p = strategyPrompt(scan, ['instagram', 'calendly', 'ga4'], 'mine');
+  assert.match(p, /full funnel strategy for https:\/\/www\.acme\.example\/, the person's own business/);
+  assert.match(p, /Name the map "acme\.example strategy"/);
+  assert.match(p, /- Instagram profile \[channels\]\. Proof: link: https:\/\/www\.instagram\.com\/acme\/\. Card: "Linked from the home page \(seen on 2 pages\)"/);
+  assert.match(p, /- Calendly booking \[capture\]\. Proof: link: https:\/\/calendly\.com\/acme\/intro\. Card: "Linked from \/contact"/);
+  assert.doesNotMatch(p.split('Measured on the site')[0], /Meta pixel|WhatsApp/, 'what was not ticked is not sent');
+  assert.match(p, /never a card[^\n]*\n- Google Analytics 4, the Tag Manager container GTM-AB12/);
+  assert.match(p, /- \/ "Acme": Headline: Coffee by post\n- \/contact "Contact"/);
+  for (const q of scan.questions) assert.ok(p.includes(`- ${q}`), q);
+  assert.ok(p.includes(`- ${scan.limits[0]}`));
+  assert.match(p, /start its description with "Proposed: " and say why/);
+  assert.match(p, /Never invent numbers, prices, results, testimonials/);
+  const rival = strategyPrompt(scan, [], 'competitor');
+  assert.match(rival, /strategy of a competitor, https:\/\/www\.acme\.example\/.*what they appear to run, and the gaps/);
+  assert.match(rival, /Name the map "Competitor: acme\.example strategy"/);
+  assert.match(rival, /Card:[^\n]*\n|- nothing was ticked/);
+});
+
+test('the strategy map: a step with no proof the scan holds says Proposed, a measurement card is removed and its arrows joined', () => {
+  const st = (id: string, label: string, note?: string, platform?: string): StepNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label, kind: 'page', color: 'gray', note, platform } });
+  const edge = (s: string, t: string) => ({ id: `${s}-${t}`, source: s, target: t });
+  const drawn = {
+    version: 1 as const, name: 'Whatever Claude said', description: 'A funnel.',
+    nodes: [
+      st('ig', 'Instagram', 'Linked from the home page, where people find the brand.', 'instagram'),
+      st('cal', 'Book a call', 'Linked from /contact'),
+      st('home', 'Home page', 'Found: the home page, https://www.acme.example/'),
+      st('p1', 'Contact us', 'Found: /p1 on the site'),
+      st('ga', 'Google Analytics', 'Tracks visits.', 'googleanalytics'),
+      st('gtm', 'Google Tag Manager', 'Loads the tags.'),
+      st('mail', 'Welcome email', 'Proposed: nothing on the site follows up a booking.'),
+      st('ads', 'Meta ads', 'Retarget visitors who did not book.', 'meta'),
+      st('fake', 'Pinterest', 'Found: Pinterest profile on the home page', 'pinterest'),
+      st('blank', 'Goal'),
+      { id: 'n1', type: 'note' as const, position: { x: 0, y: 0 }, width: 200, height: 80, data: { text: 'mine', color: 'sky' as const } },
+    ],
+    edges: [edge('ig', 'home'), edge('home', 'ga'), edge('ga', 'gtm'), edge('gtm', 'cal'), edge('cal', 'mail'), edge('mail', 'blank')],
+  } as unknown as MapDoc;
+  const d = markProposed(drawn, SCAN, ['instagram', 'calendly', 'ga4', 'gtm-GTM-AB12'], 'mine');
+  const by = new Map(steps(d.nodes).map((n) => [n.id, n.data.note]));
+  assert.equal(by.get('ig'), 'Linked from the home page, where people find the brand.', 'a proof kept, even with more words after it');
+  assert.equal(by.get('cal'), 'Linked from /contact');
+  assert.equal(by.get('home'), 'Found: the home page, https://www.acme.example/');
+  assert.equal(by.get('p1'), 'Found: /p1 on the site');
+  assert.equal(by.get('mail'), 'Proposed: nothing on the site follows up a booking.');
+  assert.equal(by.get('ads'), 'Proposed: Retarget visitors who did not book.');
+  assert.equal(by.get('fake'), 'Proposed: Found: Pinterest profile on the home page', '"Found" with no proof in the scan is a proposal');
+  assert.equal(by.get('blank'), 'Proposed: not on the site.');
+  assert.ok(!by.has('ga') && !by.has('gtm'), 'measured on the site: no card');
+  assert.deepEqual(d.edges.map((e) => `${e.source}>${e.target}`).sort(), ['cal>mail', 'home>cal', 'ig>home', 'mail>blank'], 'the journey stays in one piece');
+  assert.ok(d.nodes.some((n) => n.id === 'n1'), 'a note stays');
+  assert.equal(d.name, 'acme.example strategy');
+  assert.match(d.description!, /^Drawn by Claude from a scan of acme\.example\. .*"Proposed:" is Claude's proposal, not seen on the site\. A funnel\.$/);
+  for (const n of steps(d.nodes)) assert.match(n.data.note ?? '', /^(Found: |Linked from |Proposed: )/, n.id);
+  assert.equal(markProposed(drawn, SCAN, [], 'competitor').name, 'Competitor: acme.example strategy');
+  assert.equal(new Map(steps(markProposed(drawn, SCAN, [], 'mine').nodes).map((n) => [n.id, n.data.note])).get('ig'), 'Proposed: Linked from the home page, where people find the brand.', 'an unticked finding is no proof');
 });
