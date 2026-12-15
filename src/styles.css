@@ -1358,6 +1358,24 @@ details.lib-note p { margin: 6px 0 0; }
 .chat-empty a { align-self: flex-start; text-decoration: none; color: var(--text); border-color: var(--line-strong); }
 .chat-starter { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; line-height: 1.4; text-align: left; color: var(--text); }
 .chat-starter:hover:not(:disabled) { border-color: var(--line-strong); background: var(--hover); }
+/* Claude Code not found: what to install, the one command, and the way to check again. */
+.chat-connect { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raise); font-size: 13px; line-height: 1.5; }
+.chat-connect p { margin: 0; color: var(--muted); }
+.chat-connect ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.chat-connect li { color: var(--text); }
+.chat-connect a { color: var(--text); }
+.chat-connect code { padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); font: 500 12px 'JetBrains Mono Variable', ui-monospace, monospace; }
+.chat-connect li .chat-copy { margin-left: 4px; vertical-align: middle; }
+.chat-connect-row { display: flex; align-items: center; gap: 6px; }
+.chat-connect-row a { text-decoration: none; border-color: var(--line-strong); }
+/* Near a Claude button: why it cannot run (and the way to the chat), or a request that failed, with Try again. */
+.ai-off, .ai-fail { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 7px 7px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; }
+.ai-off { border: 1px solid var(--line); color: var(--muted); }
+.ai-off > svg { flex: none; }
+.ai-fail { border: 1px solid color-mix(in oklab, #ef6461 45%, var(--line)); color: #ef6461; }
+.ai-off > span, .ai-fail > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-off .ghost, .ai-fail .ghost { flex: none; color: var(--text); }
+.ai-off .ghost.small, .ai-fail .ghost.small:not(.icon) { border-color: var(--line-strong); }
 /* The message field: the card it is about, the words, then Claude's switch and Send. */
 .chat-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line); background: var(--surface); }
 .chat-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12.5px; line-height: 1.45; }

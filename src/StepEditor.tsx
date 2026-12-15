@@ -35,12 +35,36 @@ export type EditorApi = {
   todo: (id: string) => void;
   /** Claude fills the step's brief: the empty lines, or all four once all are written. */
   brief: (id: string) => void;
+  /** Why Claude cannot run now (null when it can): the Claude buttons are off and the editor says why, with the way to the chat. */
+  claudeOff: string | null; openChat: () => void;
+  /** A request from a step that failed: at is "brief:id", "todo:id" or "write:id"; it shows there with Try again. */
+  fail: { at: string; message: string; instruction?: string; opts?: WriteOpts } | null; dismissFail: () => void;
   nextEmail: (id: string) => void;
   go: (id: string) => void;
   openSite: (id: string) => void;
   setActive: (id: string) => void;
 };
 export const EditorContext = createContext<EditorApi | null>(null);
+
+/** A request to Claude that failed: its message where it was asked, with Try again, until it is dismissed. */
+export function Failed({ message, busy, onRetry, onDismiss }: { message: string; busy: boolean; onRetry: () => void; onDismiss: () => void }) {
+  return (
+    <div className="ai-fail" role="alert">
+      <span>{message}</span>
+      <button type="button" className="ghost small" disabled={busy} onClick={onRetry}><RotateCcw size={13} /> Try again</button>
+      <button type="button" className="ghost icon small" aria-label="Dismiss this error" onClick={onDismiss}><X size={14} /></button>
+    </div>
+  );
+}
+/** Why the Claude buttons near it cannot run, and the way to the chat, which shows how to connect Claude. */
+export function ClaudeOff({ why, onOpen }: { why: string; onOpen: () => void }) {
+  return (
+    <p className="ai-off" role="note">
+      <AiIcon size={13} /><span>{why} The Claude buttons wait until it runs.</span>
+      <button type="button" className="ghost small" onClick={onOpen}>Open the chat</button>
+    </p>
+  );
+}
 
 export const QUICK_ASKS = ['Make it shorter', 'Make it more persuasive', 'Add a clear call to action', 'Write 3 variants to choose from'];
 const BUTTONS = ['Learn more', 'Sign up', 'Book now', 'Get offer', 'Download', 'Contact us'];
@@ -115,6 +139,7 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
       <AutoText className={mode === 'panel' ? 'd-desc' : 'feed-desc'} value={d.note ?? ''} placeholder="One line: what happens here" label="Description"
         onChange={(v) => set({ note: v.replace(/\n/g, ' ') || undefined })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const b = root.current?.querySelector<HTMLElement>('.se-brief textarea'); if (b) b.focus(); else toContent(); } }} />
+      {x.claudeOff && <ClaudeOff why={x.claudeOff} onOpen={x.openChat} />}
       {takesContent(d.kind) && <BriefBlock id={id} brief={d.brief} onChange={(brief) => set({ brief })} onDone={toContent} />}
       {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
       {hasCalendar(d.kind) ? (
@@ -165,15 +190,16 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
           </div>
           {draft && !draft.section && <Preview draft={draft} />}
           <div className="se-claude">
-            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={x.busy && !writing} aria-label="Instruction for Claude"
+            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={(x.busy && !writing) || !!x.claudeOff} aria-label="Instruction for Claude"
               placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } }} />
             {writing
               ? <button className="claude-btn" onClick={x.stop}><Square size={13} /> Stop</button>
-              : <button className="claude-btn" disabled={x.busy} onClick={run} title={`${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
+              : <button className="claude-btn" disabled={x.busy || !!x.claudeOff} onClick={run} title={x.claudeOff ?? `${isWritten(d) ? 'Improve' : 'Write'} with Claude (Ctrl Enter in the content)`}>
                 <AiIcon size={14} /> {isWritten(d) ? 'Improve' : 'Write'}
               </button>}
           </div>
-          {isWritten(d) && !x.busy && (
+          {x.fail?.at === `write:${id}` && <Failed message={x.fail.message} busy={x.busy} onRetry={() => x.write(id, x.fail!.instruction ?? '', x.fail!.opts)} onDismiss={x.dismissFail} />}
+          {isWritten(d) && !x.busy && !x.claudeOff && (
             <div className="quick">
               {QUICK_ASKS.map((q) => <button key={q} className="pill link" onClick={() => x.write(id, q, { variants: q === QUICK_ASKS[3] })}>{q}</button>)}
             </div>
@@ -297,7 +323,7 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
             onRemove={() => setSections((list) => list.filter((y) => y.id !== s.id))}>
             {x.draft?.id === id && x.draft.section === s.id
               ? <Preview draft={x.draft} />
-              : <button className="ghost small se-write-sec" disabled={x.busy} onClick={() => x.write(id, '', { section: s.id })}><AiIcon size={13} /> Write this {part}</button>}
+              : <button className="ghost small se-write-sec" disabled={x.busy || !!x.claudeOff} title={x.claudeOff ?? undefined} onClick={() => x.write(id, '', { section: s.id })}><AiIcon size={13} /> Write this {part}</button>}
           </SectionEditor>
         ))}
         {!sections.length && <p className="d-empty">{form
@@ -383,11 +409,12 @@ function BriefBlock({ id, brief, onChange, onDone }: { id: string; brief?: Brief
     <section className="se-brief" aria-label="Brief">
       <div className="se-brief-head">
         <span>Brief{filled ? <span className="num"> · {filled}/4</span> : null}</span>
-        <button type="button" className="ghost small se-brief-ai" disabled={x.busy} onClick={() => x.brief(id)}
-          title={filled === 4 ? 'Claude writes a new brief: Undo brings yours back' : filled ? 'Claude fills the empty lines and keeps yours' : 'Claude writes the brief from the map'}>
+        <button type="button" className="ghost small se-brief-ai" disabled={x.busy || !!x.claudeOff} onClick={() => x.brief(id)}
+          title={x.claudeOff ?? (filled === 4 ? 'Claude writes a new brief: Undo brings yours back' : filled ? 'Claude fills the empty lines and keeps yours' : 'Claude writes the brief from the map')}>
           <AiIcon size={13} /> {asking ? 'Claude is writing…' : filled === 4 ? 'Rewrite with Claude' : filled ? 'Fill the rest with Claude' : 'Fill with Claude'}
         </button>
       </div>
+      {x.fail?.at === `brief:${id}` && <Failed message={x.fail.message} busy={x.busy} onRetry={() => x.brief(id)} onDismiss={x.dismissFail} />}
       {BRIEF.map((f) => (
         <div key={f.key} className="se-brief-row">
           <span className="se-brief-name" aria-hidden="true">{f.name}</span>
@@ -418,9 +445,10 @@ function Todo({ id, list, onChange }: { id: string; list?: string[]; onChange: (
       </button>
       {open && <>
         <Lines list={list} onChange={onChange} name="How to do it" placeholder="First thing to do: Enter adds the next" max={10} len={300} focus={asked} />
-        <button className="ghost small" disabled={x.busy} onClick={() => x.todo(id)}>
+        <button className="ghost small" disabled={x.busy || !!x.claudeOff} title={x.claudeOff ?? undefined} onClick={() => x.todo(id)}>
           <AiIcon size={13} /> {busy ? 'Claude is writing…' : filled ? 'Rewrite them with Claude' : 'Write them with Claude'}
         </button>
+        {x.fail?.at === `todo:${id}` && <Failed message={x.fail.message} busy={x.busy} onRetry={() => x.todo(id)} onDismiss={x.dismissFail} />}
       </>}
     </section>
   );

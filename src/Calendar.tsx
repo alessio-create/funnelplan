@@ -13,7 +13,7 @@ import { reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
 import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
-import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, EditorContext, Preview, type Draft } from './StepEditor.tsx';
 import './calendar.css';
 
 const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
@@ -60,7 +60,7 @@ type Props = {
   /** The map as Claude is given it. */
   doc: () => MapDoc;
   /** Claude: ready() says why not when it cannot run; busy while any request is out. */
-  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void; off: string | null; chat: () => void };
 };
 
 /**
@@ -376,8 +376,8 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
             <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}${all ? `, on ${channelName(node.data)}` : ''}`}>
               <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}{all ? `, on ${channelName(node.data)}` : ''}<kbd>N</kbd></span>
             </button>
-            <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
-              <AiIcon size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
+            <button className="tool fb-step" disabled={claude.busy || !!claude.off} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
+              <AiIcon size={15} /> Plan posts with Claude<span className="tip">{claude.off ?? 'A schedule for the window, to keep or discard'}</span>
             </button>
             <BarSep />
             <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
@@ -436,12 +436,13 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                     <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
                   </div>
                 )}
+                {claude.off && <ClaudeOff why={claude.off} onOpen={claude.chat} />}
                 <div className="se-claude">
-                  <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
+                  <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy || !!claude.off} aria-label="Instruction for Claude"
                     placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
                   {draft?.id === selPost.id && !draft.done
                     ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop</button>
-                    : <button className="claude-btn" disabled={claude.busy} onClick={() => runWrite(sel, instruction.trim())} title="From the map's goal, topic and audience, and this channel">
+                    : <button className="claude-btn" disabled={claude.busy || !!claude.off} onClick={() => runWrite(sel, instruction.trim())} title={claude.off ?? "From the map's goal, topic and audience, and this channel"}>
                       <AiIcon size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
                     </button>}
                 </div>

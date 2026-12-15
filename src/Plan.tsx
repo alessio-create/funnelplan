@@ -11,7 +11,7 @@ import { count, gapLine, listed, missingInputs, missingLine, money, shortBy, sho
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
-import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, EditorContext, Failed, Preview, type Draft } from './StepEditor.tsx';
 import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
@@ -29,10 +29,9 @@ type Props = {
   onOpen: (id: string) => void;
   /** The rows to show and mark: the paid channels whose budget was asked for on the Map. at: when, so asking again marks again. */
   mark?: { ids: string[]; at: number } | null;
-  /** Claude: ready() says why not when it cannot run; busy while any request is out. */
-  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
+  /** Claude: ready() says why not when it cannot run; busy while any request is out; off: why it cannot run now. */
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void; off: string | null; chat: () => void };
   doc: () => MapDoc;
-  onError: (message: string) => void;
 };
 
 // The channels offered by "Add a channel": each becomes a step on the map, named by its channel (an organic one's posts go on its calendar).
@@ -117,8 +116,10 @@ export default function PlanView(p: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
+  const [fail, setFail] = useState<string | null>(null); // a draft that failed: its message under the button, with Try again
   const run = async () => {
     if (!p.claude.ready()) return;
+    setFail(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     p.claude.setBusy(true);
@@ -127,7 +128,7 @@ export default function PlanView(p: Props) {
       const full = await draftStrategy(p.doc(), ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
       setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
     } catch (err) {
-      if (!ctrl.signal.aborted) p.onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) setFail(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
       // Stopped half way: what came so far stays in the preview, to keep or discard.
       setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
     } finally {
@@ -292,7 +293,9 @@ export default function PlanView(p: Props) {
               placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
           </div>
           {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
-          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
+          {p.claude.off && <ClaudeOff why={p.claude.off} onOpen={p.claude.chat} />}
+          {fail && <Failed message={fail} busy={p.claude.busy} onRetry={run} onDismiss={() => setFail(null)} />}
+          <button className="claude-btn" disabled={p.claude.busy || !!p.claude.off} title={p.claude.off ?? undefined} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
         </section>
       </div>
     </div>

@@ -228,7 +228,7 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
           <h2 className="ol-h">Outline of {name || 'the journey'}</h2>
           <div className="ol-top">
             <textarea className="ol-name" rows={1} value={name} onChange={(e) => onName(e.target.value.replace(/\n/g, ' '))} aria-label="Map name" />
-            <button className="ghost small" disabled={busy || confirm} onClick={() => (counts.todo ? setConfirm(true) : onWriteAll())} title="Claude writes every step that has no content yet, one after another"><AiIcon size={13} /> Write all</button>
+            <button className="ghost small" disabled={busy || confirm || !!x.claudeOff} onClick={() => (counts.todo ? setConfirm(true) : onWriteAll())} title={x.claudeOff ?? 'Claude writes every step that has no content yet, one after another'}><AiIcon size={13} /> Write all</button>
           </div>
           <button className="ol-goal" onClick={onPlan} title={`${topic ? `Topic: ${topic}. ` : ''}The goal and the topic are written in the Plan: open it`}>
             {goal || 'Set the goal in the Plan'}

@@ -63,9 +63,11 @@ type Props = {
   placeholder: string; intro: string; starters: Starter[];
   /** How many steps have no content: "Write every empty step" asks before it writes them. */
   emptySteps: number;
-  claude: { on: boolean; state: { connected: boolean; version?: string } | null; toggle: (on: boolean) => void };
+  claude: { on: boolean; state: { connected: boolean; version?: string } | null; toggle: (on: boolean) => void; recheck: () => void };
   /** A hosted copy has no Claude: where its page says how to run the app. */
   hostedLink: string | null;
+  /** Where the docs say how to connect Claude Code, for the card shown while it is not found. */
+  setupLink: string;
   /** The map's history mark now: a change can be undone from its card while its own mark is still this one. */
   mark: number; undoKeys: string;
   /**
@@ -183,6 +185,8 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
   const { busy } = p;
   const { on, state } = p.claude;
   const tone = on && state?.connected ? ' on' : on && state ? ' off' : '';
+  // Claude Code was not found: the chat shows how to connect it instead of prompts that can only fail.
+  const missing = on && !!state && !state.connected && !p.hostedLink;
   // The cards of the map by name, so a bold name in an answer can show its card.
   const cards = new Map(x.nodes.flatMap((n) => (n.type === 'step' || n.type === 'decision' ? [[n.data.label.replace(/\s+/g, ' ').trim().toLowerCase(), n.id] as const] : [])));
 
@@ -190,7 +194,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, [p.focusAt]);
 
   // Sent while Claude works, a message waits its turn instead of being refused.
-  const send = () => { const t = p.text.trim(); if (!t || !on) return; if (busy) p.onQueue(t); else p.onSend(t); p.onText(''); };
+  const send = () => { const t = p.text.trim(); if (!t || !on || missing) return; if (busy) p.onQueue(t); else p.onSend(t); p.onText(''); };
   const start = (s: Starter) => {
     if (s.act === 'fill') { p.onText(s.label); field.current?.focus(); }
     else if (s.act === 'send') p.onSend(s.label);
@@ -209,7 +213,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
             <p>Claude draws and writes maps when Funnelplan runs on your computer.</p>
             <a className="ghost small" href={p.hostedLink} target="_blank" rel="noreferrer">How to run it</a>
           </div>
-        ) : !p.turns.length && (
+        ) : !p.turns.length && !missing && (
           <div className="chat-empty">
             <p>{p.intro}</p>
             {p.starters.map((s) => <button key={s.label} className="chat-starter" disabled={busy || !on} onClick={() => start(s)}>{s.label}</button>)}
@@ -287,6 +291,21 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
             </div>
           </div>
         )))}
+        {missing && (
+          <div className="chat-connect" role="note" aria-label="Connect Claude Code">
+            <b>Connect Claude Code</b>
+            <p>The chat and every Claude button run on Claude Code on this computer, with your Claude subscription. It was not found.</p>
+            <ol>
+              <li>Install <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noreferrer">Claude Code</a>.</li>
+              <li>Sign in once, in a terminal: <code>claude</code> <CopyButton text="claude" /></li>
+              <li>Check again here.</li>
+            </ol>
+            <div className="chat-connect-row">
+              <button type="button" className="primary small" onClick={p.claude.recheck}><RotateCcw size={13} /> Check again</button>
+              <a className="ghost small" href={p.setupLink} target="_blank" rel="noreferrer">Getting started</a>
+            </div>
+          </div>
+        )}
       </div>
 
       {!p.hostedLink && (
@@ -324,8 +343,8 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
               <button type="button" aria-label={`Stop talking about ${p.about.label}`} onClick={p.onAboutClear}><X size={12} /></button>
             </span>
           )}
-          <textarea ref={field} rows={1} value={p.text} disabled={!on} aria-label="Message to Claude"
-            placeholder={!on ? 'Claude is off: turn it on to chat' : busy ? 'Write the next one: it goes when Claude is done' : p.placeholder}
+          <textarea ref={field} rows={1} value={p.text} disabled={!on || missing} aria-label="Message to Claude"
+            placeholder={!on ? 'Claude is off: turn it on to chat' : missing ? 'Connect Claude Code to chat' : busy ? 'Write the next one: it goes when Claude is done' : p.placeholder}
             onChange={(e) => p.onText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="chat-row">
@@ -342,7 +361,7 @@ export function Chat({ since = performance.timeOrigin, ...p }: Props) {
               ? <button type="submit" className="send" aria-label="Send when Claude is done" title="Send when Claude is done"><CornerDownLeft size={15} /></button>
               : busy
                 ? <button type="button" className="send" onClick={p.onStop} aria-label="Stop"><Square size={14} /></button>
-                : <button type="submit" className="send" disabled={!p.text.trim() || !on} aria-label="Send"><ArrowRight size={16} /></button>}
+                : <button type="submit" className="send" disabled={!p.text.trim() || !on || missing} aria-label="Send"><ArrowRight size={16} /></button>}
           </div>
         </form>
       )}

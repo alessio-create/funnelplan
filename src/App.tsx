@@ -169,6 +169,13 @@ function Editor() {
   const hosted = claude?.local === false;
   useEffect(() => { localStorage.setItem('sitemap-studio:claude', claudeOn ? 'on' : 'off'); }, [claudeOn]);
   useEffect(() => { claudeStatus().then(setClaude); }, []);
+  const recheckClaude = () => { setClaude(null); claudeStatus().then(setClaude); };
+  // Why Claude cannot run now, for the buttons that ask it (they say so where they are); null when it can, or while it is checked.
+  const claudeWhy = hosted ? 'Claude works when Funnelplan runs on your computer.' : !claudeOn ? 'Claude is off: turn it on with the switch in the chat.'
+    : claude && !claude.connected ? 'Claude Code was not found on this computer.' : null;
+  // A Claude request from a step that failed: its message stays where it was asked (the brief, How to do it, the Write row), with Try again.
+  const [fail, setFail] = useState<{ at: string; message: string; instruction?: string; opts?: WriteOpts } | null>(null);
+  const failed = (at: string, err: unknown, more?: { instruction: string; opts: WriteOpts }) => setFail({ at, message: err instanceof StudioError ? err.message : 'Something went wrong while writing.', ...more });
   const [keysOpen, setKeysOpen] = useState(false);
   const [howOpen, setHowOpen] = useState(false); // "How a map works", from the bar's help menu
   // Hand: a drag on the canvas moves the map (as before). Select: it draws a box around pieces.
@@ -1007,6 +1014,7 @@ function Editor() {
   // A step's brief from Claude: the empty lines filled, the person's kept; with all four written, a new brief (Undo brings them back).
   const runBrief = async (id: string) => {
     if (needKey() || busy) return;
+    setFail(null);
     const n = live.current.nodes.find((m) => m.id === id);
     const all = n?.type === 'step' && BRIEF.every((f) => n.data.brief?.[f.key]);
     const ctrl = new AbortController();
@@ -1015,7 +1023,7 @@ function Editor() {
     try {
       patchData(id, { brief: await writeBrief(doc(), id, ctrl.signal, all) });
     } catch (err) {
-      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) failed(`brief:${id}`, err);
     } finally {
       setBusy(null);
     }
@@ -1024,13 +1032,14 @@ function Editor() {
   const runTodo = async (id: string) => {
     if (needKey() || busy) return;
     if (!goal && !topic) flash('Tip: set the goal and topic in Plan, so the instructions serve them.');
+    setFail(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'todo', id });
     try {
       patchData(id, { todo: await writeTodo(doc(), id, ctrl.signal) });
     } catch (err) {
-      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) failed(`todo:${id}`, err);
     } finally {
       setBusy(null);
     }
@@ -1045,6 +1054,7 @@ function Editor() {
   const runWrite = async (id: string, instruction = '', opts: WriteOpts & { direct?: boolean } = {}) => {
     if (needKey() || busy) return false;
     const variants = opts.variants ?? /\b3 variants\b/i.test(instruction);
+    setFail(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy({ kind: 'write', id });
@@ -1057,7 +1067,7 @@ function Editor() {
       } else setDraft((dr) => dr && { ...dr, texts: variants && splitVariants(full).length > 1 ? splitVariants(full) : [full.trim()], done: true });
       return true;
     } catch (err) {
-      if (!ctrl.signal.aborted) flash(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) failed(`write:${id}`, err, { instruction, opts: { section: opts.section, variants: opts.variants } });
       // Stopped half way: what came so far stays in the preview, to keep or discard.
       setDraft((dr) => (dr && dr.texts[0].trim() ? { ...dr, done: true } : null));
       return false;
@@ -1577,7 +1587,7 @@ function Editor() {
     draft, focusReq, focused: () => setFocusReq(null), onData: editData,
     write: (id, instruction, opts) => { runWrite(id, instruction, opts); },
     keep: keepDraft, discard: () => setDraft(null), retry: retryDraft, stop,
-    todo: runTodo, brief: runBrief, nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
+    todo: runTodo, brief: runBrief, claudeOff: claudeWhy, openChat, fail, dismissFail: () => setFail(null), nextEmail: addNextEmail, go: goToStep, openSite, setActive: (id) => { if (view === 'feed') setActive(id); },
   };
 
   // What the chat offers before the first message, by what is on screen, and what its field and the pill say.
@@ -1595,7 +1605,8 @@ function Editor() {
       intro={site ? 'Ask about this site, or describe it and Claude plans its pages and sections.'
         : order.length ? 'Ask a question, ask for a change to the map, or ask for the words of a step. A change shows here with Undo, and what Claude writes waits for you to keep it.'
         : 'Describe a strategy and Claude draws the map. An example to start from:'}
-      starters={starters} emptySteps={toWrite().length} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn }} hostedLink={hosted ? `${REPO_URL}#quick-start` : null}
+      starters={starters} emptySteps={toWrite().length} claude={{ on: claudeOn, state: claude, toggle: setClaudeOn, recheck: recheckClaude }} hostedLink={hosted ? `${REPO_URL}#quick-start` : null}
+      setupLink={`${REPO_URL}/blob/main/docs/getting-started.md#connect-claude`}
       mark={hist.current.seq} since={histFrom.current} undoKeys={`${MOD} Z`} focusAt={chatFocus}
       onSend={(t) => { sendChat(t); }} onStop={stop} onRetry={retryTurn} onUndo={undoChat} onKeep={keepChatDraft} onDiscard={(id) => patchTurn(id, { draft: undefined })}
       onClear={() => setTurns(() => [])} onWriteAll={chatWriteAll} onRefine={refineDraft}
@@ -1837,17 +1848,17 @@ function Editor() {
 
           {view === 'plan' && (
             <PlanView name={name} description={description} goal={goal} topic={topic} onName={setName} onDescription={setDescription} onGoal={setGoal} onTopic={setTopic}
-              plan={plan} onPlan={setPlan} nodes={nodes} edges={edges} order={order} onData={patchData} doc={doc} onError={flash}
+              plan={plan} onPlan={setPlan} nodes={nodes} edges={edges} order={order} onData={patchData} doc={doc}
               onAdd={(n, e) => { setNodes((ns) => [...ns, n]); if (e) setEdges((es) => [...es, e]); }}
               onOpen={(id) => { setView('map'); setTimeout(() => focus(id), 60); }} mark={budget}
               onBack={() => setView(planFrom.current)} from={{ map: 'the Map', feed: 'the Feed', sim: 'Simulate' }[planFrom.current]}
-              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }} />
+              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null), off: claudeWhy, chat: () => { setView('map'); openChat(); } }} />
           )}
 
           {cal && calStep && (
             <CalendarBoard step={calStep.id} all={cal.all} nodes={nodes} edges={edges} plan={plan} onPlan={setPlan} onData={patchData} onBack={() => setCal(null)}
               from={view === 'sim' ? 'Simulate' : `the ${VIEWS.find(([v]) => v === view)![1]}`} paused={keysOpen} onError={flash} doc={doc}
-              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null) }}
+              claude={{ ready: () => !needKey() && !busy, busy: !!busy, setBusy: (on) => setBusy(on ? { kind: 'plan' } : null), off: claudeWhy, chat: () => { setCal(null); if (view === 'plan') setView('map'); openChat(); } }}
               undo={{ can: hist.current.past.length > 0, run: () => travel('undo') }} redo={{ can: hist.current.future.length > 0, run: () => travel('redo') }} onKeys={() => setKeysOpen((o) => !o)} />
           )}
 
