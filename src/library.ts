@@ -1,6 +1,6 @@
 // Libraries of ready pages and sections: page kinds, project blueprints, industries and how to write each section.
 // Pure data and small pure functions, shared by the site board, Claude and the MCP server.
-// Ported from the earlier hosted Sitemap Studio (same author, MIT), mapped onto today's section types.
+// Ported from the earlier hosted Funnelplan (same author, MIT), mapped onto today's section types.
 import { UTILITY_KINDS, sitePages, standardId, type AppEdge, type AppNode, type Section, type SectionType, type Site, type StandardPage, type StepData, type UtilityKind } from './model.ts';
 import { planSite } from './flow.ts';
 

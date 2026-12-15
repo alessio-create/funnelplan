@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 // Where share links open when the app runs on this computer, and where its code lives.
 const SHARE_BASE = 'https://sitemapstudio.xyz/';
-export const REPO_URL = 'https://github.com/alessio-create/sitemap-studio';
+export const REPO_URL = 'https://github.com/alessio-create/funnelplan';
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,
   getNodesBounds, getViewportForBounds, useEdgesState, useNodesInitialized, useNodesState, useReactFlow, useViewport, useViewportStore, type Connection, type OnConnectEnd, type Viewport,
@@ -60,7 +60,7 @@ const SHORTCUTS: [string, string][] = [
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map; on a site board, the whole site'], ['+ -', 'Zoom in or out, on the map and on a site board alike (so do the wheel, a pinch, and a drag of the board with any button)'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
-  [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, 'Redo (also ${MOD} Y)'], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
+  [`${MOD} Z`, 'Undo'], [`${MOD} Shift Z`, `Redo (also ${MOD} Y)`], [`${MOD} Enter`, 'Post a comment'], [`${MOD} D`, 'Duplicate'], [`${MOD} S`, 'Save as .json'], ['?', 'This list'],
   ['J K', 'In the Feed: the next or the previous step (also ↓ and ↑); Enter puts the cursor in its first field'],
   ['Alt ↑ ↓', 'In the Feed: move the open step one place up or down (or drag its row in the outline)'],
   ['← → ↑ ↓', 'In a calendar (Enter or a double-click on an organic channel card opens it; on a paid one they open its budget in the Plan): move between days; Enter opens the day, N adds a post there, Delete removes the open post, Esc goes back'],
@@ -360,7 +360,7 @@ function Editor() {
     loadDoc(d);
   }, [loadDoc]);
 
-  // Shared with Claude: the app saves to ~/.sitemap-studio/map.json through the local server and
+  // Shared with Claude: the app saves to ~/.funnelplan/map.json through the local server and
   // picks up what Claude changes there (MCP server), without moving the view.
   const shared = useRef({ rev: -1, last: '' });
   /** keep: the map on screen is filed before another one takes its place (not at start-up: there the file is the newer copy). */
@@ -996,7 +996,7 @@ function Editor() {
 
   // ---------- Studio (Claude) ----------
   const needKey = () => {
-    if (hosted) { flash('Claude works when you run Sitemap Studio on your computer: see the README.'); return true; }
+    if (hosted) { flash('Claude works when you run Funnelplan on your computer: see the README.'); return true; }
     if (!claudeOn) { flash('Claude is off: turn it on with its switch (press /).'); return true; }
     if (claude && !claude.connected) { flash('Claude Code is not set up on this computer: install it, sign in with "claude", then reload.'); return true; }
     return false;
@@ -1615,7 +1615,7 @@ function Editor() {
       <div className="app">
         <header className="bar">
           <div className="bar-left">
-            <span className="brand" title="Sitemap Studio"><Logo /></span>
+            <span className="brand" title="Funnelplan"><Logo /></span>
             <span className="crumb">/</span>
             {renaming ? (
               <NameField className="bar-name" autoFocus value={name} onSave={setName} onDone={() => setRenaming(false)} label="Map name" />
@@ -1988,7 +1988,7 @@ function Editor() {
                 <Network size={18} /><b>Open an example</b><small>From ad to booked call, 16 pieces to look at and change</small>
               </button>
               <button onClick={() => { setView('map'); openChat(); }}>
-                <WandSparkles size={18} /><b>Describe it to Claude</b><small>{hosted ? 'Needs Sitemap Studio running on your computer' : 'Claude draws the map from a few sentences'}</small>
+                <WandSparkles size={18} /><b>Describe it to Claude</b><small>{hosted ? 'Needs Funnelplan running on your computer' : 'Claude draws the map from a few sentences'}</small>
               </button>
               <button onClick={() => { setView('map'); addStep('start'); }}>
                 <Rocket size={18} /><b>Start from scratch</b><small>Adds the start; the + on a card adds each next step</small>

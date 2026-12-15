@@ -1,6 +1,6 @@
 # Security
 
-Sitemap Studio runs a small local server next to the app (`npm run dev` or `npm run preview`). It starts the Claude Code installed on your computer and reads and writes `~/.sitemap-studio/map.json` (the open map) and `~/.sitemap-studio/maps/` (every map you have made, one file each).
+Funnelplan runs a small local server next to the app (`npm run dev` or `npm run preview`). It starts the Claude Code installed on your computer and reads and writes `~/.funnelplan/map.json` (the open map) and `~/.funnelplan/maps/` (every map you have made, one file each).
 
 How it is guarded:
 

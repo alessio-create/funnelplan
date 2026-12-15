@@ -1,6 +1,6 @@
-// Sitemap Studio for Claude: an MCP server that reads and edits the map open in the app.
-// Add it to Claude Code:  claude mcp add sitemap-studio -- node <path to this repo>/server/mcp.ts
-// Changes land in ~/.sitemap-studio/map.json and appear in the open app within a second or two.
+// Funnelplan for Claude: an MCP server that reads and edits the map open in the app.
+// Add it to Claude Code:  claude mcp add funnelplan -- node <path to this repo>/server/mcp.ts
+// Changes land in ~/.funnelplan/map.json and appear in the open app within a second or two.
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
@@ -18,7 +18,7 @@ import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
-const server = new McpServer({ name: 'sitemap-studio', version: '0.1.0' });
+const server = new McpServer({ name: 'funnelplan', version: '0.2.0' });
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const fail = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -98,7 +98,7 @@ const place = (doc: MapDoc, after?: string) => {
 const planText = (doc: MapDoc) => `Plan:\n${planLines(doc, { brief: false }).lines.join('\n')}${doc.plan?.strategy ? `\n\nStrategy:\n${doc.plan.strategy}` : ''}`;
 
 server.registerTool('get_map', {
-  description: 'Read the Sitemap Studio map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow. Then its plan: the target, audience and niche, each channel (ads, posts, lists) with its budget or posts, views, clicks and forecast row (people who reach the goal, cost per result), the totals against the target, the editorial calendar (each organic channel\'s posts dated inside the plan\'s window, with their ids: the ones the forecast counts; a paid channel has a budget and no posts), the rate and days of every other step, and the strategy. Each number says whether it is the person\'s own, a published benchmark or an example assumption.',
+  description: 'Read the Funnelplan map that is open: every piece in reading order with its id, type, platform, description and whether its content is written, plus every arrow. Then its plan: the target, audience and niche, each channel (ads, posts, lists) with its budget or posts, views, clicks and forecast row (people who reach the goal, cost per result), the totals against the target, the editorial calendar (each organic channel\'s posts dated inside the plan\'s window, with their ids: the ones the forecast counts; a paid channel has a budget and no posts), the rate and days of every other step, and the strategy. Each number says whether it is the person\'s own, a published benchmark or an example assumption.',
   inputSchema: z.object({}),
 }, async () => { const { doc } = readStore(); return text(`${describe(doc)}\n\n${planText(doc)}`); });
 

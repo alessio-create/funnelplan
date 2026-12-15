@@ -1,6 +1,6 @@
 {
-  "name": "sitemap-studio",
-  "version": "0.1.0",
+  "name": "funnelplan",
+  "version": "0.2.0",
   "description": "Map a customer journey or a funnel, write every step, check it and simulate it, with Claude. Runs on your computer.",
   "private": true,
   "type": "module",
@@ -9,10 +9,10 @@
   "homepage": "https://sitemapstudio.xyz",
   "repository": {
     "type": "git",
-    "url": "https://github.com/alessio-create/sitemap-studio.git"
+    "url": "https://github.com/alessio-create/funnelplan.git"
   },
   "bugs": {
-    "url": "https://github.com/alessio-create/sitemap-studio/issues"
+    "url": "https://github.com/alessio-create/funnelplan/issues"
   },
   "keywords": [
     "customer-journey",

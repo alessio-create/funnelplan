@@ -329,9 +329,9 @@ test('Copy as prompt lists, per organic channel, its posts with their dates', ()
 
 test('MCP: plan_posts adds posts to an organic channel and changes one by its id; update_step replaces the calendar; get_map lists it; a paid channel is refused', async () => {
   // The server only ever reads and writes the folder it is given here: a fresh one.
-  const home = mkdtempSync(join(tmpdir(), 'sitemap-studio-test-'));
+  const home = mkdtempSync(join(tmpdir(), 'funnelplan-test-'));
   writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: 1, by: 'app', doc: WITH_META }));
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/mcp.ts', import.meta.url))], { env: { ...process.env, SITEMAP_STUDIO_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/mcp.ts', import.meta.url))], { env: { ...process.env, FUNNELPLAN_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map<number, (r: { result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] } }) => void>();
   let buf = '';
   child.stdout.setEncoding('utf8').on('data', (d: string) => {

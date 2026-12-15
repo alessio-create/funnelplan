@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Sitemap Studio is small on purpose: a journey map, its Feed, its health check and its simulation, with Claude inside.
+Thanks for helping. Funnelplan is small on purpose: a journey map, its Feed, its health check and its simulation, with Claude inside.
 
 ## Set up
 
@@ -20,6 +20,8 @@ Node 22.18 or later. Claude Code is only needed to try the Claude features.
 - Never add a dependency for what a few lines can do.
 
 ## Where things are
+
+The full layout, the checks and the release steps are in [Developing Funnelplan](docs/development.md).
 
 - `src/App.tsx`: the editor (top bar, canvas, side panel, Claude bar).
 - `src/nodes.tsx`: the cards. `src/Feed.tsx`, `src/Overview.tsx`, `src/Sim.tsx`: the other views.

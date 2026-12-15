@@ -109,7 +109,7 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
 
 export function claudeBridge(): Plugin {
   return {
-    name: 'sitemap-studio-claude-bridge',
+    name: 'funnelplan-claude-bridge',
     configureServer(server) { server.middlewares.use(handler); },
     configurePreviewServer(server) { server.middlewares.use(handler); },
   };

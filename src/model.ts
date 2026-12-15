@@ -798,7 +798,7 @@ function cleanNode(raw: unknown): AppNode | null {
 // only known fields survive, so a crafted file cannot inject styles or props.
 export function sanitize(raw: unknown): MapDoc {
   const r = obj(raw);
-  if (!Array.isArray(r.nodes) || !Array.isArray(r.edges)) throw new Error('This is not a Sitemap Studio map.');
+  if (!Array.isArray(r.nodes) || !Array.isArray(r.edges)) throw new Error('This is not a Funnelplan map.');
   if (r.nodes.length > 2000 || r.edges.length > 5000) throw new Error('Map too large.');
   const nodes = linkPages(unnest(r.nodes).map(cleanNode).filter((n): n is AppNode => n !== null));
   const ids = new Set(nodes.map((n) => n.id));
