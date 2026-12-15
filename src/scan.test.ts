@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { detect, detectScript, limitsOf, mergeFindings, pagesOf, questions, sitemapPages, titleOf, type Finding } from './scan.ts';
-import { scanSite } from '../server/scan.ts';
+import { detect, detectScript, limitsOf, mergeFindings, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding } from './scan.ts';
+import { browserBin, scanSite } from '../server/scan.ts';
 
 const URL0 = 'https://shop.example/';
 const ids = (html: string, url = URL0) => detect(html, url).map((f) => f.id);
@@ -237,6 +237,54 @@ test('scanSite stops after 3 redirects and keeps only the first 2 MB', async () 
   const scan = await scanSite('https://b.example/', big.fetchImpl, PUBLIC);
   assert.deepEqual(scan.findings, [], 'what comes after 2 MB is not read');
   assert.ok(scan.limits.some((l) => /first 2 MB/.test(l)));
+});
+
+test('a page\'s summary: its description, headline, sections and main buttons, 400 characters at most', () => {
+  const html = `<head><meta content="Coffee by post, roasted &amp; sent weekly." name="description"></head><body><h1>Fresh <em>coffee</em></h1>
+    <h2>How it works</h2><h2>Plans</h2><h2>Questions</h2><a href="/x">Read more</a><a class="btn btn-primary" href="/sub">Subscribe</a>
+    <button type="button"><svg><text>icon</text></svg>Book a call</button><a role="button" href="#">Subscribe</a></body>`;
+  assert.equal(summaryOf(html), 'Description: Coffee by post, roasted & sent weekly. Headline: Fresh coffee. Sections: How it works; Plans; Questions. Buttons: Subscribe, Book a call');
+  assert.equal(summaryOf('<title>Only a title</title><div id="root"></div>'), '', 'nothing to say: no summary');
+  const long = summaryOf(`<meta name="description" content="${'word '.repeat(80)}"><h1>${'h '.repeat(80)}</h1>${Array.from({ length: 6 }, (_, i) => `<h2>${'section '.repeat(14)}${i}</h2>`).join('')}`);
+  assert.ok(long.length <= 400, `${long.length}`);
+  assert.ok(long.endsWith('…'));
+});
+
+const SPA = (title: string) => `<html><head><title>${title}</title><script type="module" src="/assets/index-abc.js"></script></head><body><div id="root"></div></body></html>`;
+test('scanSite opens a page built in the browser in the local browser and reads it as shown', async () => {
+  const web = fakeWeb({ 'https://app.example/': SPA('App'), 'https://app.example/contact': SPA('Contact'), 'https://app.example/sitemap.xml': '<urlset><url><loc>https://app.example/pricing</loc></url></urlset>' });
+  const opened: string[] = [];
+  const render = async (url: string) => {
+    opened.push(url);
+    return url.endsWith('/contact')
+      ? `<title>Contact us</title><h1>Talk to us</h1>${a('https://calendly.com/app/intro', 'Book')}<p>${'Words. '.repeat(60)}</p>`
+      : `<title>App</title><meta name="description" content="The app."><h1>Plan it</h1>${a('/contact', 'Contact')}${a('https://www.instagram.com/app.example/')}<p>${'Words. '.repeat(60)}</p>${src('/assets/index-abc.js')}`;
+  };
+  const scan = await scanSite('app.example', web.fetchImpl, PUBLIC, render);
+  assert.deepEqual(opened, ['https://app.example/', 'https://app.example/contact'], 'the home, then the page that matters it links to');
+  assert.deepEqual(scan.findings.map((f) => [f.id, f.proof, f.where]), [
+    ['instagram', 'link: https://www.instagram.com/app.example/', 'https://app.example/'], ['calendly', 'link: https://calendly.com/app/intro', 'https://app.example/contact'],
+  ]);
+  assert.equal(scan.limits.filter((l) => /opened in a browser on this computer \(headless, an empty profile\) and read as it showed/.test(l)).length, 2, 'each rendered page is said to be');
+  assert.ok(!scan.limits.some((l) => /so little was readable/.test(l)));
+  assert.deepEqual(scan.pages, [
+    { url: 'https://app.example/', title: 'App', summary: 'Description: The app. Headline: Plan it' },
+    { url: 'https://app.example/contact', title: 'Contact us', summary: 'Headline: Talk to us' },
+    { url: 'https://app.example/pricing', title: '/pricing' },
+  ]);
+});
+
+test('scanSite with no browser, or a browser that fails, keeps the page as served and says why', async () => {
+  const web = fakeWeb({ 'https://app.example/': SPA('App') });
+  const none = await scanSite('app.example', web.fetchImpl, PUBLIC, null);
+  assert.ok(none.limits.some((l) => /built in the browser, so little was readable.*set FUNNELPLAN_BROWSER/.test(l)));
+  const broke = await scanSite('app.example', web.fetchImpl, PUBLIC, async () => { throw new Error('it took longer than 20 seconds'); });
+  assert.ok(broke.limits.some((l) => /so little was readable.*failed \(it took longer than 20 seconds\)/.test(l)));
+  let asked = 0;
+  await scanSite('https://plain.example/', fakeWeb({ 'https://plain.example/': `<p>${'Real words. '.repeat(40)}</p>` }).fetchImpl, PUBLIC, async () => { asked++; return ''; });
+  assert.equal(asked, 0, 'a page that is readable as served is not opened');
+  assert.equal(browserBin({ FUNNELPLAN_BROWSER: join(tmpdir(), 'no-such-browser.exe') }, 'win32'), null, 'a browser named but missing: none');
+  assert.equal(browserBin({ FUNNELPLAN_BROWSER: process.execPath }, 'linux'), process.execPath);
 });
 
 // ---------- The bridge route ----------

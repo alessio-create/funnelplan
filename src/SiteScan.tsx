@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { asModal } from './Bar.tsx';
+import { AiIcon } from './claudeMark.tsx';
 import { GROUPS, domainOf, groupOf, placeOf, siteMap, tickedFirst, type Whose } from './fromSite.ts';
 import type { MapDoc } from './model.ts';
 import type { Scan } from './scan.ts';
@@ -25,7 +26,13 @@ async function readSite(url: string, signal: AbortSignal): Promise<Scan> {
   return body as Scan;
 }
 
-export function SiteScanDialog({ hosted, onClose, onBuild }: { hosted: boolean; onClose: () => void; onBuild: (d: MapDoc) => void }) {
+/**
+ * onStrategy: "Draw a strategy with Claude", from the scan and the ticks (strategyPrompt in fromSite.ts). claudeOff: why
+ * Claude cannot run now, said beside the button it turns off; null when it can.
+ */
+export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy }: {
+  hosted: boolean; claudeOff: string | null; onClose: () => void; onBuild: (d: MapDoc) => void; onStrategy: (scan: Scan, picked: string[], whose: Whose) => void;
+}) {
   const [url, setUrl] = useState('');
   const [whose, setWhose] = useState<Whose>('mine');
   const [state, setState] = useState<State>({ at: 'ask' });
@@ -100,16 +107,22 @@ export function SiteScanDialog({ hosted, onClose, onBuild }: { hosted: boolean; 
                 </fieldset>
               );
             })}
-            <div className="scan-group">
+            {scan.questions.length > 0 && <div className="scan-group">
               <div className="scan-legend">What the site cannot show</div>
               <ul className="scan-questions">{scan.questions.map((q) => <li key={q}>{q}</li>)}</ul>
               <small className="scan-hint">Each one becomes a sticky note beside the map.</small>
-            </div>
+            </div>}
           </div>
         )}
+        {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude adds the missing steps of the funnel, each one marked Proposed.'}</p>}
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+          {scan && (
+            <button type="button" className="claude-btn" disabled={!!claudeOff} title={claudeOff ?? undefined} onClick={() => onStrategy(scan, picked, whose)}>
+              <AiIcon size={15} /> Draw a strategy with Claude
+            </button>
+          )}
           {scan
             ? <button type="submit" className="primary">Build the map</button>
             : <button type="submit" className="primary" disabled={busy || hosted || !url.trim()}>{busy ? 'Reading…' : 'Read site'}</button>}

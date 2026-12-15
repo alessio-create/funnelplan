@@ -12,7 +12,8 @@ import { compact, type Kind } from './model.ts';
  * kind 'data' is a fact for the list (analytics, a Tag Manager container), not a channel card.
  */
 export type Finding = { id: string; kind: Kind; platform?: string; label: string; proof: string; where: string; pages: string[] };
-export type Scan = { site: string; findings: Finding[]; pages: { url: string; title: string }[]; questions: string[]; limits: string[] };
+/** pages[].summary: what a page read says (summaryOf), for the strategy Claude drafts. Only pages that were read have one. */
+export type Scan = { site: string; findings: Finding[]; pages: { url: string; title: string; summary?: string }[]; questions: string[]; limits: string[] };
 
 /**
  * How a rule is proved, each regex on one part of the page:
@@ -172,6 +173,25 @@ export function pagesOf(html: string, siteUrl: string): { url: string; title: st
 export const sitemapPages = (xml: string) => [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/gi)].map((m) => decode(m[1]));
 /** A page's own title. */
 export const titleOf = (html: string) => short(textOf(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ''), 120);
+
+/**
+ * What a page says, in at most 400 characters: its meta description, its first h1, its first h2s and the words of its
+ * main buttons (a <button>, or a link styled or marked as one). Empty when the page holds none of them.
+ */
+export function summaryOf(html: string): string {
+  const meta = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]).find((t) => /^(?:og:)?description$/i.test(attr(t, 'name') || attr(t, 'property')));
+  const heads = (n: number) => [...html.matchAll(re(`<h${n}\\b[^>]*>([\\s\\S]*?)</h${n}>`, 'gi'))].map((m) => short(textOf(m[1]), n === 1 ? 100 : 60)).filter(Boolean);
+  const buttons = [...new Set([...html.matchAll(/<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/gi)]
+    .filter((m) => m[1].toLowerCase() === 'button' || /\b(?:btn|button|cta)\b/i.test(attr(`<a ${m[2]}>`, 'class')) || /role\s*=\s*["']?button/i.test(m[2]))
+    .map((m) => textOf(m[3])).filter((t) => t && t.length <= 40))].slice(0, 4);
+  const parts = [
+    meta && attr(meta, 'content').trim() ? `Description: ${short(attr(meta, 'content').trim(), 160)}` : '',
+    heads(1)[0] ? `Headline: ${heads(1)[0]}` : '',
+    heads(2).length ? `Sections: ${heads(2).slice(0, 3).join('; ')}` : '',
+    buttons.length ? `Buttons: ${buttons.join(', ')}` : '',
+  ].filter(Boolean).join('. ').replace(/([.!?…])\. /g, '$1 ');
+  return parts.length > 400 ? `${parts.slice(0, 399).trimEnd()}…` : parts;
+}
 
 /** What the scan could not read on this page: said, never filled in. */
 export function limitsOf(html: string, pageUrl: string): string[] {

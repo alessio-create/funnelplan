@@ -1,12 +1,19 @@
 // Start from a website: reads a public site's home page, its sitemap, a few pages that matter and its Tag Manager
 // containers, and returns what they prove (src/scan.ts). It runs on the person's own computer, so it refuses every
 // address on their own network: only public http and https sites are read.
+import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { BlockList, isIP } from 'node:net';
-import { detect, detectScript, limitsOf, mergeFindings, pageKey, pagesOf, questions, sitemapPages, titleOf, type Finding, type Scan } from '../src/scan.ts';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { detect, detectScript, limitsOf, mergeFindings, pageKey, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding, type Scan } from '../src/scan.ts';
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Lookup = (host: string) => Promise<{ address: string }[]>;
+/** A page as a browser shows it once its scripts ran: the HTML of its DOM. */
+export type Render = (url: string) => Promise<string>;
 
 const UA = 'SitemapStudio-scan/0.1 (+https://sitemapstudio.xyz)';
 const TIMEOUT = 8_000, MAX_BYTES = 2_000_000, MAX_HOPS = 3, MAX_PAGES = 60, MAX_READ = 5;
@@ -70,13 +77,68 @@ async function readCapped(res: Response) {
   return { text: new TextDecoder().decode(all), cut };
 }
 
+/**
+ * The Chrome or Edge already on this computer: FUNNELPLAN_BROWSER, else where they install. None: null (a page built in
+ * the browser is then read as served, and the limit says so).
+ */
+export function browserBin(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  if (env.FUNNELPLAN_BROWSER) return existsSync(env.FUNNELPLAN_BROWSER) ? env.FUNNELPLAN_BROWSER : null;
+  const paths = platform === 'win32'
+    ? [env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', env.ProgramFiles ?? 'C:/Program Files', env.LOCALAPPDATA].filter(Boolean).flatMap((d) => [join(d!, 'Microsoft/Edge/Application/msedge.exe'), join(d!, 'Google/Chrome/Application/chrome.exe')])
+    : platform === 'darwin'
+      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Chromium.app/Contents/MacOS/Chromium']
+      : (env.PATH ?? '').split(delimiter).filter(Boolean).flatMap((d) => ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'].map((n) => join(d, n)));
+  return paths.find((p) => existsSync(p)) ?? null;
+}
+
+const RENDER_TIMEOUT = 20_000;
+/**
+ * Opens `url` in the browser at `bin`, headless, with a new empty profile deleted afterwards, and gives the HTML of the
+ * page once its scripts ran (8 s of page time at most). Stopped after 20 s; the first 2 MB are kept. Started directly,
+ * never through a shell. Call it only with an address the private-network guard passed: the page's own scripts run in
+ * that browser as on any visit.
+ */
+export function renderPage(url: string, bin: string): Promise<string> {
+  const profile = mkdtempSync(join(tmpdir(), 'funnelplan-render-'));
+  return new Promise<string>((done, fail) => {
+    const child = spawn(bin, [
+      '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
+      // The browser's own updates and syncing, off: with them, a page that took 3 s could take 20.
+      '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
+      '--virtual-time-budget=8000', '--dump-dom', url,
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let text = '', ended = false;
+    const end = (why?: string) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      child.kill(); // a browser that printed its page can take seconds more to quit: it is not waited for
+      if (why) fail(new Error(why)); else if (text.trim()) done(text.slice(0, MAX_BYTES)); else fail(new Error('the browser gave no page'));
+    };
+    const timer = setTimeout(() => end('it took longer than 20 seconds'), RENDER_TIMEOUT);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d: string) => {
+      text += d;
+      // The whole page is printed (or the first 2 MB of it, the rest not read, as with a page fetched).
+      if (/<\/html>\s*$/i.test(text) || text.length >= MAX_BYTES) end();
+    });
+    child.on('error', (e) => end(e.message));
+    child.on('close', () => {
+      end();
+      // The browser's helper processes may hold the profile for a moment after it ends.
+      rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => { /* left in the temp folder */ });
+    });
+  });
+}
+const defaultRender = (): Render | null => { const bin = browserBin(); return bin ? (u) => renderPage(u, bin) : null; };
+
 // The pages worth reading after the home: the ones where people sign up, book, buy or write in. Earlier = read first.
 const WORTH = [/contact|contatt|kontakt/i, /book|prenot|appointment|appuntament|calendar|consult/i, /pricing|prezz|tariff|price|plans|listino/i,
   /newsletter|subscribe|iscri|sign-?up|free|guide|download/i, /shop|store|negozio/i, /about|chi-siamo|chi siamo|studio|team/i];
 const worth = (p: { url: string; title: string }) => { const i = WORTH.findIndex((r) => r.test(`${new URL(p.url).pathname} ${p.title}`)); return i < 0 ? WORTH.length : i; };
 
 /** Reads the site at `raw` and says what it proves. Throws a plain message when the site cannot be read at all. */
-export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: Lookup = (h) => lookup(h, { all: true })): Promise<Scan> {
+export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: Lookup = (h) => lookup(h, { all: true }), render: Render | null = defaultRender()): Promise<Scan> {
   let start: URL;
   // "example.com:8080" has no scheme: only "x://" or a known one-colon scheme is one.
   try { start = new URL(/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|tel|javascript|data|file):)/i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`); } catch { throw new Error('That is not a website address.'); }
@@ -93,9 +155,26 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     throw new Error(/own network|http and https|not a website|could not be found|redirects/.test(msg) ? msg : `${start.hostname} could not be read: ${msg || 'no answer'}.`);
   }
   note(home);
+  // A page built in the browser holds little until its scripts run: it is opened in the local browser and read as shown.
+  // Only pages read above (each hop through the guard), and only the home and the pages that matter.
+  const shown = async (g: Got): Promise<string> => {
+    const built = limitsOf(g.text, g.url);
+    if (!built.length || g.status >= 400) return g.text;
+    if (!render) { limits.push(`${built[0]} No Chrome or Edge was found to open it: set FUNNELPLAN_BROWSER to the path of one.`); return g.text; }
+    try {
+      const html = await render(g.url);
+      limits.push(limitsOf(html, g.url).length
+        ? `${built[0]} It was opened in a browser on this computer too, and still showed little.`
+        : `${g.url}: the page is built in the browser, so it was opened in a browser on this computer (headless, an empty profile) and read as it showed. Its own scripts ran there, as on any visit.`);
+      return html;
+    } catch (e) {
+      limits.push(`${built[0]} Opening it in a browser on this computer failed (${e instanceof Error ? e.message : 'no page'}).`);
+      return g.text;
+    }
+  };
+  home = { ...home, text: await shown(home) };
   const site = new URL('/', home.url).href;
   const found: Finding[][] = [detect(home.text, home.url)];
-  limits.push(...limitsOf(home.text, home.url));
   const linked = pagesOf(home.text, home.url);
 
   // The sitemap: its pages, or the first sitemaps of an index (WordPress and Shopify split theirs).
@@ -117,15 +196,17 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
   const homeKey = pageKey(home.url);
   const picks = linked.filter((p) => pageKey(p.url) !== homeKey && worth(p) < WORTH.length).sort((a, b) => worth(a) - worth(b)).slice(0, MAX_READ);
   const titles = new Map<string, string>([[homeKey, titleOf(home.text)]]);
+  const summaries = new Map<string, string>([[homeKey, summaryOf(home.text)]]);
   const done: string[] = [], away = new Set<string>();
-  for (const [i, g] of (await Promise.all(picks.map((p) => read(p.url).catch(() => null)))).entries()) {
+  // ponytail: the pages that matter are opened in parallel, up to 5 browsers at once; one at a time if memory ever matters.
+  for (const [i, g] of (await Promise.all(picks.map((p) => read(p.url).then(async (g) => ({ ...g, text: own(g.url) ? await shown(g) : g.text }), () => null)))).entries()) {
     if (!g) continue;
     note(g);
     if (!own(g.url)) { away.add(pageKey(picks[i].url)); continue; } // it sends people to another site: that site's tags are not this one's
     done.push(new URL(g.url).pathname);
     found.push(detect(g.text, g.url));
-    limits.push(...limitsOf(g.text, g.url));
     titles.set(pageKey(g.url), titleOf(g.text));
+    summaries.set(pageKey(g.url), summaryOf(g.text));
   }
 
   // Tag Manager containers: the tags they load are read from the container itself.
@@ -147,5 +228,5 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     `Read: the home page${done.length ? ` and ${done.length} more (${done.join(', ')})` : ''}${containers.length ? `, plus ${containers.length} Tag Manager container${containers.length > 1 ? 's' : ''}` : ''}. Tags only on other pages are not seen.`,
     'A tag on the site shows an account is connected, not that ads are running now or what they cost.',
   );
-  return { site, findings, pages: [...pages].map(([url, title]) => ({ url, title })), questions: questions(findings), limits };
+  return { site, findings, pages: [...pages].map(([url, title]) => (summaries.get(url) ? { url, title, summary: summaries.get(url) } : { url, title })), questions: questions(findings), limits };
 }

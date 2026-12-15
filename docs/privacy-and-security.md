@@ -12,6 +12,7 @@ For everything Funnelplan does on your computer (the programs it starts, the fil
 | Claude in the app | a `claude -p` process on your computer, with your Claude Code sign-in | the request the app builds: your message, the app's instructions, and the parts of the map the request needs. It goes to Anthropic, like any other Claude Code request |
 | The MCP server (`server/mcp.ts`) | your computer, started by Claude Code, talking over standard input and output | nothing. The Claude Code session that uses it talks to Anthropic as it always does |
 | Live page preview | your browser | a request to the page address you typed, as any visit to that page |
+| Start from a website | your computer: the local server, and for a page built in the browser, your Chrome or Edge, headless | requests to the public site you typed, as a visit. See [Start from a website](#start-from-a-website) |
 | Share link | the link itself | nothing until someone opens it. See [Share links](#share-links) |
 | Export | your browser saves a file | nothing. You decide who gets the file |
 
@@ -36,6 +37,14 @@ The server is a set of routes added to the Vite server that `npm run dev` and `n
 - Funnelplan never sees or stores your credentials. Claude Code uses whatever it is signed in with.
 
 The Chat switch turns Claude off for this browser. With it off, the app sends nothing to Claude.
+
+## Start from a website
+
+The local server reads the site you typed: its home page, its sitemap, up to five pages that matter and its Tag Manager containers.
+
+- **Only public websites.** Every address, and every redirect, is checked first: an address on your own network (`localhost`, `192.168.…`, `10.…` and the like) is refused.
+- **A page built in the browser** (little more than a script when it is fetched) is opened in the Chrome or Edge already on your computer: headless, with a new empty profile that is deleted after, for 20 seconds at most. Only an address that passed the check above is opened. That page's own scripts run in that browser as they do on any visit, so it can load what it loads (its analytics, its tags). The scan says which pages were opened this way. With no Chrome or Edge found, the page is read as it was fetched and the scan says so; set `FUNNELPLAN_BROWSER` to a browser's path to use one.
+- **Draw a strategy with Claude** sends Claude what the scan found (the ticked findings with their proof, the page list with a short summary of each page read, the questions and the limits), like any other Claude request.
 
 ## Share links
 
