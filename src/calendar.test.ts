@@ -161,6 +161,12 @@ test('a calendar in a few words, for the card', () => {
   assert.equal(postsLine(dated('2026-12-15'), '2026-12-14'), '1 post · next Tue 15');
   assert.equal(postsLine([], '2026-12-14'), 'No posts yet');
   assert.equal(postsLine(undefined, '2026-12-14'), 'No posts yet');
+  // With the plan's window: posts before it are on the calendar but not counted, and the line says how many are in it.
+  const early = dated('2026-12-08', '2026-12-12');
+  assert.equal(postsLine(early, '2026-12-14', { start: '2026-12-15', days: 30 }), '2 posts · 0 in the window');
+  assert.equal(postsLine(posts, '2026-12-14', { start: '2026-12-15', days: 30 }), '3 posts · 2 in the window');
+  assert.equal(postsLine(posts, '2026-12-14', { start: '2026-12-01', days: 30 }), '3 posts · next Wed 16', 'all inside: as before');
+  assert.equal(postsInWindow({ kind: 'social', posts: early }, { start: '2026-12-15', days: 30 }).length, 0, 'and the forecast counts none of them');
 });
 
 test('the templates and Claude name a channel by its channel', () => {

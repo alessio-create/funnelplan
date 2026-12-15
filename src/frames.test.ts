@@ -55,9 +55,9 @@ test('a channel card inside a website\'s frame is framed there, on its own: no f
 });
 
 test('frames that would touch step back from each other: canvas shows between them, and no tab sits on another frame\'s line', () => {
-  // A paid card 40px over an organic one: the room the "+" leaves between two cards that follow the same card.
+  // Two paid cards 40px over two organic ones: the room the "+" leaves between two cards that follow the same card.
   const h = estimateHeight(card('meta', 'ad', 0, 0));
-  const stack = (gap: number) => [card('meta', 'ad', 0, 0), card('ig', 'social', 0, h + gap)];
+  const stack = (gap: number) => [card('meta', 'ad', 0, 0), card('gads', 'ad', 284, 0), card('ig', 'social', 0, h + gap), card('yt', 'content', 284, h + gap)];
   const pair = <T extends { traffic: string }>(boxes: T[]) => ['Paid', 'Organic'].map((t) => boxes.find((b) => b.traffic === t)!);
   const [rawPaid, rawOrganic] = pair(channelBoxes(stack(40)));
   assert.ok(rawOrganic.y - TAB_UP < rawPaid.y + rawPaid.h, 'around their cards as they are, the lower frame\'s tab lies on the upper frame\'s line');
@@ -67,13 +67,15 @@ test('frames that would touch step back from each other: canvas shows between th
   assert.ok(organic.y + TAB_UP + 2 <= h + 40, 'and the tab, which hangs 12px under its edge, stays off the card below');
   assert.deepEqual([paid.x, paid.y, paid.w, organic.x, organic.w, organic.y + organic.h], [rawPaid.x, rawPaid.y, rawPaid.w, rawOrganic.x, rawOrganic.w, rawOrganic.y + rawOrganic.h], 'only the two edges that face each other move');
   // Side by side, 20px apart: each pulls its side back.
-  const row = [card('meta', 'ad', 0, 0), card('ig', 'social', 264 + 20, 0)];
+  const row = [card('meta', 'ad', 0, 0), card('gads', 'ad', 0, h + 40), card('ig', 'social', 264 + 20, 0), card('yt', 'content', 264 + 20, h + 40)];
   const [rawLeft, rawRight] = pair(channelBoxes(row));
   assert.ok(touch(rawLeft, rawRight));
   const [left, right] = pair(drawnFrames(row).channels);
   assert.ok(right.x - (left.x + left.w) >= 4 && left.x + left.w >= 264 + 2 && right.x <= 264 + 20 - 2);
   // 20px apart, as cards pushed off each other stand: no room for a tab, so the lower frame's name alone sits on its edge, 7px over it.
-  const [over, under] = pair(drawnFrames(stack(20)).channels);
+  // (Two channels that close never share a frame, its tab would lie on the cards above: two sites' frames can stand so.)
+  const close = drawnFrames([card('a', 'page', 0, 0), card('a2', 'page', 284, 0, { page: { site: 'a' } }), card('b', 'page', 0, h + 20), card('b2', 'page', 284, h + 20, { page: { site: 'b' } })]);
+  const [over, under] = close.sites;
   assert.deepEqual([paid.up, organic.up, over.up, under.up], [TAB_UP, TAB_UP, TAB_UP, 7]);
   assert.ok(under.y - (over.y + over.h) >= 4 && under.y - under.up - (over.y + over.h) >= 2, 'canvas between the frames, and the name clear of the line above');
   assert.ok(over.y + over.h >= h + 2 && under.y + under.up + 2 <= h + 20);
@@ -81,7 +83,9 @@ test('frames that would touch step back from each other: canvas shows between th
   const tabbed = <T,>(boxes: T[]) => boxes.map((b) => ({ ...b, up: TAB_UP }));
   assert.deepEqual(drawnFrames(stack(56)).channels, tabbed(channelBoxes(stack(56))));
   const site = [card('home', 'page', 0, 0), card('about', 'page', 600, 300, { page: { site: 'home' } }), card('blog', 'content', 300, 150)];
-  assert.deepEqual(drawnFrames(site), { sites: tabbed(siteBoxes(site)), channels: tabbed(channelBoxes(site)) });
+  assert.deepEqual(drawnFrames(site), { sites: tabbed(siteBoxes(site)), channels: [] }, 'and a channel alone is drawn with no frame');
+  assert.equal(channelBoxes(site).length, 1, 'though it is still a set of its own');
+  assert.deepEqual(drawnFrames([card('meta', 'ad', 0, 0), card('ig', 'social', 0, 300)]).channels, [], 'a lone paid and a lone organic card: no frame');
 });
 
 test('the channels laid out together: the same traffic, joined by an arrow or sharing the step before or after', () => {

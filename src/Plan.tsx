@@ -7,11 +7,11 @@ import {
 } from './model.ts';
 import { NICHE_NAMES } from './benchmarks.ts';
 import { forecast, isChannel, rateOf, reachOf, simulate } from './sim.ts';
-import { count, gapLine, money, shortBy, shortText } from './planText.ts';
+import { count, gapLine, listed, missingInputs, missingLine, money, shortBy, shortText } from './planText.ts';
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
-import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, EditorContext, Failed, Preview, type Draft } from './StepEditor.tsx';
 import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
@@ -29,10 +29,9 @@ type Props = {
   onOpen: (id: string) => void;
   /** The rows to show and mark: the paid channels whose budget was asked for on the Map. at: when, so asking again marks again. */
   mark?: { ids: string[]; at: number } | null;
-  /** Claude: ready() says why not when it cannot run; busy while any request is out. */
-  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
+  /** Claude: ready() says why not when it cannot run; busy while any request is out; off: why it cannot run now. */
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void; off: string | null; chat: () => void };
   doc: () => MapDoc;
-  onError: (message: string) => void;
 };
 
 // The channels offered by "Add a channel": each becomes a step on the map, named by its channel (an organic one's posts go on its calendar).
@@ -117,8 +116,10 @@ export default function PlanView(p: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
+  const [fail, setFail] = useState<string | null>(null); // a draft that failed: its message under the button, with Try again
   const run = async () => {
     if (!p.claude.ready()) return;
+    setFail(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     p.claude.setBusy(true);
@@ -127,7 +128,7 @@ export default function PlanView(p: Props) {
       const full = await draftStrategy(p.doc(), ctrl.signal, (t) => setDraft((d) => d && { ...d, texts: [t] }));
       setDraft((d) => d && { ...d, texts: [full.trim()], done: true });
     } catch (err) {
-      if (!ctrl.signal.aborted) p.onError(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
+      if (!ctrl.signal.aborted) setFail(err instanceof StudioError ? err.message : 'Something went wrong while writing.');
       // Stopped half way: what came so far stays in the preview, to keep or discard.
       setDraft((d) => (d && d.texts[0].trim() ? { ...d, done: true } : null));
     } finally {
@@ -143,11 +144,13 @@ export default function PlanView(p: Props) {
   // What the forecast still rests on that nobody published and nobody typed.
   const gapNames = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).map(title);
   const gaps = gapNames.length;
-  const listed = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
+  // A forecast of 0 because inputs are missing says which, not a bare 0 (Simulate meanwhile runs example people).
+  const missing = count(total.reached) === '0' ? missingLine(missingInputs(channels, niche, plan)) : '';
   // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
   const short = f.target === null ? 0 : shortBy(f.target, total.reached);
-  const verdict = f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
+  const verdict = missing ? <>Forecast 0: <span className="short">{missing}</span></>
+    : f.target === null ? <>Forecast {count(total.reached)} in {days} days</>
     : <>Target {count(f.target)} · forecast {count(total.reached)} · {short ? <span className="short">short by {shortText(short)}</span> : <span className="ok">on track</span>}</>;
   const gap = gapLine(f, cur);
   // What the forecast still rests on, one sentence each: they sit behind one amber line with their count.
@@ -166,7 +169,7 @@ export default function PlanView(p: Props) {
         <button type="button" className="ghost plan-back" onClick={p.onBack}><ArrowLeft size={15} /> Back to {p.from}</button>
         {channels.length > 0
           ? <button type="button" onClick={() => totals.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })} title="Go to the totals">
-            <span className="plan-verdict-text">{verdict}{f.target === null && <span className="plan-verdict-hint"> · no target set</span>}</span>
+            <span className="plan-verdict-text">{verdict}{f.target === null && !missing && <span className="plan-verdict-hint"> · no target set</span>}</span>
             <span className="plan-verdict-go">Totals <ArrowDown size={13} /></span>
           </button>
           : <p>No forecast yet: add a channel that brings people in.</p>}
@@ -218,7 +221,7 @@ export default function PlanView(p: Props) {
                   <div className="plan-row-head">
                     <KindChip kind={n.data.kind} emoji={n.data.emoji} />
                     <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{says.title.replace(/\s+/g, ' ') || 'Untitled'}</button>
-                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} />}
+                    {hasCalendar(n.data.kind) && <PostsLine id={n.id} posts={n.data.posts} win={plan} />}
                     <span className="kind">{says.kind}</span>
                   </div>
                   <ReachFields node={n} nodes={nodes} edges={edges} plan={plan} onData={(patch) => p.onData(n.id, patch)}>
@@ -290,7 +293,9 @@ export default function PlanView(p: Props) {
               placeholder="What each channel is for, why the budget is split this way, the content rhythm, what to measure each week." />
           </div>
           {draft && <EditorContext.Provider value={preview}><Preview draft={draft} /></EditorContext.Provider>}
-          <button className="claude-btn" disabled={p.claude.busy} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
+          {p.claude.off && <ClaudeOff why={p.claude.off} onOpen={p.claude.chat} />}
+          {fail && <Failed message={fail} busy={p.claude.busy} onRetry={run} onDismiss={() => setFail(null)} />}
+          <button className="claude-btn" disabled={p.claude.busy || !!p.claude.off} title={p.claude.off ?? undefined} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
         </section>
       </div>
     </div>

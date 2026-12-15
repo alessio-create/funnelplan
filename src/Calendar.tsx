@@ -13,7 +13,7 @@ import { reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
 import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
-import { AutoText, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, EditorContext, Preview, type Draft } from './StepEditor.tsx';
 import './calendar.css';
 
 const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
@@ -60,7 +60,7 @@ type Props = {
   /** The map as Claude is given it. */
   doc: () => MapDoc;
   /** Claude: ready() says why not when it cannot run; busy while any request is out. */
-  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void };
+  claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void; off: string | null; chat: () => void };
 };
 
 /**
@@ -226,11 +226,11 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
   const sum = shown.map((n) => {
     const out = reachOf(n, niche, plan);
     const src = sourceOf(n, nodes, edges, niche, plan);
-    return { posts: postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
-  }).reduce((a, b) => ({ posts: a.posts + b.posts, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, views: 0, clicks: 0 });
+    return { posts: postsInWindow(n.data, plan).length, outside: (n.data.posts?.length ?? 0) - postsInWindow(n.data, plan).length, views: src.views, clicks: out.rateGap && !out.byClick ? 0 : src.clicks };
+  }).reduce((a, b) => ({ posts: a.posts + b.posts, outside: a.outside + b.outside, views: a.views + b.views, clicks: a.clicks + b.clicks }), { posts: 0, outside: 0, views: 0, clicks: 0 });
   const typed = all ? undefined : node.data.reach?.posts;
   const says = [
-    `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window`,
+    `${sum.posts} post${sum.posts === 1 ? '' : 's'} in the window${sum.outside ? `, ${sum.outside} outside it (not counted)` : ''}`,
     typed !== undefined && `the Plan counts ${typed}, typed there`,
     sum.views > 0 && `forecast ${count(sum.views)} views${sum.clicks > 0 ? `, ${count(sum.clicks)} clicks` : ''}`,
   ].filter(Boolean).join(' · ');
@@ -240,7 +240,9 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
     const Icon = p.format ? FORMATS[p.format].icon : CircleDashed;
     const status = p.status ?? 'idea';
     const on = sel?.id === p.id && sel.step === n.id;
-    const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}`;
+    // A post outside the plan's window is on the calendar but not in the forecast: faded, and its label says so.
+    const outside = p.date < win.start || p.date > win.last;
+    const label = `${p.title || 'Untitled post'}${p.format ? `, ${FORMATS[p.format].name}` : ''}, ${STATUS_NAMES[status]}${all ? `, on ${channelName(n.data)}` : ''}${outside ? ', outside the plan\'s window: not counted' : ''}`;
     // Proposed by Claude, not on the calendar yet: dashed ("not yet"), and nothing to open or drag.
     if (it.ghost) return (
       <span key={`ghost-${p.id}`} className={`cal-chip ghost${more}`} title={`Proposed by Claude: ${label}`}>
@@ -248,7 +250,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
       </span>
     );
     return (
-      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
+      <button key={`${n.id}-${p.id}`} className={`cal-chip${on ? ' on' : ''}${outside ? ' outside' : ''}${more}`} title={label} aria-label={label} aria-pressed={on}
         draggable onDragStart={(e) => { drag.current = { step: n.id, id: p.id }; e.dataTransfer.setData('text/plain', p.title); e.dataTransfer.effectAllowed = 'move'; }}
         onDragEnd={() => { drag.current = null; setOver(null); }}
         onClick={(e) => { e.stopPropagation(); open(it); }}>
@@ -376,8 +378,8 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
             <button className="tool fb-step" onClick={() => addPost(focus)} aria-label={`Add a post on ${longDay(focus)}${all ? `, on ${channelName(node.data)}` : ''}`}>
               <Plus size={16} strokeWidth={2.1} /> Post<span className="tip">On {dayLabel(focus)}{all ? `, on ${channelName(node.data)}` : ''}<kbd>N</kbd></span>
             </button>
-            <button className="tool fb-step" disabled={claude.busy} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
-              <AiIcon size={15} /> Plan posts with Claude<span className="tip">A schedule for the window, to keep or discard</span>
+            <button className="tool fb-step" disabled={claude.busy || !!claude.off} onClick={runPlan} aria-label={`Plan the posts of ${channelName(node.data)} with Claude`}>
+              <AiIcon size={15} /> Plan posts with Claude<span className="tip">{claude.off ?? 'A schedule for the window, to keep or discard'}</span>
             </button>
             <BarSep />
             <BarButton icon={Undo2} name="Undo" disabled={!undo.can} onClick={undo.run} />
@@ -436,12 +438,13 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                     <button className="ghost icon small" aria-label="Dismiss this error" onClick={() => setFail(null)}><X size={14} /></button>
                   </div>
                 )}
+                {claude.off && <ClaudeOff why={claude.off} onOpen={claude.chat} />}
                 <div className="se-claude">
-                  <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy} aria-label="Instruction for Claude"
+                  <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={claude.busy || !!claude.off} aria-label="Instruction for Claude"
                     placeholder="Ask Claude…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runWrite(sel, instruction.trim()); } }} />
                   {draft?.id === selPost.id && !draft.done
                     ? <button className="claude-btn" onClick={stop}><Square size={13} /> Stop</button>
-                    : <button className="claude-btn" disabled={claude.busy} onClick={() => runWrite(sel, instruction.trim())} title="From the map's goal, topic and audience, and this channel">
+                    : <button className="claude-btn" disabled={claude.busy || !!claude.off} onClick={() => runWrite(sel, instruction.trim())} title={claude.off ?? "From the map's goal, topic and audience, and this channel"}>
                       <AiIcon size={14} /> {selPost.body?.trim() ? 'Improve' : 'Write it'}
                     </button>}
                 </div>

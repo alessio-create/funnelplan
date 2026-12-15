@@ -67,11 +67,13 @@ function Mark({ icon: Icon, name, tip, children }: { icon?: LucideIcon; name: st
 }
 
 /** An organic channel's calendar in one small line, on its row in the Plan: how many posts, and the next one. It opens the calendar. */
-export function PostsLine({ id, posts }: { id: string; posts?: Post[] }) {
+export function PostsLine({ id, posts, win }: { id: string; posts?: Post[]; win?: Pick<Plan, 'start' | 'days'> }) {
   const { openCalendar } = useContext(CardActions);
+  const line = postsLine(posts, undefined, win);
+  const outside = line.endsWith('in the window');
   return (
-    <button className="nodrag posts-line" title="Open the calendar" onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
-      <CalendarDays size={11} /> {postsLine(posts)}
+    <button className={`nodrag posts-line${outside ? ' outside' : ''}`} title={outside ? 'Some posts fall outside the plan\'s window, so the forecast does not count them. Open the calendar' : 'Open the calendar'} onClick={(e) => { e.stopPropagation(); openCalendar?.(id); }}>
+      <CalendarDays size={11} /> {line}
     </button>
   );
 }
@@ -134,9 +136,11 @@ const accent = (c: string) => ({ '--a': c }) as CSSProperties;
 
 /** Live count of people who reached this piece, shown while the simulation runs. */
 function SimBadge({ id, goal, channel }: { id: string; goal?: boolean; channel?: boolean }) {
-  const { counts } = useSim();
+  const { counts, noRate } = useSim();
   if (!counts) return null;
   const n = counts.get(id) ?? 0;
+  // Views but no click rate (organic posts mostly): nobody goes on from here. Its 0 is amber, and the Simulate bar names it.
+  if (noRate?.has(id)) return <span className="sim-badge zero norate" title="This channel has views but no click rate: none typed and none published, so nobody goes on from here. Type its click rate in its row of the Plan.">0</span>;
   // A channel at 0 sends nobody on: most often it has views but no click rate yet, which the Plan asks for.
   const why = channel && !n ? 'Nobody went on from this channel: a channel sends people only once its click rate (or a budget with a cost per click) is in its row of the Plan.' : undefined;
   return <span className={`sim-badge${goal ? ' goal' : ''}${n ? '' : ' zero'}`} title={why}>{n.toLocaleString()}</span>;

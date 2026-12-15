@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ViewportPortal, useReactFlow, useViewport } from '@xyflow/react';
-import { ArrowLeft, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, Ellipsis, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
-import { visitsAt, type SimResult } from './sim.ts';
+import { noClicks, visitsAt, type SimResult } from './sim.ts';
 import { count } from './planText.ts';
 
 // The whole time window plays in about 20 seconds at 1x.
@@ -11,9 +11,9 @@ const PLAY_MS = 20000;
 const MIN_VISIBLE_MS = 700;
 
 export function resetSim(result: SimResult | null) {
-  if (!result) return simStore.set({ t: 0, counts: null, entered: 0, converted: 0, leads: 0 });
+  if (!result) return simStore.set({ t: 0, counts: null, entered: 0, converted: 0, leads: 0, noRate: undefined });
   const v = visitsAt(result, 0);
-  simStore.set({ t: 0, counts: v.seen, entered: v.entered, converted: v.converted, leads: v.leads });
+  simStore.set({ t: 0, counts: v.seen, entered: v.entered, converted: v.converted, leads: v.leads, noRate: new Set(noClicks(result)) });
 }
 
 export function SimClock({ result, days, playing, speed, onEnd }: { result: SimResult; days: number; playing: boolean; speed: number; onEnd: () => void }) {
@@ -125,7 +125,7 @@ type BarProps = {
   onPeople: (n: number | undefined) => void; onDays: (n: number | undefined) => void; onSpeed: (n: number) => void;
   onPlay: () => void; onReset: () => void; onClose: () => void;
   blocked?: string; // why there is nothing to simulate: the bar is that one line and the way back to the Map
-  fromPlan?: { views: number; clicks: number }; // the people come from the plan's budgets and posts: People is read-only
+  fromPlan?: { views: number; clicks: number; noRate: string[] }; // the people come from the plan's budgets and posts: People is read-only; noRate: channels with views that send nobody on
   onPlan?: () => void;
   /** Zoom and fit: the map's edit bar is put away in Simulate, these stay. */
   tools?: ReactNode;
@@ -259,6 +259,8 @@ const share = (pct: number) => (pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixe
 export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeople, onDays, onSpeed, onPlay, onReset, onClose, blocked, fromPlan, onPlan, tools, end, onDrop, runs, onReplay, onForget, whatIf, steps, onWhatIf, diff }: BarProps) {
   const { t, entered, converted, leads } = useSim();
   const tip = useId();
+  // On a phone the bar is one row (play, the reading, More, close): More shows the rest under it (plan.css).
+  const [more, setMore] = useState(false);
   if (blocked) return (
     <div className="simwrap">
       <div className="studio simbar blocked" role="status">
@@ -271,11 +273,14 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
   const done = !!end && !playing && t >= days;
   return (
     <div className="simwrap">
-      <div className="studio simbar" role="group" aria-label="Simulation">
+      <div className={`studio simbar${more ? ' more' : ''}`} role="group" aria-label="Simulation">
         <button type="button" className="send" onClick={onPlay} aria-label={playing ? 'Pause' : done ? 'Run again' : 'Play'} title={done ? 'Run again' : undefined}>{playing ? <Pause size={15} /> : done ? <RotateCcw size={15} /> : <Play size={15} />}</button>
         {!done && <button type="button" className="ghost icon" onClick={onReset} aria-label="Restart"><RotateCcw size={15} /></button>}
         {fromPlan
-          ? <button type="button" className="sim-plan" onClick={onPlan} title="Open the plan">From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</button>
+          ? <button type="button" className="sim-plan" onClick={onPlan} title={fromPlan.noRate.length ? 'Open the plan. A channel with views but no click rate (none typed, none published) sends nobody on: type its click rate in its row.' : 'Open the plan'}>
+            <span>From the plan: <b>{count(fromPlan.views)}</b> views, <b>{count(fromPlan.clicks)}</b> clicks</span>
+            {fromPlan.noRate.length > 0 && <span className="sim-norate">No click rate: {fromPlan.noRate.join(', ')}</span>}
+          </button>
           : <Field label="People" value={ownPeople ? people : undefined} example={people} min={10} max={20000} step={100} onChange={onPeople} />}
         <Field label="Days" value={ownDays ? days : undefined} example={days} min={1} max={365} onChange={onDays} />
         {!done && (
@@ -300,7 +305,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
         ) : (
           <div className="sim-read" role="status">
             <span className="sim-stat mono">Day <b>{Math.floor(t)}</b>/{days}</span>
-            <span className="sim-stat" title="People in, and those who left their contact: only they can get an email, a message or a call"><b>{count(entered)}</b>&nbsp;in · <b>{count(leads)}</b>&nbsp;leads</span>
+            <span className="sim-stat sim-in" title="People in, and those who left their contact: only they can get an email, a message or a call"><b>{count(entered)}</b>&nbsp;in · <b>{count(leads)}</b>&nbsp;leads</span>
             <span className="sim-stat sim-conv"><b>{count(converted)}</b>&nbsp;converted · {share(pct)}%</span>
           </div>
         )}
@@ -312,6 +317,7 @@ export function SimBar({ people, ownPeople, days, ownDays, speed, playing, onPeo
           <span id={tip} role="tooltip" className="sim-tip">{fromPlan ? 'The people come from the plan. Each rate is yours, a published figure or an example: the Plan says which.' : 'Each rate is yours, a published figure or an example. Set budgets and posts in Plan to start from real inputs.'}</span>
         </button>
         <div className="sim-track"><div className="sim-progress" style={{ width: `${(t / days) * 100}%` }} /></div>
+        <button type="button" className="ghost icon sim-more" onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? 'Fewer controls' : 'More controls: the run\'s numbers, speed, what if, runs'}><Ellipsis size={15} /></button>
         <button type="button" className="ghost icon" onClick={onClose} aria-label="Close simulation"><X size={15} /></button>
       </div>
     </div>

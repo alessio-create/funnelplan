@@ -367,9 +367,11 @@ export function channelBoxes(nodes: AppNode[]) {
  * 32px between them) the tab becomes a legend, its name alone on the edge, 7px over it. An edge stays at least 2px off
  * its cards, and a top edge 2px more than the tab hangs under it: cards closer than 20px keep frames that touch.
  * A frame that holds another (channels inside a site's frame) is left as it is.
+ * A channel alone is drawn with no frame: a box around one card says nothing its card does not (its chip and its panel
+ * lead to its calendar or its budget).
  */
 export function frames(nodes: AppNode[]) {
-  const sites = siteBoxes(nodes), channels = channelBoxes(nodes);
+  const sites = siteBoxes(nodes), channels = channelBoxes(nodes).filter((b) => b.ids.length > 1);
   const all: Box[] = [...sites, ...channels];
   const cards = all.map((b) => ({ x: b.x + PAD, y: b.y + HEAD, w: b.w - 2 * PAD, h: b.h - HEAD - PAD }));
   const inset = all.map(() => ({ t: HEAD, r: PAD, b: PAD, l: PAD, up: TAB_UP }));

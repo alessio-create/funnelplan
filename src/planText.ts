@@ -28,6 +28,35 @@ export function gapLine(f: Forecast, cur: Currency = '€'): string | null {
   const byClicks = `${count(f.target * per)} clicks instead of ${count(clicks)} (1 click in ${count(per)} reaches the goal)`;
   return `To close the gap at today's rates: ${paid.length ? `about ${money(short * cost, cur)} more budget (at ${money(cost, cur)} per result), or ` : 'about '}${byClicks}.`;
 }
+/** Names in a sentence: "A", "A and B", "A, B and C". */
+export const listed = (xs: string[]) => (xs.length < 2 ? xs[0] ?? '' : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/**
+ * Why a forecast is 0: the inputs the channels still lack, each with the channels that lack it, in the order they are
+ * typed (what brings views, then what turns views into clicks). Empty when every channel has what it needs.
+ * A channel whose posts all fall outside the window says so: they are on its calendar, but not counted.
+ */
+export function missingInputs(channels: StepNode[], niche: Niche = 'all', win?: Pick<Plan, 'start' | 'days'>): { input: string; names: string[] }[] {
+  const by = new Map<string, string[]>(['no budget', 'no cost per click', 'no cost per 1,000 views', 'no posts', 'every post outside the window', 'no views per post', 'no number of people reached', 'no click rate'].map((k) => [k, []]));
+  const add = (input: string, name: string) => (by.get(input) ?? by.set(input, []).get(input)!).push(name);
+  for (const n of channels) {
+    const r = n.data.reach ?? {};
+    const o = reachOf(n, niche, win);
+    const name = n.data.label.replace(/\s+/g, ' ').trim() || 'Untitled';
+    const mode = reachMode(n.data.kind);
+    if (mode === 'ad') {
+      if (!r.budget) add('no budget', name);
+      if (!o.cost) add(o.byClick ? 'no cost per click' : 'no cost per 1,000 views', name);
+    } else if (mode === 'posts') {
+      const posts = r.posts ?? o.calendar;
+      if (!posts && r.views === undefined) add(postsOf(n.data).length ? 'every post outside the window' : 'no posts', name);
+      else if (posts && !o.perPost) add('no views per post', name);
+    } else if (r.views === undefined) add('no number of people reached', name);
+    if (o.rateGap) add('no click rate', name);
+  }
+  return [...by].filter(([, names]) => names.length).map(([input, names]) => ({ input, names }));
+}
+/** missingInputs in one line, for the Plan's verdict: "no budget on Meta and Google Ads; no click rate on LinkedIn". */
+export const missingLine = (m: ReturnType<typeof missingInputs>) => m.map((x) => `${x.input} on ${listed(x.names)}`).join('; ');
 /** Money as shown: the plan's currency sign, whole from 100 up. Nothing is converted. */
 export const money = (n: number, c: Currency = '€') => `${c}${n >= 100 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 export const pct = (v: number) => `${+(v * 100).toFixed(2)}%`;

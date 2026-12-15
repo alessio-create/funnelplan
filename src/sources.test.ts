@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEdge, type AppNode, type Kind, type Reach, type StepData, type StepNode } from './model.ts';
-import { forecast, rateOf, reachOf, simulate } from './sim.ts';
+import { forecast, noClicks, rateOf, reachOf, simulate } from './sim.ts';
 
 const step = (id: string, kind: Kind, data: Partial<StepData> = {}): StepNode =>
   ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'blue', days: 0, ...data } });
@@ -136,4 +136,18 @@ test('three emails at 2% each send about 5.9% on, not 0.0008%', () => {
   near(sent.clicks.get('e1')!, 10000 * (1 - 0.98 ** 3), 1e-9);
   near(sent.converted, 588, 0.01);
   near(sent.visits.get('e3')! / sent.entered, (0.98 ** 2 * 0.02) / (1 - 0.98 ** 3), 0.05); // of the clickers, the share that clicked the third email
+});
+
+test('organic posts with views but no click rate bring nobody in, and are named for it', () => {
+  // LinkedIn posts: 4 posts x 600 views, no click rate typed and none published for organic posts.
+  const li = (data: Partial<StepData> = {}) => step('li', 'social', { platform: 'linkedin', reach: { posts: 4, views: 600 }, ...data });
+  const run = (n: StepNode) => simulate([n, step('p', 'page', { rate: 1 }), step('g', 'goal')], chain('li', 'p', 'g'), { people: 10, days: 30 });
+  const off = run(li());
+  assert.equal(off.seen.get('li'), 2400, 'its views count');
+  assert.equal(off.clicks.get('li'), 0, 'they turn into no clicks');
+  assert.equal(off.converted, 0);
+  assert.deepEqual(noClicks(off), ['li'], 'Simulate names it');
+  const on = run(li({ rate: 0.01 }));
+  near(on.clicks.get('li')!, 24);
+  assert.deepEqual(noClicks(on), [], 'with a click rate typed it sends people on');
 });
