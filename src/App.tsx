@@ -56,7 +56,7 @@ const SHORTCUTS: [string, string][] = [
   ['A', 'Add a step: after the selected card, already connected (as the + on the card); on a selected arrow, between its two ends; with nothing selected, on its own'],
   ['↑ ↓', 'In the menu that adds a step: type to search, move through the steps, Enter adds the one marked, 1 to 0 add their kind, Esc closes it'],
   ['Drag', 'A dot of a card onto another card, anywhere on it, draws an arrow; let go on the empty canvas to add a step there. Click an arrow, then drag one of its ends to another card to move it'],
-  ['D', 'Add a decision'], ['L', 'Add a lane'], ['N', 'Add a sticky note'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
+  ['D', 'Place a decision: it follows the pointer, a click puts it'], ['L', 'Place a lane the same way'], ['N', 'Place a sticky note (with a card selected: on that card)'], ['V H', 'Select (drag draws a box) or Hand (drag moves the map)'],
   ['P M F S', 'Plan, Map, Feed or Simulate'], ['O', 'Overview and map health'], ['/', 'Open the chat'],
   ['Enter', 'Send to Claude; on a selected page, open its site; on a decision, lane or note, edit its text'], ['.', 'Fit the whole map; on a site board, the whole site'], ['+ -', 'Zoom in or out, on the map and on a site board alike (so do the wheel, a pinch, and a drag of the board with any button)'],
   ['Esc', 'Clear the selection, then close the chat; on a site, close the page, then go back'], ['Delete', 'Delete what is selected'],
@@ -705,11 +705,11 @@ function Editor() {
     setEdges(next.edges);
   };
 
-  const addNode = (node: Omit<AppNode, 'id' | 'position'>) => {
+  const addNode = (node: Omit<AppNode, 'id' | 'position'>, at?: { x: number; y: number }) => {
     const box = document.querySelector('.canvas')?.getBoundingClientRect();
     const mid = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const c = rf.screenToFlowPosition(mid);
-    const center = freeSpot(rf.getNodes() as AppNode[], { x: Math.round((c.x - 132) / 10) * 10, y: Math.round((c.y - 70) / 10) * 10 });
+    const center = at ?? freeSpot(rf.getNodes() as AppNode[], { x: Math.round((c.x - 132) / 10) * 10, y: Math.round((c.y - 70) / 10) * 10 });
     const id = crypto.randomUUID().slice(0, 8);
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { ...node, id, position: center, selected: true } as AppNode]);
     return id;
@@ -730,7 +730,8 @@ function Editor() {
 
   const addStep = (k: Kind) => addNode({ type: 'step', data: { label: KINDS[k].name, kind: k, color: KIND_COLOR[k] } });
   // A new decision, lane or note opens its text straight away: there is no panel to type in.
-  const addDecision = () => setEditing(addNode({ type: 'decision', data: { label: 'Yes or no?' } }));
+  // Decision, Lane and Note start a placing: the piece follows the pointer as a ghost and lands where the person clicks (PlaceGhost).
+  const addDecision = () => setPlacing((k) => (k === 'decision' ? null : 'decision'));
 
   /*
    * The insert menu (Insert.tsx), wherever it is opened from. card: the step follows this card (its "+", or the bar
@@ -788,9 +789,20 @@ function Editor() {
   const cardActions = useMemo(() => ({ notes: stuckNotes, openSite, openCalendar, openBudget, plan: { currency: plan.currency, days: plan.days, start: plan.start }, addAfter, down: (id: string) => flowsDown.has(id), adding: insert?.opener && insert.card && !insert.choice ? insert.card : null }),
     [stuckNotes, openSite, openCalendar, openBudget, plan.currency, plan.days, plan.start, addAfter, flowsDown, insert]);
   const edgeActions = useMemo(() => ({ insert: addOnEdge, adding: insert?.edge ?? null }), [addOnEdge, insert]);
-  const addLane = () => setEditing(addNode({ type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }));
+  const addLane = () => setPlacing((k) => (k === 'lane' ? null : 'lane'));
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const placeAt = (kind: Placing, at: { x: number; y: number }) => {
+    const { w, h } = PLACE[kind];
+    const spot = { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) };
+    setEditing(addNode(kind === 'note' ? { type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } }
+      : kind === 'decision' ? { type: 'decision', data: { label: 'Yes or no?' } }
+      : { type: 'lane', width: 480, height: 220, zIndex: -1, data: { label: 'Lane', color: 'gray' } }, spot));
+    setPlacing(null);
+  };
   const addNote = () => {
     const on = node ?? nodes.find((n) => n.selected && n.type === 'decision');
+    // With no card selected, the note is placed by hand like a decision or a lane.
+    if (!on) return setPlacing((k) => (k === 'note' ? null : 'note'));
     const id = addNode({ type: 'note', width: 180, height: 180, data: { text: '', by: 'you' } });
     if (on) {
       // On the card's top right corner, its bottom 8px over the card's top edge: it belongs to that card (flow.ts notesOn).
@@ -1676,6 +1688,7 @@ function Editor() {
           {view !== 'feed' ? (
             <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}${display.numbers ? '' : ' no-num'}${display.desc ? '' : ' no-desc'}${display.status ? '' : ' no-status'}`}>
+              {placing && <PlaceGhost kind={placing} onPlace={placeAt} onCancel={() => setPlacing(null)} />}
               <InPlace.Provider value={inPlace}>
               <ReactFlow
                 nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} edgesFocusable={false}
@@ -2220,5 +2233,65 @@ export default function App() {
     <ReactFlowProvider>
       <Editor />
     </ReactFlowProvider>
+  );
+}
+
+/** The pieces placed by hand, and their size in the flow: the ghost's size, and the box the click centres. A note is as tall as a short one. */
+const PLACE = { note: { w: 180, h: 120 }, decision: { w: 132, h: 132 }, lane: { w: 480, h: 220 } } as const;
+type Placing = keyof typeof PLACE;
+const PLACE_WORD: Record<Placing, string> = { note: 'the note', decision: 'the decision', lane: 'the lane' };
+
+/**
+ * A piece being placed: its ghost follows the pointer at half strength, at the size it will have; a click on the board
+ * puts it there. A note's ghost says which card it will stick on. Esc or a right click cancels; the wheel still zooms.
+ */
+function PlaceGhost({ kind, onPlace, onCancel }: { kind: Placing; onPlace: (kind: Placing, at: { x: number; y: number }) => void; onCancel: () => void }) {
+  const rf = useReactFlow();
+  const { zoom } = useViewport();
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const board = document.querySelector<HTMLElement>('.canvas');
+    if (!board) return;
+    const ui = (t: EventTarget | null) => !!(t as Element | null)?.closest?.('.react-flow__panel, .floatdock, .simwrap, .studio, .detail, .item-bar');
+    const move = (e: PointerEvent) => setAt(ui(e.target) ? null : { x: e.clientX, y: e.clientY });
+    const down = (e: PointerEvent) => {
+      if (ui(e.target)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.button === 0) onPlace(kind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })); else onCancel();
+    };
+    const menu = (e: MouseEvent) => { if (!ui(e.target)) e.preventDefault(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } };
+    board.classList.add('placing');
+    board.addEventListener('pointermove', move);
+    board.addEventListener('pointerdown', down, true);
+    board.addEventListener('contextmenu', menu);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      board.classList.remove('placing');
+      board.removeEventListener('pointermove', move);
+      board.removeEventListener('pointerdown', down, true);
+      board.removeEventListener('contextmenu', menu);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [kind, onPlace, onCancel, rf]);
+  if (!at) return <div className="place-hint" role="status">Click on the board to place {PLACE_WORD[kind]} · Esc cancels</div>;
+  const { w, h } = PLACE[kind];
+  // A note sticks on the card it lands on: the ghost says which.
+  let on = '';
+  if (kind === 'note') {
+    const c = rf.screenToFlowPosition(at);
+    const probe = { id: '__ghost', type: 'note', position: { x: c.x - w / 2, y: c.y - h / 2 }, width: w, height: h, data: { text: '' } } as AppNode;
+    const all = [...(rf.getNodes() as AppNode[]).filter((n) => n.type === 'step' || n.type === 'decision'), probe];
+    const card = [...notesOn(all).entries()].find(([, ids]) => ids.includes('__ghost'))?.[0];
+    const n = card && all.find((m) => m.id === card);
+    on = n && (n.type === 'step' || n.type === 'decision') ? n.data.label.replace(/\s+/g, ' ').trim() : '';
+  }
+  return (
+    <>
+      <div className={`place-ghost ${kind}`} aria-hidden="true" style={{ left: at.x, top: at.y, width: w * zoom, height: h * zoom }} />
+      <div className="place-hint at" role="status" style={{ left: at.x, top: at.y - (h * zoom) / 2 - 36 }}>
+        {on ? <>Sticks on <b>{on}</b></> : <>Click to place {PLACE_WORD[kind]}</>} · Esc
+      </div>
+    </>
   );
 }
