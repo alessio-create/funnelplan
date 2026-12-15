@@ -25,7 +25,7 @@ import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type
 import MapMenu, { NameField } from './MapMenu.tsx';
 import { decodeMap, encodeMap } from './share.ts';
 import { toPrompt } from './prompt.ts';
-import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, organicFolds, planSite, sizeOf, untangle, type Direction } from './flow.ts';
+import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
 import { BOARD_ZOOM, HAND_PAN, useSmoothZoom, zoomKey } from './smoothZoom.ts';
 import { PLATFORMS, detectPlatform, platformById, platformOf } from './platforms.ts';
@@ -297,10 +297,6 @@ function Editor() {
   /** These sites show their main pages only, or all their pages again: saved on each site's home, so it travels with the map. */
   const foldSites = useCallback((ids: string[], on: boolean) =>
     setNodes((ns) => ns.map((n) => (n.type === 'step' && ids.includes(n.id) ? { ...n, data: withFold(n.data, on) } : n))), [setNodes]);
-  const organic = useMemo(() => organicFolds(nodes), [nodes]);
-  /** These organic channels show as one card, or all again: saved on each of their cards, so it travels with the map. */
-  const foldOrganic = useCallback((ids: string[], on: boolean) =>
-    setNodes((ns) => ns.map((n) => (n.type === 'step' && ids.includes(n.id) ? { ...n, data: { ...n.data, fold: on || undefined } } : n))), [setNodes]);
   /** Take the snapshot now: before Keep (so typing and Claude's text are two undo steps) and before undo or redo. */
   const record = useCallback(() => {
     const h = hist.current;
@@ -635,11 +631,9 @@ function Editor() {
     const target = rf.getNode(id) as AppNode | undefined;
     const home = target?.hidden && target.type === 'step' ? target.data.page?.site : undefined;
     if (home) setNodes((ns) => ns.map((n) => (n.id === home && n.type === 'step' ? { ...n, data: withFold(n.data, false) } : n)));
-    const set = target?.hidden ? organicFolds(rf.getNodes() as AppNode[]).find((f) => f.ids.includes(id)) : undefined; // an organic channel its folded frame keeps off the map
-    if (set) foldOrganic(set.ids, false);
     select(id);
     keepInView(id, true);
-  }, [rf, select, keepInView, setNodes, foldOrganic]);
+  }, [rf, select, keepInView, setNodes]);
 
   const patchData = useCallback((id: string, patch: Partial<StepData> | Partial<DecisionData> | Partial<LaneData> | Partial<NoteData>) =>
     setNodes((ns) => ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))), [setNodes]);
@@ -1439,11 +1433,9 @@ function Editor() {
       return n;
     };
     const lit2 = focusId ? nodes.map((n) => (near.has(n.id) || n.type === 'lane' || n.type === 'note' ? n : { ...n, className: 'dim' })) : nodes;
-    const stack = new Set(organic.filter((f) => f.folded).map((f) => f.ids[0])); // the one card a folded organic frame shows
-    const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9))
-      .map((n) => (stack.has(n.id) ? { ...n, className: n.className ? `${n.className} stacked` : 'stacked' } : n));
+    const named = lit2.map(spoken).sort((a, b) => (orderMap.get(a.id) ?? 1e9) - (orderMap.get(b.id) ?? 1e9));
     return { shownNodes: display.lanes && display.notes ? named : named.map(hide), shownEdges: withRoutes(nodes.map(hide), [...treeLines, ...shownEdges], lines) }; // lines keep off the lanes and notes that show
-  }, [focusId, nodes, edges, display, order, orderMap, lines, plan.start, plan.days, organic]);
+  }, [focusId, nodes, edges, display, order, orderMap, lines, plan.start, plan.days]);
 
   // Hover preview, after a short pause so moving across the map stays calm.
   // Only steps and arrows open the side panel; a decision, lane or note is edited where it stands (its bar floats above it).
@@ -1673,12 +1665,6 @@ function Editor() {
                       <input type="checkbox" className="switch" checked={!foldable.some((s) => s.folded)} onChange={(e) => foldSites(foldable.map((s) => s.id), !e.target.checked)} />
                     </label>
                   )}
-                  {organic.length > 0 && (
-                    <label className="pop-toggle">
-                      <span className="pop-text"><b>All organic channels</b><small>Off: the organic channels show as one card</small></span>
-                      <input type="checkbox" className="switch" checked={!organic.some((f) => f.folded)} onChange={(e) => foldOrganic(organic.flatMap((f) => f.ids), !e.target.checked)} />
-                    </label>
-                  )}
                 </div>
                 <LineSettings />
                 </>
@@ -1744,7 +1730,7 @@ function Editor() {
               >
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#2b2b2b" />
                 <GroupNames nodes={shownNodes} />
-                <Outlines nodes={nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} organic={organic} onFoldOrganic={foldOrganic} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
+                <Outlines nodes={nodes} folds={foldable} onFold={(id, on) => foldSites([id], on)} onSite={openSite} onCalendar={(id) => openCalendar(id, true)} onBudget={openBudget} />
                 {display.minimap && !phone && order.length > 0 && ( // not on a phone, and not over the three ways to start an empty map
                   <MiniMap position="bottom-right" pannable zoomable maskColor="var(--mask)" nodeClassName={(n) => n.type ?? ''}
                     nodeColor={(n) => `color-mix(in oklab, ${n.type === 'step' ? COLORS[(n.data as { color: Color }).color] : n.type === 'decision' ? COLORS.yellow : COLORS.gray} 42%, #1f1f1f)`} />

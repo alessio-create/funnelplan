@@ -345,9 +345,8 @@ const TIGHT = 380; // a frame one card wide: its tab has no room for the name ne
  * The boxes lie under everything. The tabs lie in the layer of the arrows' labels, over the lines and under the cards:
  * a line that passes a tab goes behind it, as it does behind a label, and no card is ever covered.
  */
-export function Outlines({ nodes, folds = [], onFold, organic = [], onFoldOrganic, onSite, onCalendar, onBudget }: {
+export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudget }: {
   nodes: AppNode[]; folds?: { id: string; folded: boolean }[]; onFold?: (id: string, on: boolean) => void;
-  organic?: { ids: string[]; folded: boolean }[]; onFoldOrganic?: (ids: string[], on: boolean) => void;
   onSite: (id: string) => void; onCalendar: (id: string) => void; onBudget: (ids: string[]) => void;
 }) {
   const channels = (n: number) => `${n} channel${n === 1 ? '' : 's'}`;
@@ -365,18 +364,9 @@ export function Outlines({ nodes, folds = [], onFold, organic = [], onFoldOrgani
           : { icon: ListFilter, action: 'Main pages', label: `Show only the main pages of ${b.name} on the map: its entry page, the pages an arrow touches and the ones marked to stay`, run: () => onFold?.(b.id, true) },
       };
     }),
-    ...boxes.channels.map((b): Frame => {
-      const f = b.traffic === 'Organic' ? organic.find((x) => x.ids.includes(b.ids[0])) : undefined;
-      return b.traffic === 'Organic'
-      ? {
-        id: b.id, box: b, kind: 'traffic', name: 'Organic', count: f?.folded ? `${b.ids.length} of ${f.ids.length}${b.w < TIGHT ? '' : ' channels'}` : channels(b.ids.length),
-        icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]),
-        fold: !f ? undefined : f.folded
-          ? { icon: List, action: 'All channels', label: `Show all ${f.ids.length} organic channels on the map`, run: () => onFoldOrganic?.(f.ids, false) }
-          : { icon: ListFilter, action: 'One card', label: 'Show these organic channels as one card on the map', run: () => onFoldOrganic?.(f.ids, true) },
-      }
-      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) };
-    }),
+    ...boxes.channels.map((b): Frame => (b.traffic === 'Organic'
+      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
+      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
   ];
   return (
     <>
