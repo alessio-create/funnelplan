@@ -263,10 +263,17 @@ export default function Feed({ nodes, edges, order, picked, onPick, plan, name, 
                   {canDrag && <span className="ol-grip" aria-hidden="true" title="Drag to change the order on the map"><GripVertical size={12} /></span>}
                   <span className="num">{pad(i + 1)}</span>
                   {d ? <KindChip kind={d.kind} emoji={d.emoji} size={12} /> : <span className="chip diamond-chip" />}
-                  {answer && <span className={`ol-way ${answer}`}>{answer === 'yes' ? 'Yes' : 'No'}</span>}
-                  {said && filter === 'all' && <span className="ol-way" title={`The arrow that leads here says "${said}"`}>{said}</span>}
-                  {back !== null && filter === 'all' && <span className="ol-from" title={`Reached from ${pad(back + 1)} ${label(order[back])}`}><CornerDownRight size={11} />{pad(back + 1)}</span>}
-                  <span className="ol-title">{titleOf(p)}</span>
+                  {/* The name in full (two lines at most); how the row is reached (the answer, the arrow's words, the step it comes back from) on a line of its own under it. */}
+                  <span className="ol-text">
+                    <span className="ol-title">{titleOf(p)}</span>
+                    {(answer || (filter === 'all' && (said || back !== null))) && (
+                      <span className="ol-via">
+                        {answer && <span className={`ol-way ${answer}`}>{answer === 'yes' ? 'Yes' : 'No'}</span>}
+                        {said && filter === 'all' && <span className="ol-way" title={`The arrow that leads here says "${said}"`}>{said}</span>}
+                        {back !== null && filter === 'all' && <span className="ol-from" title={`Reached from ${pad(back + 1)} ${label(order[back])}`}><CornerDownRight size={11} />{pad(back + 1)}</span>}
+                      </span>
+                    )}
+                  </span>
                   {/* What the row is, read at a glance as a file's type is in a code editor: its kind, in its kind's colour. A decision has its diamond. */}
                   {d && <span className="ol-kind" aria-hidden="true">{KINDS[d.kind].name.toLowerCase()}</span>}
                   {writing ? <span className="ol-state writing" title="Claude is writing" />

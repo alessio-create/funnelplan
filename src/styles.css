@@ -1014,7 +1014,7 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-row.alt { position: relative; }
 .ol-row.alt::before { content: ''; position: absolute; left: 42px; top: 0; bottom: 0; width: 2px; background: var(--line-strong); }
 /* A row: grip, number, kind, how it is reached, title, written or not. The numbers keep one column; under a fork the rest steps in, in one flat list. */
-.ol-row { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 9px 0 1px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 13px; text-align: left; user-select: none; }
+.ol-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 0 9px 0 1px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 13px; text-align: left; user-select: none; }
 .ol-row:hover { background: var(--raise); }
 .ol-row.on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ol-row:focus-visible { outline-offset: -2px; }
@@ -1025,10 +1025,13 @@ details.lib-note p { margin: 6px 0 0; }
 .ol-row .chip { width: 20px; height: 20px; border-radius: 6px; margin-left: calc(var(--lv, 0) * 12px); }
 .ol-row .diamond-chip { width: 10px; height: 10px; margin: 0 5px 0 calc(5px + var(--lv, 0) * 12px); border-radius: 2px; }
 .feed .diamond-chip { border: 0; background: #e9b949; }
-.ol-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name in full, up to two lines; under it, how the row is reached. */
+.ol-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 5px 0; }
+.ol-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.ol-via { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ol-kind { flex: none; font: 500 10.5px 'JetBrains Mono Variable', monospace; color: color-mix(in oklab, var(--a) 80%, #fff); opacity: 0.85; }
 .ol-row.on .ol-kind, .ol-row:hover .ol-kind { opacity: 1; }
-.ol-way, .ol-from { flex: 0 1 auto; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
+.ol-way, .ol-from { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono Variable', monospace; color: var(--muted); }
 .ol-way.yes { color: #4ade80; }
 .ol-way.no { color: #ef6461; }
 .ol-from { display: inline-flex; align-items: center; gap: 2px; }
@@ -1131,7 +1134,7 @@ details.lib-note p { margin: 6px 0 0; }
   .ol { width: 100%; border-right: 0; }
   .feed-doc, .feed.is-open .ol { display: none; }
   .feed.is-open .feed-doc { display: block; }
-  .ol-row { height: 40px; font-size: 14px; }
+  .ol-row { min-height: 40px; font-size: 14px; }
   .ol-grip { display: none; }
   .ol-row { padding-left: 8px; }
   .ol-lane { padding-left: 8px; }
