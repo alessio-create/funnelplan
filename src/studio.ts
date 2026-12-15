@@ -240,9 +240,9 @@ export function parseMap(out: { text: string; structured?: unknown }): AiMap {
 }
 
 /** Draw a new map from a description, or change the current one when `current` is given. */
-export async function drawMap(prompt: string, current: MapDoc | null, signal: AbortSignal, onProgress: (chars: number) => void): Promise<MapDoc> {
-  let chars = 0;
-  const out = await ask(mapRequest(prompt, current), signal, (t) => { chars += t.length; onProgress(chars); });
+export async function drawMap(prompt: string, current: MapDoc | null, signal: AbortSignal, onProgress: (chars: number, text: string) => void): Promise<MapDoc> {
+  let text = '';
+  const out = await ask(mapRequest(prompt, current), signal, (t) => { text += t; onProgress(text.length, text); });
   const doc = toDoc(parseMap(out), current?.nodes ?? []);
   if (!doc.nodes.some((n) => n.type === 'step' || n.type === 'decision')) throw new StudioError('Claude returned an empty map. Try describing it differently.');
   return keepRest(current, doc);

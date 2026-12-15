@@ -1,11 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { Banknote, CalendarDays, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, PanelsTopLeft, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import {
-  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, noteLook, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, postsLine, sitePages, stepText, takesContent, trafficOf, wordsOf,
+  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, noteLook, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, sitePages, stepText, takesContent, wordsOf,
   type AppEdge, type AppNode, type Brief, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
-import { budgetLine } from './planText.ts';
 import { emailChain, notesOn } from './flow.ts';
 
 /** The next posts of an organic channel, from today on: what it publishes is its content. */
@@ -102,7 +101,7 @@ export function AutoText({ value, onChange, placeholder, className, onKeyDown, l
  */
 export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' }) {
   const x = useContext(EditorContext)!;
-  const { openCalendar, openBudget, plan } = useContext(CardActions);
+  const { openCalendar } = useContext(CardActions);
   const { id, data: d } = node;
   const set = (patch: Partial<StepData> & { label?: string }) => x.onData(id, patch);
   const root = useRef<HTMLDivElement>(null);
@@ -141,22 +140,15 @@ export function StepEditor({ node, mode }: { node: StepNode; mode: 'feed' | 'pan
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const b = root.current?.querySelector<HTMLElement>('.se-brief textarea'); if (b) b.focus(); else toContent(); } }} />
       {x.claudeOff && <ClaudeOff why={x.claudeOff} onOpen={x.openChat} />}
       {takesContent(d.kind) && <BriefBlock id={id} brief={d.brief} onChange={(brief) => set({ brief })} onDone={toContent} />}
-      {/* An organic channel's posts live on its calendar: the way in, with how many there are and the next one. A paid one has a budget: the way to its row in the Plan. */}
-      {hasCalendar(d.kind) ? (
+      {/* An organic channel's next posts, each a way into its calendar. The calendar's and the budget's own buttons sit in the panel's top bar (App.tsx). */}
+      {hasCalendar(d.kind) && nextPosts(d.posts).length > 0 && (
         <div className="se-posts">
           {nextPosts(d.posts).map((p) => (
             <button key={p.id} className="se-post" onClick={() => openCalendar?.(id)} title="Open it on the calendar">
               <span className="num">{dayLabel(p.date)}</span><span className="se-post-title">{p.title || 'Untitled post'}</span>
             </button>
           ))}
-          <button className="ghost small se-cal" onClick={() => openCalendar?.(id)}>
-            <CalendarDays size={13} /> Open the calendar<span className="num">{postsLine(d.posts)}</span>
-          </button>
         </div>
-      ) : trafficOf(d.kind) && (
-        <button className="ghost small se-cal" onClick={() => openBudget?.([id])}>
-          <Banknote size={13} /> Open the budget<span className="num">{budgetLine(d, plan) || 'No budget yet'}</span>
-        </button>
       )}
 
       {(content || hasSections(d.kind)) && (
@@ -307,7 +299,6 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
     setSections((s) => (s.length >= 40 ? s : [...s, { id: sid, type, title: SECTION_NAMES[type] }]));
     setOpenSec(sid); // its Headline takes the cursor
   };
-  const many = site.length > 1;
   // A form is built of the same blocks as a page, and says so in a form's words. The site board is for a page (it has a site, or can start one) and for a form that is a page of a site.
   const form = d.kind === 'form';
   const part = form ? 'part' : 'section';
@@ -335,11 +326,6 @@ function PageContent({ node, mode }: { node: StepNode; mode: 'feed' | 'panel' })
           <option value="">+ Add a {part}…</option>
           {SECTION_TYPES.map((t) => <option key={t} value={t}>{SECTION_NAMES[t]}</option>)}
         </select>
-        {(!form || many) && (
-          <button className="ghost small" onClick={() => x.openSite(id)}>
-            <PanelsTopLeft size={13} /> Open the site board{many && <span className="num">{site.length} pages</span>}
-          </button>
-        )}
       </div>
       {mode === 'panel' && <KeepOnMap node={node} nodes={x.nodes} edges={x.edges} onData={x.onData} />}
       {d.body !== undefined && (
