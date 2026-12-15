@@ -38,6 +38,23 @@ export function proofLine(f: Finding, site: string): string {
   if (how === 'form') return `Found: a form that asks for an email ${seenAt(f, site)}${more}`;
   return `Found: ${f.label} ${seenAt(f, site)}${more}`;
 }
+/**
+ * A site page's name for its card. A <title> often carries the brand after a separator ("Coffee Subscription | Death Wish
+ * Coffee Co.") and shouts ("SAVE 20% OFF DIGITAL GIFT CARDS"): keep the part before the separator, in sentence case when
+ * it is all capitals. No title, or nothing left: the last part of the address ("/pages/store-locator" -> "Store locator").
+ */
+export function pageName(title: string, url: string): string {
+  const path = new URL(url).pathname;
+  let t = (title || '').replace(/\s+/g, ' ').trim();
+  if (t === path) t = '';
+  const cut = t.split(/\s+[|·•–—-]\s+/)[0]?.trim() ?? '';
+  if (cut.length >= 3) t = cut;
+  const letters = t.replace(/[^A-Za-z]/g, '');
+  if (letters.length > 6 && letters === letters.toUpperCase()) t = t.charAt(0) + t.slice(1).toLowerCase();
+  if (t) return t;
+  const last = decodeURIComponent(path.split('/').filter(Boolean).pop() ?? '').replace(/\.[a-z]+$/i, '').replace(/[-_]+/g, ' ').trim();
+  return last ? last.charAt(0).toUpperCase() + last.slice(1) : path;
+}
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const plainLabel = (f: Finding) => f.label.replace(/\s*\(.*\)$/, '');
 
@@ -67,7 +84,7 @@ export function siteMap(scan: Scan, picked: string[], whose: Whose): MapDoc {
   const home = step('home', { kind: 'page', label: 'Home page', url: scan.site, page: { kind: 'home' }, note: `Found: the home page, ${scan.site}` });
   const pages = others.slice(0, SITE_PAGES).map((p, i) => {
     const path = new URL(p.url).pathname;
-    return step(`pg${i + 1}`, { kind: 'page', label: short(p.title && p.title !== path ? p.title : path, 60), url: p.url, page: { site: 'home' }, note: `Found: ${path} on the site` });
+    return step(`pg${i + 1}`, { kind: 'page', label: short(pageName(p.title, p.url), 60), url: p.url, page: { site: 'home' }, note: `Found: ${path} on the site` });
   });
 
   // What is measured is no card: a line in "fires" of the page (or the capture step) it was found on, else the description.

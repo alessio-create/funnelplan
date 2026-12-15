@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
@@ -85,7 +85,7 @@ test(`the home's site pages: the first ${SITE_PAGES}, the rest named in the desc
   const d = siteMap(SCAN, [], 'mine');
   const pages = steps(d.nodes).filter((n) => n.data.page?.site === 'home');
   assert.equal(pages.length, SITE_PAGES);
-  assert.deepEqual([pages[0].data.label, pages[0].data.note, pages[1].data.label], ['Contact us', 'Found: /p1 on the site', '/p2']);
+  assert.deepEqual([pages[0].data.label, pages[0].data.note, pages[1].data.label], ['Contact us', 'Found: /p1 on the site', 'P2'], 'no title: named from its address');
   assert.match(d.description!, /3 more pages of the site are left off the map \(it shows the first 12\)/);
 });
 
@@ -109,4 +109,14 @@ test('a competitor map says so and claims nothing as the person\'s own', () => {
   assert.match(d.description!, /^A competitor's site, acme\.example/);
   assert.doesNotMatch(texts(d), /\b(you|your|yours|our|my)\b/i);
   assert.equal(d.id, undefined, 'always a new map');
+});
+
+test('a site page is named from its title without the brand and without shouting, else from its address', () => {
+  const u = 'https://shop.example/pages/store-locator';
+  assert.equal(pageName('Coffee Subscription | Death Wish Coffee Co.', u), 'Coffee Subscription');
+  assert.equal(pageName('SAVE 20% OFF DIGITAL GIFT CARDS FOR ALL', u), 'Save 20% off digital gift cards for all');
+  assert.equal(pageName('About us – Brand', u), 'About us');
+  assert.equal(pageName('', u), 'Store locator');
+  assert.equal(pageName('/pages/store-locator', u), 'Store locator', 'a title that is only the path');
+  assert.equal(pageName('UX', u), 'UX', 'a short acronym stays');
 });
