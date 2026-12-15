@@ -322,6 +322,18 @@ export function channelBoxes(nodes: AppNode[]) {
 }
 
 /**
+ * Folding the organic channels: each frame of two or more of them, its cards in reading order, and whether it is folded
+ * (`fold` on any of its cards, saved in the map). Folded, the frame shows one card, its first; the others are off the
+ * map like a folded site's side pages (`folded`, below) and stay in the Feed, the calendar, the simulation and what
+ * Claude is told. Worked out with every organic channel on the map, so folding never changes which frame a card is in.
+ */
+export function organicFolds(nodes: AppNode[]): { ids: string[]; folded: boolean }[] {
+  const all = nodes.map((n) => (n.hidden && n.type === 'step' && trafficOf(n.data.kind) === 'Organic' ? ({ ...n, hidden: false } as AppNode) : n));
+  const fold = new Set(all.filter((n) => n.type === 'step' && n.data.fold).map((n) => n.id));
+  return channelBoxes(all).filter((b) => b.traffic === 'Organic' && b.ids.length > 1).map((b) => ({ ids: b.ids, folded: b.ids.some((id) => fold.has(id)) }));
+}
+
+/**
  * The frames as they are drawn: every site's and every channel set's, stepped back from each other. Where two would
  * touch (channels stacked close together, a channel beside a site), each pulls back the edge that faces the other, so
  * canvas shows between them (4px at least) and the tab of the lower one stands clear of the line of the upper one.
@@ -444,13 +456,17 @@ export function untangle(nodes: AppNode[], gap = 20): AppNode[] {
 }
 
 /**
- * The map with the pages its folded sites keep off it marked `hidden` (model.ts: `foldedAway`). Hidden, a page is out of
+ * The map with the pages its folded sites keep off it marked `hidden` (model.ts: `foldedAway`), and the organic channels
+ * a folded frame keeps off it (`organicFolds`), but for one that is selected. Hidden, a page is out of
  * the way: no line goes around it, no new card makes room for it, no frame wraps it, and it is not untangled.
  * A page that comes back (its site unfolded, an arrow drawn to it, picked from a list) takes the nearest free place when a
  * card was put where it sat: the page moves, never the card. The same array when nothing changes.
  */
 export function folded(nodes: AppNode[], edges: { source: string; target: string }[]): AppNode[] {
-  const away = foldedAway(nodes, edges);
+  const sites = foldedAway(nodes, edges);
+  const picked = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
+  const fresh = nodes.map((n) => (isPiece(n) && !!n.hidden !== sites.has(n.id) ? ({ ...n, hidden: sites.has(n.id) } as AppNode) : n));
+  const away = new Set([...sites, ...organicFolds(fresh).flatMap((f) => (f.folded ? f.ids.slice(1).filter((id) => !picked.has(id)) : []))]);
   const back = new Set(nodes.filter((n) => n.hidden && isPiece(n) && !away.has(n.id)).map((n) => n.id));
   if (!back.size && nodes.every((n) => !!n.hidden === away.has(n.id) || !isPiece(n))) return nodes;
   const out = nodes.map((n) => (!isPiece(n) || !!n.hidden === away.has(n.id) ? n : ({ ...n, hidden: away.has(n.id) } as AppNode)));
