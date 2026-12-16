@@ -2124,9 +2124,9 @@ function Editor() {
         {newOpen && <NewMapDialog onClose={() => setNewOpen(false)} onDraw={(text) => { setNewOpen(false); runMap(text); }} />}
         {scanOpen && (
           <SiteScanDialog hosted={hosted} claudeOff={claudeWhy} onClose={() => setScanOpen(false)} onBuild={(d) => { setScanOpen(false); newMap(d); }}
-            onStrategy={(scan, picked, whose, brief) => {
+            onStrategy={(scan, picked, whose, brief, rivals) => {
               setScanOpen(false);
-              runMap(strategyPrompt(scan, picked, whose, brief), { show: `A strategy from ${domainOf(scan.site)}`, finish: (d) => markProposed(d, scan, picked, whose, brief) });
+              runMap(strategyPrompt(scan, picked, whose, brief, rivals), { show: `A strategy from ${domainOf(scan.site)}`, finish: (d) => markProposed(d, scan, picked, whose, brief, rivals) });
             }} />
         )}
         {howOpen && (

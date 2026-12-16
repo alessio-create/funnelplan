@@ -3,12 +3,13 @@
  * only a ticked finding becomes a card, every card says where its proof is, and what a website cannot show is a sticky
  * note beside the map, never a card.
  */
-import { KIND_COLOR, compact, makeEdge, type AppEdge, type AppNode, type Kind, type MapDoc, type NoteNode, type StepData, type StepNode } from './model.ts';
+import { KIND_COLOR, compact, makeEdge, type AppEdge, type AppNode, type Kind, type MapDoc, type NoteColor, type NoteNode, type StepData, type StepNode } from './model.ts';
 import { arrange, sizeOf } from './flow.ts';
 import { platformById } from './platforms.ts';
-import { pageKey, type Finding, type Scan } from './scan.ts';
+import { RULES, pageKey, type Finding, type Scan } from './scan.ts';
 
-export type Whose = 'mine' | 'competitor';
+/** Whose site was read: the person's own, a client's (the person draws it for them), or a competitor's. */
+export type Whose = 'mine' | 'client' | 'competitor';
 /** The site pages a map gets under its home: the rest are named in its description. */
 export const SITE_PAGES = 12;
 
@@ -170,16 +171,18 @@ const proofStart = (f: Finding, site: string) => proofLine(f, site).replace(/ \(
 /**
  * The brief: what the person says about the business, which no website proves. For a competitor's site it is about the
  * person's own business. answers: each scan question (its exact text) to the answer. An empty string is "not said".
+ * rivals: up to two competitors' addresses, as typed, read next to the site to compare (compareSites).
  */
-export type Brief = { goal: string; offer: string; audience: string; budget: string; time: string; answers: Record<string, string> };
-export const NO_BRIEF: Brief = { goal: '', offer: '', audience: '', budget: '', time: '', answers: {} };
+export type Brief = { goal: string; offer: string; audience: string; budget: string; time: string; answers: Record<string, string>; rivals: string[] };
+export const NO_BRIEF: Brief = { goal: '', offer: '', audience: '', budget: '', time: '', answers: {}, rivals: [] };
+export const RIVALS = 2;
 /** The brief's fields in order: key, label in the dialog, its hint, and its name on a line of the prompt and the note. */
 export const BRIEF_FIELDS = [
   ['goal', 'Goal', 'What should this funnel get? e.g. booked calls, sales', 'Goal'],
-  ['offer', 'What you sell and its price', 'The offer, and what it costs', 'Offer and price'],
+  ['offer', 'What is sold and its price', 'The offer, and what it costs', 'Offer and price'],
   ['audience', 'Who it is for', 'The people who buy it', 'Audience'],
-  ['budget', 'Ad budget per month', 'What you can spend on ads, or none', 'Ad budget per month'],
-  ['time', 'Time each week', 'The hours you can give it', 'Time each week'],
+  ['budget', 'Ad budget per month', 'What can go on ads, or none', 'Ad budget per month'],
+  ['time', 'Time each week', 'The hours there are for it', 'Time each week'],
 ] as const;
 /** "Goal: booked calls", one per field said. */
 export const briefLines = (b: Brief) => BRIEF_FIELDS.filter(([k]) => b[k].trim()).map(([k, , , name]) => `${name}: ${b[k].trim()}`);
@@ -194,29 +197,70 @@ export function readBrief(store: Pick<Storage, 'getItem'>, site: string, questio
   try { o = JSON.parse(store.getItem(briefKey(site)) ?? '{}') ?? {}; } catch { /* broken: start empty */ }
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   const answers = Object.fromEntries(questions.filter((q) => text(o.answers?.[q])).map((q) => [q, text(o.answers![q])]));
-  return { goal: text(o.goal), offer: text(o.offer), audience: text(o.audience), budget: text(o.budget), time: text(o.time), answers };
+  const rivals = Array.isArray(o.rivals) ? o.rivals.map(text).slice(0, RIVALS) : [];
+  return { goal: text(o.goal), offer: text(o.offer), audience: text(o.audience), budget: text(o.budget), time: text(o.time), answers, rivals };
 }
 export const keepBrief = (store: Pick<Storage, 'setItem'>, site: string, b: Brief) => store.setItem(briefKey(site), JSON.stringify(b));
 
+// ---------- Compare with competitors ----------
+/** What a site has, by rule (a container's id dropped, so two GTM containers are one thing): its plain name. */
+function haveOf(fs: Finding[]): Map<string, string> {
+  return new Map(fs.map((f) => {
+    const r = RULES.find((x) => f.id === x.id || (x.each && f.id.startsWith(`${x.id}-`)));
+    return [r?.id ?? f.id, (r?.label ?? f.label).replace(/\s*\(.*\)$/, '')];
+  }));
+}
+/**
+ * The site against its competitors, from what each one's pages prove: what only they have (with who), what only this
+ * site has, what both have. This site counts what was ticked and what is measured (measured starts unticked, yet was seen).
+ */
+export function compareSites(scan: Scan, picked: string[], rivals: Scan[]): { onlyThem: string[]; onlyYou: string[]; both: string[] } {
+  const mine = haveOf(scan.findings.filter((f) => picked.includes(f.id) || groupOf(f) === 'measured'));
+  const theirs = new Map<string, { name: string; who: string[] }>();
+  for (const r of rivals) for (const [k, name] of haveOf(r.findings)) {
+    const e = theirs.get(k) ?? { name, who: [] };
+    e.who.push(domainOf(r.site));
+    theirs.set(k, e);
+  }
+  return {
+    onlyThem: [...theirs].filter(([k]) => !mine.has(k)).map(([, e]) => `${e.name} (${e.who.join(', ')})`),
+    onlyYou: [...mine].filter(([k]) => !theirs.has(k)).map(([, n]) => n),
+    both: [...mine].filter(([k]) => theirs.has(k)).map(([, n]) => n),
+  };
+}
+/** The comparison as lines, for the prompt and the map's note. */
+const compareLines = (c: ReturnType<typeof compareSites>) => [
+  `Only they have: ${c.onlyThem.join('; ') || 'nothing'}`, `Only you have: ${c.onlyYou.join('; ') || 'nothing'}`, `You both have: ${c.both.join('; ') || 'nothing'}`,
+];
+const rivalNames = (rivals: Scan[]) => rivals.map((r) => domainOf(r.site)).join(', ');
+
 /** The request for "Draw a strategy with Claude": everything the scan proves, the ticked findings with their proof, what the person says, and the rules. */
-export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF): string {
+export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF, rivals: Scan[] = []): string {
   const ticked = scan.findings.filter((f) => picked.includes(f.id));
   const cards =ticked.filter((f) => groupOf(f) !== 'measured');
   const measured = ticked.filter((f) => groupOf(f) === 'measured');
   const list = (xs: string[], none: string) => (xs.length ? xs.map((x) => `- ${x}`).join('\n') : `- ${none}`);
   const said = briefLines(brief), answered = answeredOf(brief, scan.questions);
   const told = said.length > 0 || answered.length > 0;
+  const paths = (s: Scan) => s.pages.map((p) => new URL(p.url).pathname).slice(0, SITE_PAGES).join(', ');
   return [
     whose === 'competitor'
       ? `Draw the funnel strategy of a competitor, ${scan.site}, from what its own website proves: what they appear to run, and the gaps the person could use against them.`
-      : `Draw a full funnel strategy for ${scan.site}, the person's own business, from what its website proves: from the first touch to the goal.`,
+      : whose === 'client'
+        ? `Draw a full funnel strategy for ${scan.site}, the business of the person's client, from what its website proves: from the first touch to the goal. The client will read the map: write plainly, for them.`
+        : `Draw a full funnel strategy for ${scan.site}, the person's own business, from what its website proves: from the first touch to the goal.`,
     `Name the map "${strategyName(scan, whose)}". Write in the language of the site's pages.`,
     '',
     ...(said.length ? [
-      `What the person says about ${whose === 'competitor' ? 'their own business, the one competing with this site' : 'the business'} (build on it; never contradict it; a field left empty is unknown, never guess it):`,
+      `What the person says about ${whose === 'competitor' ? 'their own business, the one competing with this site' : whose === 'client' ? "the client's business" : 'the business'} (build on it; never contradict it; a field left empty is unknown, never guess it):`,
       list(said, ''), '',
     ] : []),
     ...(answered.length ? ['Answers to what the site cannot show (from the person):', list(answered.map((q) => `${q} Answer: ${brief.answers[q].trim()}`), ''), ''] : []),
+    ...(rivals.length ? [
+      'Competitors, each read the same way (what its own pages prove; none of it is on this site, so none of it is a found card here):',
+      list(rivals.map((r) => `${domainOf(r.site)}: ${[...haveOf(r.findings).values()].join(', ') || 'nothing found'}. Pages: ${paths(r) || 'none listed'}`), ''),
+      'Compared with this site:', list(compareLines(compareSites(scan, picked, rivals)), ''), '',
+    ] : []),
     'Found on the site (each one ticked by the person, with its proof; its description must start with the line after "Card:"):',
     list(cards.map((f) => `${f.label} [${groupOf(f)}]. Proof: ${f.proof}. Card: "${proofLine(f, scan.site)}"`), 'nothing was ticked'),
     '',
@@ -244,6 +288,10 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief
       '- Use only the numbers the person gave; invent no other.',
       `- A step the person's brief or answers say already exists is not proved by the site either: start its description with "${SAID}" and a few words of what they said (such as "${SAID}a welcome email goes out after each order"). Everything else the site does not prove stays "${PROPOSED}…".`,
     ] : []),
+    ...(rivals.length ? [
+      `- Where a competitor has a step this business lacks, propose it only when it fits this business, and name the competitor in its reason (such as "${PROPOSED}${domainOf(rivals[0].site)} takes bookings on WhatsApp"). Say nothing of a competitor's results: their pages do not show them.`,
+      '- What this business has and the competitors lack is an edge: after its "Card:" line, a found card may say so in a few words.',
+    ] : []),
   ].join('\n');
 }
 
@@ -253,9 +301,10 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief
  * person says it exists) stays Said only when the brief says something: with nothing said, it is a proposal. A card for
  * something only measured (analytics, Tag Manager) is removed, its arrows joined across it. Named after the scan; the
  * description says what "Said:" and "Proposed:" mean. The brief gives the map its goal and audience and one note "The brief"; only the questions
- * left unanswered are notes.
+ * left unanswered are notes. With competitors (`rivals`), one note "Compared with …" under the brief (compareSites): a
+ * competitor's proof never makes a card found here, since only this site's proofs count.
  */
-export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF): MapDoc {
+export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF, rivals: Scan[] = []): MapDoc {
   const ticked = scan.findings.filter((f) => picked.includes(f.id));
   const proofs = [
     ...ticked.filter((f) => groupOf(f) !== 'measured').map((f) => proofStart(f, scan.site)),
@@ -290,11 +339,16 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
       }
     }
   }
-  const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${SAID.trim()}" is a step the person says exists, not seen on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
-  // The brief is one amber note on top of the question column; a question answered there is no note of its own.
+  const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}${rivals.length ? `, compared with ${rivalNames(rivals)}` : ''}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${SAID.trim()}" is a step the person says exists, not seen on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
+  // On top of the question column: the brief (amber), then the comparison with competitors (orange). A question answered
+  // in the brief is no note of its own.
   const told = [...briefLines(brief), ...answered.map((q) => `${q} ${brief.answers[q].trim()}`)];
-  const notes = questionNotes(nodes, [...(told.length ? [['The brief', ...told].join('\n')] : []), ...scan.questions.filter((q) => !answered.includes(q))]);
-  if (told.length && notes.length) notes[0] = { ...notes[0], id: 'brief', data: { ...notes[0].data, color: 'amber' } };
+  const heads = [
+    told.length && ['brief', 'amber', ['The brief', ...told].join('\n')],
+    rivals.length && ['compare', 'orange', [`Compared with ${rivalNames(rivals)}`, ...compareLines(compareSites(scan, picked, rivals))].join('\n')],
+  ].filter(Boolean) as [string, NoteColor, string][];
+  const notes = questionNotes(nodes, [...heads.map((h) => h[2]), ...scan.questions.filter((q) => !answered.includes(q))]);
+  heads.forEach(([id, color], i) => { if (notes[i]) notes[i] = { ...notes[i], id, data: { ...notes[i].data, color } }; });
   const goal = brief.goal.trim(), audience = brief.audience.trim();
   return {
     ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes: [...nodes, ...notes], edges: kept,

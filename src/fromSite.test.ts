@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, swapOrigin, keepBrief, readBrief, NO_BRIEF, type Brief } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, swapOrigin, keepBrief, readBrief, compareSites, NO_BRIEF, type Brief } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
@@ -209,7 +209,7 @@ test('originOf reads where a card comes from: the proof lines are found, "Propos
 // ---------- The brief ----------
 const BRIEF: Brief = {
   goal: 'Booked discovery calls', offer: 'Coffee subscription, 25 euros a month', audience: 'Office managers in Milan', budget: '', time: '3 hours',
-  answers: { [SCAN.questions[1]]: 'Referrals, mostly.', 'A question no longer asked?': 'Old answer' },
+  answers: { [SCAN.questions[1]]: 'Referrals, mostly.', 'A question no longer asked?': 'Old answer' }, rivals: [],
 };
 
 test('the strategy prompt builds on the brief: the fields said, the answers, and only unanswered questions left open', () => {
@@ -282,4 +282,54 @@ test('swapOrigin: "It exists" makes a proposal Said, "Back to proposed" undoes i
   }
   assert.equal(swapOrigin('Said: x', 'said'), 'Said: x', 'already Said');
   assert.equal(swapOrigin('Proposed: x', 'proposed'), 'Proposed: x', 'already Proposed');
+});
+
+// ---------- Client mode: compare with competitors ----------
+const RIVAL_A: Scan = {
+  site: 'https://rival-a.example/', pages: [{ url: 'https://rival-a.example/', title: 'A' }, { url: 'https://rival-a.example/pricing', title: 'Pricing' }], questions: [], limits: [],
+  findings: [
+    f('instagram', 'social', 'Instagram profile', 'link: https://www.instagram.com/a/', 'https://rival-a.example/', { platform: 'instagram' }),
+    f('tiktok-pixel', 'ad', 'TikTok pixel (TikTok ads)', 'inline script: ttq.load(\'X\')', 'https://rival-a.example/', { platform: 'tiktok' }),
+    f('gtm-GTM-ZZ99', 'data', 'Google Tag Manager container GTM-ZZ99', 'inline script: "GTM-ZZ99"', 'https://rival-a.example/'),
+  ],
+};
+const RIVAL_B: Scan = { ...RIVAL_A, site: 'https://www.rival-b.example/', pages: [], findings: [RIVAL_A.findings[1], f('intercom', 'message', 'Intercom chat', 'script src: https://widget.intercom.io/x', 'https://www.rival-b.example/')] };
+
+test('compareSites: what only the competitors have (and who), what only this site has, what both have', () => {
+  const c = compareSites(SCAN, ['instagram', 'calendly'], [RIVAL_A, RIVAL_B]);
+  assert.deepEqual(c.onlyThem, ['TikTok pixel (rival-a.example, rival-b.example)', 'Intercom chat (rival-b.example)']);
+  assert.deepEqual(c.onlyYou, ['Google Analytics 4', 'Calendly booking'], 'what is measured counts though unticked; what is unticked does not');
+  assert.deepEqual(c.both, ['Instagram profile', 'Google Tag Manager container'], 'two containers with different ids are the same thing');
+});
+
+test('client mode: the prompt is for the client, lists the competitors, and asks proposals to name them', () => {
+  const p = strategyPrompt(SCAN, ['instagram'], 'client', BRIEF, [RIVAL_A]);
+  assert.match(p, /the business of the person's client, from what its website proves.*The client will read the map/);
+  assert.match(p, /What the person says about the client's business/);
+  assert.ok(p.includes('- rival-a.example: Instagram profile, TikTok pixel, Google Tag Manager container. Pages: /, /pricing\n'));
+  assert.ok(p.includes('Compared with this site:\n- Only they have: TikTok pixel (rival-a.example)\n- Only you have: Google Analytics 4\n- You both have: Instagram profile; Google Tag Manager container\n'));
+  assert.match(p, /name the competitor in its reason \(such as "Proposed: rival-a\.example takes bookings on WhatsApp"\)/);
+  assert.doesNotMatch(strategyPrompt(SCAN, ['instagram'], 'client', BRIEF), /Competitors|competitor in its reason/, 'no competitors: no comparison');
+});
+
+test('client mode: the map gets an orange note of the comparison under the brief, and a competitor proof is no found card here', () => {
+  const st = (id: string, note: string): StepNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'social', color: 'gray', note } });
+  const drawn: MapDoc = { version: 1, name: 'x', nodes: [st('ig', 'Linked from the home page'), st('tt', 'Found: TikTok pixel (TikTok ads) on the home page')], edges: [] };
+  const d = markProposed(drawn, SCAN, ['instagram'], 'client', BRIEF, [RIVAL_A, RIVAL_B]);
+  const notes = d.nodes.filter((n) => n.type === 'note');
+  assert.deepEqual(notes.map((n) => [n.id, n.data.color]), [['brief', 'amber'], ['compare', 'orange'], ['q3', 'sky']]);
+  assert.equal(notes[1].data.text, ['Compared with rival-a.example, rival-b.example', 'Only they have: TikTok pixel (rival-a.example, rival-b.example); Intercom chat (rival-b.example)', 'Only you have: Google Analytics 4', 'You both have: Instagram profile; Google Tag Manager container'].join('\n'));
+  assert.equal(steps(d.nodes).find((n) => n.id === 'tt')!.data.note, 'Proposed: Found: TikTok pixel (TikTok ads) on the home page', 'only the competitors carry that tag');
+  assert.match(d.description!, /^Drawn by Claude from a scan of acme\.example, compared with rival-a\.example, rival-b\.example\./);
+  assert.equal(d.name, 'acme.example strategy', 'a client map is named after the site, as it will be shared');
+  assert.equal(markProposed(drawn, SCAN, ['instagram'], 'client', NO_BRIEF, [RIVAL_A]).nodes.find((n) => n.type === 'note')!.id, 'compare', 'no brief: the comparison is on top');
+});
+
+test('the brief keeps up to two competitors per site', () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  keepBrief(storage, SITE, { ...NO_BRIEF, rivals: ['a.example', 'b.example', 'c.example'] });
+  assert.deepEqual(readBrief(storage, SITE, []).rivals, ['a.example', 'b.example']);
+  store.set('sitemap-studio:brief:acme.example', '{"rivals":"a.example"}');
+  assert.deepEqual(readBrief(storage, SITE, []).rivals, [], 'not a list: none');
 });

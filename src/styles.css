@@ -1514,4 +1514,5 @@ span.studio-icon { display: inline-flex; }
 .scan .claude-btn { height: 32px; padding: 0 12px; }
 .brief-field { display: flex; flex-direction: column; gap: 5px; padding: 6px 0; font-size: 13px; line-height: 1.45; }
 .brief-field textarea { field-sizing: content; min-height: 0; max-height: 160px; padding: 7px 12px; resize: none; }
-@media (max-width: 640px) { .scan-ask { flex-direction: column; align-items: stretch; } }
+.scan-group input.rival { height: 34px; margin: 3px 0; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--raise); font-size: 13px; }
+@media (max-width: 640px) { .scan-ask { flex-direction: column; align-items: stretch; } .scan-ask input { flex: none; } }
