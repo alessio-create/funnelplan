@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { AiIcon } from './claudeMark.tsx';
-import { BRIEF_FIELDS, GROUPS, domainOf, groupOf, keepBrief, placeOf, readBrief, siteMap, tickedFirst, type Brief, type Whose } from './fromSite.ts';
+import { BRIEF_FIELDS, GROUPS, RIVALS, domainOf, groupOf, keepBrief, placeOf, readBrief, siteMap, tickedFirst, type Brief, type Whose } from './fromSite.ts';
 import type { MapDoc } from './model.ts';
 import type { Scan } from './scan.ts';
 
@@ -29,10 +29,12 @@ async function readSite(url: string, signal: AbortSignal): Promise<Scan> {
 /**
  * onStrategy: "Draw a strategy with Claude", from the scan, the ticks and the brief (strategyPrompt in fromSite.ts): the
  * button opens a second step, the brief, kept in this browser per site and filled in again next time. claudeOff: why
- * Claude cannot run now, said beside the button it turns off; null when it can.
+ * Claude cannot run now, said beside the button it turns off; null when it can. For your site or a client's, the brief
+ * takes up to two competitors: they are read when the strategy is drawn, and passed as `rivals`.
  */
 export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy }: {
-  hosted: boolean; claudeOff: string | null; onClose: () => void; onBuild: (d: MapDoc) => void; onStrategy: (scan: Scan, picked: string[], whose: Whose, brief: Brief) => void;
+  hosted: boolean; claudeOff: string | null; onClose: () => void; onBuild: (d: MapDoc) => void;
+  onStrategy: (scan: Scan, picked: string[], whose: Whose, brief: Brief, rivals: Scan[]) => void;
 }) {
   const [url, setUrl] = useState('');
   const [whose, setWhose] = useState<Whose>('mine');
@@ -40,15 +42,19 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
   const [picked, setPicked] = useState<string[]>([]);
   const [brief, setBrief] = useState<Brief | null>(null);
   const [briefOpen, setBriefOpen] = useState(false);
+  // Reading the competitors, after Draw the strategy: since when, or why it failed.
+  const [rivalRead, setRivalRead] = useState<{ since: number } | { error: string } | null>(null);
   const [, tick] = useState(0);
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
-  // The progress line counts the seconds while the site is read.
+  // The progress line counts the seconds while a site is read.
+  const rivalsBusy = !!rivalRead && 'since' in rivalRead;
+  const counting = state.at === 'reading' || rivalsBusy;
   useEffect(() => {
-    if (state.at !== 'reading') return;
+    if (!counting) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
-  }, [state.at]);
+  }, [counting]);
 
   const read = async () => {
     if (!url.trim()) return;
@@ -72,14 +78,32 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
   const edit = (b: Brief) => { setBrief(b); if (scan) keepBrief(localStorage, scan.site, b); };
   const said = scan && briefOpen ? brief : null;
   const busy = state.at === 'reading';
+  // Draw the strategy: the competitors typed are read first (side by side); one that cannot be read stops it, said why.
+  const draw = async (scan: Scan, said: Brief) => {
+    const addrs = whose === 'competitor' ? [] : said.rivals.map((r) => r.trim()).filter(Boolean);
+    if (!addrs.length) return onStrategy(scan, picked, whose, said, []);
+    stop.current?.abort();
+    const ctrl = new AbortController();
+    stop.current = ctrl;
+    setRivalRead({ since: Date.now() });
+    const got = await Promise.allSettled(addrs.map((a) => readSite(a, ctrl.signal)));
+    if (ctrl.signal.aborted) return;
+    const bad = got.findIndex((g) => g.status === 'rejected');
+    if (bad >= 0) {
+      const why = (got[bad] as PromiseRejectedResult).reason;
+      return setRivalRead({ error: `${addrs[bad]}: ${why instanceof Error ? why.message : 'the site could not be read.'}` });
+    }
+    setRivalRead(null);
+    onStrategy(scan, picked, whose, said, got.map((g) => (g as PromiseFulfilledResult<Scan>).value));
+  };
   const host = (() => { try { return domainOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); } catch { return url.trim(); } })();
 
   return (
     <dialog ref={asModal} className="modal-back" aria-label="Start from a website" onClose={onClose} onClick={onClose}>
       <form className="modal wide scan" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (said) return; if (scan) onBuild(siteMap(scan, picked, whose)); else if (!busy && !hosted) read(); }}>
         {scan && said ? <>
-        <h2><AiIcon size={18} /> {whose === 'competitor' ? 'Your business' : 'The brief'}</h2>
-        <p>{whose === 'competitor' ? `About your own business: the strategy is how to win against ${domainOf(scan.site)}. ` : ''}What you write here is what a website cannot prove. Claude builds on it and never contradicts it. Leave blank what you do not know.</p>
+        <h2><AiIcon size={18} /> {whose === 'competitor' ? 'Your business' : whose === 'client' ? "The client's brief" : 'The brief'}</h2>
+        <p>{whose === 'competitor' ? `About your own business: the strategy is how to win against ${domainOf(scan.site)}. ` : whose === 'client' ? 'What the client tells you about their business. ' : ''}What you write here is what a website cannot prove. Claude builds on it and never contradicts it. Leave blank what you do not know.</p>
         <div className="scan-body">
           <div className="scan-group">
             {BRIEF_FIELDS.map(([k, label, hint], i) => (
@@ -97,14 +121,24 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
             ))}
             <small className="scan-hint">A question left blank becomes a sticky note beside the map.</small>
           </div>}
+          {whose !== 'competitor' && <div className="scan-group">
+            <div className="scan-legend">Compare with competitors</div>
+            {Array.from({ length: RIVALS }, (_, i) => (
+              <input key={i} type="text" inputMode="url" className="rival" value={said.rivals[i] ?? ''} placeholder="competitor.com" aria-label={`Competitor ${i + 1}`} disabled={rivalsBusy}
+                onChange={(e) => { const r = [...said.rivals]; r[i] = e.target.value; edit({ ...said, rivals: r }); setRivalRead(null); }} />
+            ))}
+            <small className="scan-hint">Each is read like this site. The map gets a note of what they have that {whose === 'client' ? 'the client lacks' : 'you lack'}, and the proposals name them.</small>
+          </div>}
         </div>
+        {rivalRead && 'since' in rivalRead && <p className="scan-progress mono" role="status">Reading the competitors ·{Math.round((Date.now() - rivalRead.since) / 1000)} s</p>}
+        {rivalRead && 'error' in rivalRead && <div className="scan-error" role="alert"><span>{rivalRead.error}</span></div>}
         {claudeOff && <p className="scan-hint">{claudeOff}</p>}
         <div className="row">
-          <button type="button" className="ghost" onClick={() => setBriefOpen(false)}>Back</button>
+          <button type="button" className="ghost" onClick={() => { stop.current?.abort(); setRivalRead(null); setBriefOpen(false); }}>Back</button>
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="claude-btn" disabled={!!claudeOff} title={claudeOff ?? undefined} onClick={() => onStrategy(scan, picked, whose, said)}>
-            <AiIcon size={15} /> Draw the strategy
+          <button type="button" className="claude-btn" disabled={!!claudeOff || rivalsBusy} title={claudeOff ?? undefined} onClick={() => draw(scan, said)}>
+            <AiIcon size={15} /> {rivalsBusy ? 'Reading…' : 'Draw the strategy'}
           </button>
         </div>
         </> : <>
@@ -114,7 +148,7 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
           <input autoFocus type="text" inputMode="url" value={url} placeholder="example.com" aria-label="Website address" disabled={busy || hosted}
             onChange={(e) => { setUrl(e.target.value); if (state.at !== 'reading') setState({ at: 'ask' }); }} />
           <div className="seg" role="radiogroup" aria-label="Whose site">
-            {([['mine', 'Yours'], ['competitor', 'A competitor']] as const).map(([v, label]) => (
+            {([['mine', 'Yours'], ['client', "A client's"], ['competitor', 'A competitor']] as const).map(([v, label]) => (
               <button key={v} type="button" role="radio" aria-checked={whose === v} className={whose === v ? 'on' : ''} onClick={() => setWhose(v)}>{label}</button>
             ))}
           </div>
