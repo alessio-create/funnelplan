@@ -127,7 +127,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .detail > * { flex-shrink: 0; }
 .d-head { display: flex; align-items: center; gap: 4px; }
-.d-kind { display: inline-flex; align-items: center; gap: 9px; }
+.d-kind { display: inline-flex; align-items: center; gap: 9px; min-width: 0; } /* the kind gives way, so the board button and the next-piece arrows stay in the panel */
+.d-kind .chip { flex: none; }
+.d-head .d-kind .kind { min-width: 0; }
 .d-kind .chip { width: 32px; height: 32px; border-radius: 9px; }
 .d-nav { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
 /* Claude drawing a new map: a card under the top bar, over whatever is open; its six cards light up in turn. */
@@ -707,6 +709,13 @@ a.pop-item { color: inherit; text-decoration: none; }
   .seg.views button { padding: 0 9px; }
   .bar-right .primary { width: 32px; padding: 0; justify-content: center; font-size: 0; }
   .bar-right .primary svg { margin: 0; }
+  /* Display stays, as its eye: its switches (Found, Proposed, Organic contents) and Lines matter on a phone too. */
+  .bar-right .pop.display-menu { display: block; }
+  .bar-right .pop.display-menu > button { width: 32px; padding: 0; justify-content: center; font-size: 0; }
+  .bar-right .pop.display-menu > button svg + svg { display: none; }
+  .bar-right .pop.display-menu .pop-panel { position: fixed; top: 52px; right: 10px; left: auto; width: min(320px, calc(100vw - 20px)); }
+  /* The fit note ("Press . to see the whole map") speaks of keys and was wider than the screen, over the tools. */
+  .floatbar .tool .tip.fb-note { display: none !important; }
 }
 /* Phones: two rows. The map, its health and Share on top; the three views, full width, below. */
 @media (max-width: 720px) {

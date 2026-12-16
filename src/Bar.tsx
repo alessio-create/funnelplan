@@ -2,8 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useReactFlow, useViewport } from '@xyflow/react';
 import { Maximize, Minus, PanelBottomOpen, Plus, X, type LucideIcon } from 'lucide-react';
 
-/** A dialog of the browser's own, opened as a modal: Tab stays inside it, and when it goes the focus is back where it was. */
-export const asModal = (d: HTMLDialogElement | null) => { d?.showModal(); return () => d?.close(); };
+/**
+ * A dialog of the browser's own, opened as a modal: Tab stays inside it, and when it goes the focus is back where it was.
+ * It is closed only once it has really left the page: React's StrictMode (npm run dev) runs this cleanup once on a
+ * dialog that stays, and closing it there fired onClose, so every dialog shut as it opened.
+ */
+export const asModal = (d: HTMLDialogElement | null) => {
+  if (d && !d.open) d.showModal();
+  return () => queueMicrotask(() => { if (d && !d.isConnected && d.open) d.close(); });
+};
 
 /** A menu that closes on a click outside or Escape: the top bar's menus, and the floating bar's (they open upward there). */
 export function Popover({ label, children, align = 'left', className = '', trigger = 'ghost pop-trigger', title }: {

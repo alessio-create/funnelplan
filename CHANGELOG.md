@@ -33,6 +33,8 @@
 - **Panel counter:** the side panel's step counter stays on one line. (#28)
 - **Your map is never saved over by a broken read:** the app and Claude saving at the same moment no longer leave a half-written map file, and a map file that cannot be read is refused instead of being replaced by an empty map. (#32)
 - **The local server stays up** when Claude Code quits before reading a long request, or when a request has an empty body. (#32)
+- **Dialogs stay open under `npm run dev`:** Start from a website, Describe your map, How a map works and Keyboard shortcuts closed as they opened in development. (#32)
+- **Phones:** Display is in the top bar as its eye, so its switches and Lines can be reached; the zoom note no longer covers the tools; the panel header keeps its next-piece arrows in view. (#32)
 - **The website scan refuses more private addresses** written in IPv6 forms (IPv4-compatible, NAT64, 6to4). (#32)
 
 ### Docs
