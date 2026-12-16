@@ -100,9 +100,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .react-flow__edge.dim { opacity: 0.25; }
 .react-flow__node.faded { opacity: 0.22; }
 .react-flow__edge.faded { opacity: 0.12; }
-/* A map drawn from a website: where the card comes from, before its kind. Found is solid, Proposed is dashed. */
+/* A map drawn from a website: where the card comes from, before its kind. Found is solid, Said solid in muted words, Proposed is dashed. */
 .origin { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--line-strong); font: 500 10.5px/16px 'JetBrains Mono Variable', monospace; color: var(--text); vertical-align: 1px; }
 .origin.proposed { border-style: dashed; border-color: var(--faint); color: var(--muted); }
+.origin.said { color: var(--muted); }
 
 /* Handles and edges */
 .react-flow__handle { width: 9px; height: 9px; background: var(--surface); border: 1.5px solid var(--muted); opacity: 0; transition: opacity 0.15s; }

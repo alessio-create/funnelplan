@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, keepBrief, readBrief, NO_BRIEF, type Brief } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, swapOrigin, keepBrief, readBrief, NO_BRIEF, type Brief } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
@@ -201,6 +201,7 @@ test('originOf reads where a card comes from: the proof lines are found, "Propos
   assert.equal(originOf('Found: /blog on the site, the articles'), 'found');
   assert.equal(originOf('Linked from the home page: the booking'), 'found');
   assert.equal(originOf('Proposed: an email after the form'), 'proposed');
+  assert.equal(originOf('Said: a welcome email goes out'), 'said');
   assert.equal(originOf('Founder story on the about page'), undefined);
   assert.equal(originOf(undefined), undefined);
 });
@@ -221,7 +222,7 @@ test('the strategy prompt builds on the brief: the fields said, the answers, and
   assert.ok(open.includes(SCAN.questions[0]) && !open.includes(SCAN.questions[1]), 'an answered question is no longer open');
   assert.match(p, /No ad budget given: propose no paid channel, unless the person says they run or want one/);
   assert.match(p, /Use only the numbers the person gave; invent no other/);
-  assert.match(p, /A step the person says exists is still not proved by the site: start its description with "Proposed: "/);
+  assert.match(p, /A step the person's brief or answers say already exists is not proved by the site either: start its description with "Said: " and a few words of what they said/);
   assert.match(strategyPrompt(SCAN, [], 'competitor', BRIEF), /What the person says about their own business, the one competing with this site/);
 });
 
@@ -258,4 +259,27 @@ test('a brief is kept per site and read back with answers only for the questions
   assert.deepEqual(readBrief(storage, 'https://other.example/', SCAN.questions), NO_BRIEF, 'another site starts empty');
   store.set('sitemap-studio:brief:acme.example', '{broken');
   assert.deepEqual(readBrief(storage, SITE, SCAN.questions), NO_BRIEF, 'a broken record starts empty');
+});
+
+test('Said: the prompt asks for it only with a brief, and an empty brief turns a "Said:" step into a proposal', () => {
+  assert.doesNotMatch(strategyPrompt(SCAN, ['instagram'], 'mine'), /Said: /, 'nothing told: no Said rule');
+  assert.match(strategyPrompt(SCAN, [], 'mine', { ...NO_BRIEF, answers: { [SCAN.questions[0]]: 'Yes, every week.' } }), /start its description with "Said: "/, 'an answer alone is enough');
+  const st = (id: string, note: string): StepNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'email', color: 'gray', note } });
+  const drawn: MapDoc = { version: 1, name: 'x', nodes: [st('mail', 'Said: a welcome email goes out'), st('ads', 'Proposed: retarget visitors')], edges: [] };
+  const notesOf = (d: MapDoc) => new Map(steps(d.nodes).map((n) => [n.id, n.data.note]));
+  assert.equal(notesOf(markProposed(drawn, SCAN, [], 'mine', BRIEF)).get('mail'), 'Said: a welcome email goes out', 'a brief: Said is kept');
+  assert.equal(notesOf(markProposed(drawn, SCAN, [], 'mine', NO_BRIEF)).get('mail'), 'Proposed: a welcome email goes out', 'nothing told: a proposal');
+  assert.equal(notesOf(markProposed(drawn, SCAN, [], 'mine', { ...NO_BRIEF, goal: ' ' })).get('mail'), 'Proposed: a welcome email goes out', 'blank fields tell nothing');
+  assert.match(markProposed(drawn, SCAN, [], 'mine').description!, /"Said:" is a step the person says exists, not seen on the site/);
+});
+
+test('swapOrigin: "It exists" makes a proposal Said, "Back to proposed" undoes it, any other description is left alone', () => {
+  assert.equal(swapOrigin('Proposed: a welcome email', 'said'), 'Said: a welcome email');
+  assert.equal(swapOrigin('Said: a welcome email', 'proposed'), 'Proposed: a welcome email');
+  for (const n of ['Found: the home page', 'Linked from /contact', 'A plain note', '', undefined]) {
+    assert.equal(swapOrigin(n, 'said'), n);
+    assert.equal(swapOrigin(n, 'proposed'), n);
+  }
+  assert.equal(swapOrigin('Said: x', 'said'), 'Said: x', 'already Said');
+  assert.equal(swapOrigin('Proposed: x', 'proposed'), 'Proposed: x', 'already Proposed');
 });
