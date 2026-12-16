@@ -27,7 +27,7 @@ src/
   SiteScan.tsx       the Start from a website dialog
   model.ts           the map format and its rules
   flow.ts            reading order, layout, frames, inserting and moving steps
-  health.ts          the Health check
+  health.ts          the Structure check (the Overview)
   sim.ts             the simulation
   studio.ts          every request to Claude and how its answers are read
   scan.ts            what a website's pages prove: its channels, tags, forms, pages and questions
