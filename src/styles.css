@@ -659,6 +659,7 @@ input:placeholder-shown { text-overflow: ellipsis; } /* a hint too long for its 
 
 /* ================= Release round ================= */
 /* An empty map opens on three ways in. */
+.main.booting .react-flow { visibility: hidden; } /* a share link opening: no other map shows first */
 .start-screen { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 8; width: min(860px, calc(100% - 200px)); text-align: center; }
 .start-screen h1 { margin: 0 0 8px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
 .start-screen p { margin: 0 auto 22px; max-width: 520px; font-size: 14px; line-height: 1.55; color: var(--muted); }
