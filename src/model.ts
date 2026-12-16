@@ -57,7 +57,12 @@ export type StepData = {
   auto?: boolean;
   /** What the step is for, in four lines the person keeps: Claude reads them before it writes the step or answers about it. */
   brief?: Brief;
+  /** A proposal's turn in the plan (a card whose description starts with "Proposed: "): do it now, next, or later. */
+  priority?: Priority;
 };
+export const PRIORITIES = ['now', 'next', 'later'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const isPriority = (v: unknown): v is Priority => (PRIORITIES as readonly unknown[]).includes(v);
 /**
  * A step's brief. job: what it must get done. moment: where people are when they meet it. doubt: what stops them.
  * action: the one thing it asks them to do. Each is one line.
@@ -780,6 +785,7 @@ function cleanNode(raw: unknown): AppNode | null {
           rate: unit(d.rate), days: daysNum(d.days), platform: platform(d.platform), comments: comments(d.comments),
           site: sanitizeSite(d.site), url: webUrl(d.url), todo: lines(d.todo, 10, 300),
           reach: reach(d.reach), lead: typeof d.lead === 'boolean' ? d.lead : undefined, posts: cleanPosts(d.posts), brief: briefOf(d.brief), auto: d.auto === true && AUTO_KINDS.includes(kind(d.kind)) ? true : undefined,
+          priority: isPriority(d.priority) ? d.priority : undefined,
         })),
       };
     case 'decision':

@@ -17,7 +17,7 @@ import {
   COLORS, KIND_COLOR, KIND_KEYS, KIND_WORDS, NOTE_COLORS, answerOf, hasSections, isPage, isWritten, makeEdge, newMapId, noteLook, sanitize, siteFolds, sitePages, stepState, treeLinks, unhook, withFold, wordsOf,
   type AppEdge, type AppNode, type Color, type DecisionData, type Kind, type LaneData, type MapDoc, type NoteColor, type NoteData, type StepData, type StepNode,
 } from './model.ts';
-import { CardActions, InPlace, KINDS, KindChip, OrderContext, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
+import { CardActions, InPlace, KINDS, KindChip, OrderContext, PriorityPick, Outlines, cardText, nodeTypes, pad } from './nodes.tsx';
 import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Edge.tsx';
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, asModal, blurOnBoard, bottomRoom } from './Bar.tsx';
@@ -1988,6 +1988,10 @@ function Editor() {
                   </span>
                 )}
               </div>
+              {/* A proposal's turn in the plan, on its own row: the top bar is full. */}
+              {node?.type === 'step' && originOf(node.data.note) === 'proposed' && (
+                <div className="d-turn"><span>When to do it</span><PriorityPick value={node.data.priority} onPick={(priority) => patchData(node.id, { priority })} /></div>
+              )}
 
               {node?.type === 'step' && (
                 <div className="d-parts">
