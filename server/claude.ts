@@ -28,15 +28,18 @@ export function claudeVersion(): Promise<string | null> {
 }
 
 export type RunResult = { text: string; structured?: unknown };
+/** The longest one Claude request may run: then Claude Code is stopped and the request fails, said why. */
+export const CLAUDE_LIMIT = 10 * 60_000;
 
 /**
  * One Claude turn: our own system prompt, no tools, no project files, no saved session.
- * onText receives the text as it streams in.
+ * onText receives the text as it streams in. Stopped after `limitMs` (CLAUDE_LIMIT), as when the tab closes.
  */
 export function runClaude(
   { system, prompt, schema }: { system: string; prompt: string; schema?: object },
   onText: (chunk: string) => void,
   signal?: AbortSignal,
+  limitMs = CLAUDE_LIMIT,
 ): Promise<RunResult> {
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
@@ -46,6 +49,8 @@ export function runClaude(
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin(), args, { cwd: tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     signal?.addEventListener('abort', () => child.kill());
+    let late = false;
+    const timer = setTimeout(() => { late = true; child.kill(); }, limitMs);
     let buf = '';
     let err = '';
     let result: RunResult | null = null;
@@ -72,7 +77,10 @@ export function runClaude(
     child.stderr.on('data', (d) => { err += String(d); });
     child.on('error', (e) => reject(new Error(`Could not start Claude Code (${e.message}). Install it and sign in with "claude".`)));
     child.on('close', () => {
+      clearTimeout(timer);
       if (signal?.aborted) return reject(new Error('Stopped.'));
+      const mins = Math.max(1, Math.round(limitMs / 60_000));
+      if (late) return reject(new Error(`Claude took longer than ${mins} minute${mins === 1 ? '' : 's'}, so it was stopped. Try again, or ask for less at once.`));
       if (result) return resolve(result);
       reject(new Error(failure ?? (err.trim().split('\n').pop() || 'Claude Code ended without an answer.')));
     });

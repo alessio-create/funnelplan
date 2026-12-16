@@ -43,6 +43,7 @@ The Chat switch turns Claude off for this browser. With it off, the app sends no
 
 The local server reads the site you typed: its home page, its sitemap, up to five pages that matter and its Tag Manager containers.
 
+- **One minute at most.** Each page gets 8 seconds, and the whole read 60. A slow site gives what was read by then, and the limits at the top of the list say the rest was left out.
 - **Only public websites.** Every address, and every redirect, is checked first: an address on your own network (`localhost`, `192.168.…`, `10.…` and the like) is refused.
 - **A page built in the browser** (little more than a script when it is fetched) is opened in the Chrome or Edge already on your computer: headless, with a new empty profile that is deleted after, for 20 seconds at most. Only an address that passed the check above is opened. That page's own scripts run in that browser as they do on any visit, so it can load what it loads (its analytics, its tags). The scan says which pages were opened this way. With no Chrome or Edge found, the page is read as it was fetched and the scan says so; set `FUNNELPLAN_BROWSER` to a browser's path to use one.
 - **What the check covers.** The private-network check covers the server's own requests. The headless browser opens the page again like a normal visit, so the redirects and requests that page makes in the browser are not checked against it.
