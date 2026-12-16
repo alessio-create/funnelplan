@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **No start screen before the map:** opening the app, or a share link, no longer shows the start screen (or the last map) for a second before the map it opens. (#55)
+- **No start screen before the map:** opening the app, or a share link, no longer shows the start screen (or the last map) for a second before the map it opens. (#56)
 - **A map opens readable:** never under 80% zoom, its first pieces against the left edge and the next ones in view; a card is the same at every zoom, its section line included. (#36)
 - **The score says what it measures:** the top bar reads "Structure 100 · 0/20 written". (#37)
 - **Frame tabs show whole:** a one-card Organic or Paid frame keeps its name and count, its button as an icon. (#38)
