@@ -87,6 +87,7 @@ export function Mark({ of, asked, onUse, gap = 'no published figure: type yours'
   if (!of) return <span className="mark gap">{gap}</span>;
   if (of.from === 'yours') return <span className="mark">yours</span>;
   if (of.from === 'benchmark' && of.bench) return <SourceTag b={of.bench} asked={asked} onUse={onUse} />;
+  if (of.from === 'page') return <span className="mark" title="The page before carries the published landing-page figure: the share who send this. Counted once, there.">counted on the page</span>;
   return <span className="mark example">example</span>;
 }
 
@@ -180,10 +181,10 @@ export function ReachFields({ node, nodes, edges, plan, onData, children }: {
 }
 
 /** The share that moves on from a piece and the days spent there, each saying where its number comes from. */
-export function RateDays({ node, niche, onData, rate = true }: {
-  node: StepNode | DecisionNode; niche: Niche; onData: (patch: { rate?: number; days?: number }) => void; rate?: boolean;
+export function RateDays({ node, nodes, edges, niche, onData, rate = true }: {
+  node: StepNode | DecisionNode; nodes: AppNode[]; edges: AppEdge[]; niche: Niche; onData: (patch: { rate?: number; days?: number }) => void; rate?: boolean;
 }) {
-  const x = rateOf(node, niche);
+  const x = rateOf(node, niche, { nodes, edges });
   return (
     <div className="rf">
       {rate && (
@@ -244,7 +245,7 @@ export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
   node: StepNode | DecisionNode; nodes: AppNode[]; edges: AppEdge[]; plan: Plan; onData: (patch: Partial<StepData>) => void; simOn: boolean; onSim: () => void;
 }) {
   const niche = plan.niche ?? 'all';
-  if (node.type === 'decision') return <section className="d-sim"><RateDays node={node} niche={niche} onData={onData} /></section>;
+  if (node.type === 'decision') return <section className="d-sim"><RateDays node={node} nodes={nodes} edges={edges} niche={niche} onData={onData} /></section>;
   const channel = REACH_KINDS.includes(node.data.kind);
   return (
     <section className="d-sim">
@@ -253,7 +254,7 @@ export function SimTab({ node, nodes, edges, plan, onData, simOn, onSim }: {
         {' '}An empty field uses the number shown in it; the line under it says where that number comes from.
       </p>
       {channel && <ReachFields node={node} nodes={nodes} edges={edges} plan={plan} onData={onData} />}
-      <RateDays node={node} niche={niche} onData={onData} rate={!channel} />
+      <RateDays node={node} nodes={nodes} edges={edges} niche={niche} onData={onData} rate={!channel} />
       {AUTO_KINDS.includes(node.data.kind) && <AutoSwitch node={node} onData={onData} />}
       {LEAD_SWITCH.includes(node.data.kind) && <LeadSwitch node={node} onData={onData} />}
       {!simOn && <button className="ghost" onClick={onSim}><Activity size={14} /> Run the simulation</button>}

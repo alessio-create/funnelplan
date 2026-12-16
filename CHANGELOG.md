@@ -10,6 +10,7 @@
 - **Dates read "16 Dec 2026"** in the Plan and the Calendar, whatever the browser's language. (#41)
 - **The Plan opens on its channels and their total;** the project's fields are at the end. (#42)
 - **The start screen has a main heading** for screen readers. (#43)
+- **A page's published conversion counts once, where people convert:** the landing-page figure (Unbounce 2024, the share who send a form, book or buy) is now used only on a page with a form or one that leads to a form, a booking, a payment or the goal. A page that only leads to another page moves people on at the example rate, and a form, a booking or a payment reached only from such pages lets everyone on, marked "counted on the page". Before, every page applied it again, so a funnel with two pages before its form forecast about ten times fewer leads (a €1,500 Google Ads budget on a map drawn from calendly.com: 0.3 leads, now 3) (#53)
 
 ## 0.3.0 (2026-12-16)
 

@@ -59,16 +59,46 @@ export type SimResult = {
 type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
 const isPiece = (n: AppNode): n is Piece => n.type === 'step' || n.type === 'decision';
 
-/** A number in use and where it comes from: the person's own, a published benchmark, or an example assumption. */
-export type Rate = { value: number; from: 'yours' | 'benchmark' | 'example' | 'automatic'; bench?: Bench };
-/** The share that moves on from a piece: its own rate, else the published one for its kind, platform and niche, else the example. */
-export function rateOf(n: Piece, niche: Niche = 'all'): Rate {
+/**
+ * A number in use and where it comes from: the person's own, a published benchmark, an example assumption, everyone
+ * (a step that happens by itself), or counted on the page before (`page`: a form, a booking or a payment whose pages
+ * already carry the landing-page figure, which is the share who send it).
+ */
+export type Rate = { value: number; from: 'yours' | 'benchmark' | 'example' | 'automatic' | 'page'; bench?: Bench };
+type MapView = { nodes: AppNode[]; edges: AppEdge[] };
+const SENDS = ['form', 'booking', 'payment'];
+/** The steps one arrow away, looking through decisions; loops back (dashed) left out. back: the steps before instead. */
+function nextSteps({ nodes, edges }: MapView, id: string, back = false, seen = new Set([id])): AppNode[] {
+  return edges.filter((e) => !e.data?.dashed && (back ? e.target : e.source) === id).flatMap((e) => {
+    const to = back ? e.source : e.target;
+    if (seen.has(to)) return [];
+    seen.add(to);
+    const n = nodes.find((m) => m.id === to);
+    return !n ? [] : n.type === 'decision' ? nextSteps({ nodes, edges }, to, back, seen) : [n];
+  });
+}
+/**
+ * The share that moves on from a piece: its own rate, else the published one for its kind, platform and niche, else the example.
+ * map: the map the piece is on. The published page figure is a landing page's conversion (the share who send its form,
+ * book or buy), so with the map it is used only where it measures that: on a page with a form, or one that leads to a
+ * form, a booking, a payment or the goal. A page that only leads to other pages takes the example; and a form, a
+ * booking or a payment reached only from such converting pages lets everyone on, so the conversion is counted once.
+ */
+export function rateOf(n: Piece, niche: Niche = 'all', map?: MapView): Rate {
   if (n.data.rate !== undefined) return { value: n.data.rate, from: 'yours' };
   if (n.type === 'decision') return { value: EXAMPLE_YES, from: 'example' };
   // Nobody has to act on a step that happens by itself: everyone who gets it goes on.
   if (n.data.auto) return { value: 1, from: 'automatic' };
-  const b = bench('rate', { kind: n.data.kind, platform: platformOf(n.data)?.id, niche });
-  return b ? { value: b.value, from: 'benchmark', bench: b } : { value: EXAMPLE_RATE[n.data.kind], from: 'example' };
+  const kind = n.data.kind;
+  if (map && kind === 'page' && !capturesLead(n) && !nextSteps(map, n.id).some((m) => m.type === 'step' && (SENDS.includes(m.data.kind) || m.data.kind === 'goal'))) {
+    return { value: EXAMPLE_RATE.page, from: 'example' };
+  }
+  if (map && SENDS.includes(kind)) {
+    const before = nextSteps(map, n.id, true);
+    if (before.length && before.every((m) => m.type === 'step' && m.data.kind === 'page' && !m.data.auto && !capturesLead(m))) return { value: 1, from: 'page' };
+  }
+  const b = bench('rate', { kind, platform: platformOf(n.data)?.id, niche });
+  return b ? { value: b.value, from: 'benchmark', bench: b } : { value: EXAMPLE_RATE[kind], from: 'example' };
 }
 export const daysOf = (n: Piece) => (n.type === 'decision' ? 0 : n.data.days ?? EXAMPLE_DAYS[n.data.kind]);
 
@@ -207,7 +237,7 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
   // Conversion = reaching a goal; with no goal on the map, any piece where the arrows end.
   let goals = new Set(pieces.filter((n) => n.type === 'step' && n.data.kind === 'goal').map((n) => n.id));
   if (!goals.size) goals = new Set(pieces.filter((n) => !out.has(n.id)).map((n) => n.id));
-  const rate = new Map(pieces.map((n) => [n.id, rateOf(n, niche).value]));
+  const rate = new Map(pieces.map((n) => [n.id, rateOf(n, niche, { nodes, edges }).value]));
   // Leads: who can get an email, a message or a call. On a thank-you page people are leads as they arrive (the form
   // is behind them); at every other step that captures leads, as they move on (they sent the form, booked, paid).
   const { lists, gated, captures } = leadSteps(nodes, edges);

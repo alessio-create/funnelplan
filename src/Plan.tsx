@@ -145,7 +145,7 @@ export default function PlanView(p: Props) {
   // What the forecast still rests on that nobody published and nobody typed.
   const gapNames = channels.filter((n) => { const o = reachOf(n, niche, plan); return o.rateGap && !o.byClick && o.views > 0; }).map(title);
   const gaps = gapNames.length;
-  const examples = rest.filter((n) => rateOf(n, niche).from === 'example').length;
+  const examples = rest.filter((n) => rateOf(n, niche, { nodes, edges }).from === 'example').length;
   // A forecast of 0 because inputs are missing says which, not a bare 0 (Simulate meanwhile runs example people).
   const missing = count(total.reached) === '0' ? missingLine(missingInputs(channels, niche, plan)) : '';
   // The verdict in the people shown (whole from 1 up), so target, forecast and shortfall add up.
@@ -247,7 +247,7 @@ export default function PlanView(p: Props) {
                     <span className="kind">{n.type === 'step' ? KINDS[n.data.kind].name : 'Decision'}</span>
                     {capturesLead(n) && <span className="leads-in" title="People leave their contact here and become leads"><UserPlus size={11} /> leads in</span>}
                   </div>
-                  <RateDays node={n} niche={niche} onData={(patch) => p.onData(n.id, patch)} />
+                  <RateDays node={n} nodes={nodes} edges={edges} niche={niche} onData={(patch) => p.onData(n.id, patch)} />
                 </li>
               ))}
             </ol>

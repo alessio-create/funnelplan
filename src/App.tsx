@@ -1375,7 +1375,7 @@ function Editor() {
   const whatIfSteps = useMemo(() => (simOn ? feedOrder(nodes, edges).flatMap((id) => {
     const n = nodes.find((m) => m.id === id);
     if (!n || (n.type !== 'step' && n.type !== 'decision') || (n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal'))) return [];
-    const r = rateOf(n, plan.niche);
+    const r = rateOf(n, plan.niche, { nodes, edges });
     return [{ id, name: pieceName(id)!, rate: r.value, from: r.from, decision: n.type === 'decision' }];
   }) : []), [simOn, nodes, edges, plan.niche]); // eslint-disable-line react-hooks/exhaustive-deps
   const replayRun = (id: string) => {

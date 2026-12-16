@@ -81,3 +81,24 @@ test('a step that happens by itself lets everyone through; a share you typed sti
   assert.deepEqual(d.nodes.map((n) => [(n.data as { auto?: boolean }).auto, (n.data as { fires?: string[] }).fires]), [[undefined, ['Lead scored', 'Saved in the CRM']], [true, undefined]]);
   assert.match(mapRequest('a funnel', null).system, /Tracking, scoring, tagging or saving a contact is not a step people meet: never a node/);
 });
+
+test('the landing-page figure counts once, where people convert: not on a page that only leads to another page, not again on its form', () => {
+  const at = (id: string, kind: string, extra = {}): AppNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'blue', ...extra } } as AppNode);
+  const ask: AppNode = { id: 'ask', type: 'decision', position: { x: 0, y: 0 }, data: { label: 'Sales?' } } as AppNode;
+  // ad -> product page -> pricing page -> decision -> signup form -> goal (the shape Claude draws from a SaaS site)
+  const nodes = [at('ad', 'ad', { platform: 'googleads', reach: { budget: 1500 } }), at('product', 'page'), at('pricing', 'page'), ask, at('signup', 'form'), at('call', 'booking'), at('won', 'goal')];
+  const edges = [['ad', 'product'], ['product', 'pricing'], ['pricing', 'ask'], ['ask', 'signup'], ['ask', 'call'], ['signup', 'won'], ['call', 'won']]
+    .map(([source, target], i) => makeEdge({ source, target, ...(i === 3 ? { label: 'No' } : i === 4 ? { label: 'Yes' } : {}) }));
+  const map = { nodes, edges };
+  const r = (id: string) => rateOf(nodes.find((n) => n.id === id) as never, 'all', map);
+  assert.equal(r('product').from, 'example', 'a page that only leads to another page: the conversion figure does not measure that click');
+  assert.equal(r('pricing').from, 'benchmark', 'the page before the forms carries the published landing-page conversion');
+  assert.deepEqual([r('signup'), r('call')].map((x) => [x.value, x.from]), [[1, 'page'], [1, 'page']], 'its forms are counted on the page, not a second time');
+  assert.equal(rateOf(nodes[1] as never).from, 'benchmark', 'without the map the old reading stays (a channel\'s own numbers need no map)');
+  const typed = nodes.map((n) => (n.id === 'pricing' ? at('pricing', 'page', { rate: 0.2 }) : n));
+  assert.equal(rateOf(typed.find((n) => n.id === 'signup') as never, 'all', { nodes: typed, edges }).from, 'page', 'a share typed on the page is its conversion too');
+  const res = simulate(nodes, edges, { people: 0, days: 30 });
+  const clicks = [...res.clicks.values()].reduce((a, b) => a + b, 0);
+  const expected = clicks * 0.3 * r('pricing').value;
+  assert.ok(res.leads > expected * 0.8 && res.leads < expected * 1.2, `leads follow clicks x 30% x the landing figure (${res.leads} vs ${expected.toFixed(1)})`);
+});
