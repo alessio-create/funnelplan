@@ -391,9 +391,10 @@ export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudg
           : { icon: ListFilter, action: 'Main pages', label: `Show only the main pages of ${b.name} on the map: its entry page, the pages an arrow touches and the ones marked to stay`, run: () => onFold?.(b.id, true) },
       };
     }),
+    // One card wide, the tab's button is its icon (its words are its tooltip): the name and the count always show whole, at every zoom.
     ...boxes.channels.map((b): Frame => (b.traffic === 'Organic'
-      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
-      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
+      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: b.w < TIGHT ? '' : 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
+      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: b.w < TIGHT ? '' : 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
   ];
   return (
     <>
@@ -406,7 +407,7 @@ export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudg
             {name && <span className="site-outline-name">{name}</span>}
             <span className="num">{count}</span>
             {fold && <button onClick={fold.run} aria-label={fold.label} title={fold.label}><fold.icon size={12} /> {fold.action}</button>}
-            <button onClick={open} aria-label={label}><Icon size={12} /> {action}</button>
+            <button onClick={open} aria-label={label} title={action ? undefined : label}><Icon size={12} />{action && ` ${action}`}</button>
           </div>
         ))}
       </EdgeLabelRenderer>
