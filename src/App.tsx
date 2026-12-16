@@ -1738,7 +1738,7 @@ function Editor() {
                 </>
               )}
             </Popover>
-            <Popover align="right" label={<><FileImage size={15} /> Export <ChevronDown size={13} /></>}>
+            <Popover align="right" className="export-menu" label={<><FileImage size={15} /> Export <ChevronDown size={13} /></>}>
               {(close) => (
                 <div className="pop-section">
                   <button className="pop-item compact" onClick={() => { close(); copyPrompt(); }}><Sparkles size={15} /> Copy as prompt <small>Lovable, v0, Bolt…</small></button>

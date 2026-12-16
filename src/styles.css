@@ -709,11 +709,11 @@ a.pop-item { color: inherit; text-decoration: none; }
   .seg.views button { padding: 0 9px; }
   .bar-right .primary { width: 32px; padding: 0; justify-content: center; font-size: 0; }
   .bar-right .primary svg { margin: 0; }
-  /* Display stays, as its eye: its switches (Found, Proposed, Organic contents) and Lines matter on a phone too. */
-  .bar-right .pop.display-menu { display: block; }
-  .bar-right .pop.display-menu > button { width: 32px; padding: 0; justify-content: center; font-size: 0; }
-  .bar-right .pop.display-menu > button svg + svg { display: none; }
-  .bar-right .pop.display-menu .pop-panel { position: fixed; top: 52px; right: 10px; left: auto; width: min(320px, calc(100vw - 20px)); }
+  /* Display and Export stay, as their icons (Share too): Display's switches and Lines, and every export, matter on a phone too. */
+  .bar-right .pop:is(.display-menu, .export-menu) { display: block; }
+  .bar-right :is(.pop.display-menu, .pop.export-menu) > button, .bar-right > .ghost { width: 32px; padding: 0; justify-content: center; font-size: 0; }
+  .bar-right :is(.pop.display-menu, .pop.export-menu) > button svg + svg { display: none; }
+  .bar-right .pop:is(.display-menu, .export-menu) .pop-panel { position: fixed; top: 52px; right: 10px; left: auto; width: min(320px, calc(100vw - 20px)); }
   /* The fit note ("Press . to see the whole map") speaks of keys and was wider than the screen, over the tools. */
   .floatbar .tool .tip.fb-note { display: none !important; }
 }
@@ -724,7 +724,7 @@ a.pop-item { color: inherit; text-decoration: none; }
   .map-name { max-width: none; }
   .bar-right { flex: none; }
   .seg.views { order: 3; width: 100%; }
-  .seg.views button { flex: 1; justify-content: center; }
+  .seg.views button { flex: 1; justify-content: center; height: 40px; }
 }
 /* Small icon buttons: the icon gets the whole 24px (the small-button padding squeezed it to 6px). */
 .ghost.icon.small { padding: 0; justify-content: center; }
