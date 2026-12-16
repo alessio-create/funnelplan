@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **License: GNU AGPL 3.0.** From this version Funnelplan is under the AGPL-3.0-only, not MIT: anyone who shares a changed copy, or runs one for others as a website or service, must publish its full source under the same license. 0.3.0 and earlier stay under MIT. (#61)
 - **What to do first:** on a map drawn from a website, every Proposed card gets a turn, now, next or later, set by Claude from your brief and changed in the card's panel. The tag says it ("Proposed · now"), and the Plan lists the proposals by turn, each with its reason. Claude can set it too over MCP. (#60)
 - **Client mode:** read **A client's** site and draw the strategy from the client's brief, written for the client to read. For your site or a client's, add up to two competitors: they are read the same way, the map gets a note of what only they have, what only you have and what you both have, and a proposal taken from a competitor names it. (#58)
 - **On a phone, the website address field is full height** in Start from a website. (#58)

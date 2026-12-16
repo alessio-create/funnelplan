@@ -10,7 +10,7 @@ Funnelplan turns a customer journey into a map you can plan, write, check and si
 
 [![Check](https://img.shields.io/github/actions/workflow/status/alessio-create/funnelplan/check.yml?branch=main&style=flat-square&label=check)](https://github.com/alessio-create/funnelplan/actions/workflows/check.yml)
 [![Version](https://img.shields.io/github/package-json/v/alessio-create/funnelplan?style=flat-square&color=111)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-111?style=flat-square)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-111?style=flat-square)](LICENSE)
 [![Node 22.18+](https://img.shields.io/badge/node-%E2%89%A522.18-111?style=flat-square)](https://nodejs.org)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square)](#install)
 
@@ -294,7 +294,7 @@ No. Plan, Map, Feed, Simulate, Overview, share links and every export work witho
 <details>
 <summary><b>Does it cost anything?</b></summary>
 
-Funnelplan is free and open source under the MIT license. Claude requests run through your own Claude Code, so they count against your Claude plan or your API key, like any other Claude Code use.
+Funnelplan is free and open source under the GNU AGPL 3.0. Claude requests run through your own Claude Code, so they count against your Claude plan or your API key, like any other Claude Code use.
 </details>
 
 <details>
@@ -339,6 +339,8 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 
 ## License
 
-[MIT](LICENSE). Made by Alessio D'Aleo.
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Copyright (c) 2026 Alessio D'Aleo.
+
+You may use, copy, change and share Funnelplan. If you share a changed version, or run one for other people over a network (a website, a hosted service), you must offer them its full source code under the same license. Version 0.3.0 and earlier were released under the MIT license, and those copies stay under it.
 
 Built with [React Flow](https://github.com/xyflow/xyflow) (MIT), [dagre](https://github.com/dagrejs/dagre) (MIT), [Lucide](https://lucide.dev) icons (ISC), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [html-to-image](https://github.com/bubkoo/html-to-image) (MIT), and Inter and JetBrains Mono (SIL Open Font License). Platform names on cards belong to their owners.
