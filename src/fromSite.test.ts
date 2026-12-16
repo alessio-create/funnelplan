@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf } from './fromSite.ts';
+import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, keepBrief, readBrief, NO_BRIEF, type Brief } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
 import type { Finding, Scan } from './scan.ts';
@@ -203,4 +203,59 @@ test('originOf reads where a card comes from: the proof lines are found, "Propos
   assert.equal(originOf('Proposed: an email after the form'), 'proposed');
   assert.equal(originOf('Founder story on the about page'), undefined);
   assert.equal(originOf(undefined), undefined);
+});
+
+// ---------- The brief ----------
+const BRIEF: Brief = {
+  goal: 'Booked discovery calls', offer: 'Coffee subscription, 25 euros a month', audience: 'Office managers in Milan', budget: '', time: '3 hours',
+  answers: { [SCAN.questions[1]]: 'Referrals, mostly.', 'A question no longer asked?': 'Old answer' },
+};
+
+test('the strategy prompt builds on the brief: the fields said, the answers, and only unanswered questions left open', () => {
+  const p = strategyPrompt(SCAN, ['instagram'], 'mine', BRIEF);
+  assert.match(p, /What the person says about the business \(build on it; never contradict it; a field left empty is unknown, never guess it\):\n- Goal: Booked discovery calls\n- Offer and price: Coffee subscription, 25 euros a month\n- Audience: Office managers in Milan\n- Time each week: 3 hours\n\n/);
+  assert.doesNotMatch(p, /Ad budget per month:/, 'a field left empty is not said');
+  assert.ok(p.includes(`Answers to what the site cannot show (from the person):\n- ${SCAN.questions[1]} Answer: Referrals, mostly.\n`));
+  assert.doesNotMatch(p, /Old answer/, 'an answer to a question not asked is not sent');
+  const open = p.split('What the website cannot show')[1].split('What the read could not see')[0];
+  assert.ok(open.includes(SCAN.questions[0]) && !open.includes(SCAN.questions[1]), 'an answered question is no longer open');
+  assert.match(p, /No ad budget given: propose no paid channel, unless the person says they run or want one/);
+  assert.match(p, /Use only the numbers the person gave; invent no other/);
+  assert.match(p, /A step the person says exists is still not proved by the site: start its description with "Proposed: "/);
+  assert.match(strategyPrompt(SCAN, [], 'competitor', BRIEF), /What the person says about their own business, the one competing with this site/);
+});
+
+test('an empty brief leaves the strategy prompt as it was', () => {
+  const before = strategyPrompt(SCAN, ['instagram', 'calendly'], 'mine');
+  assert.equal(strategyPrompt(SCAN, ['instagram', 'calendly'], 'mine', { ...NO_BRIEF, goal: '  ', answers: { [SCAN.questions[0]]: ' ' } }), before);
+  assert.doesNotMatch(before, /What the person says|Answers to what|No ad budget/);
+  for (const q of SCAN.questions) assert.ok(before.includes(`- ${q}`), q);
+});
+
+test('the strategy map takes the brief: goal, audience, one note "The brief", and notes only for unanswered questions', () => {
+  const drawn: MapDoc = { version: 1, name: 'x', plan: { days: 30 }, nodes: [{ id: 'a', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Home', kind: 'page', color: 'gray', note: 'Found: the home page' } }], edges: [] };
+  const d = markProposed(drawn, SCAN, [], 'mine', BRIEF);
+  assert.equal(d.goal, 'Booked discovery calls');
+  assert.deepEqual(d.plan, { days: 30, audience: 'Office managers in Milan' }, 'the rest of the plan is kept');
+  const notes = d.nodes.filter((n) => n.type === 'note');
+  assert.deepEqual(notes.map((n) => n.id), ['brief', 'q2']);
+  assert.equal(notes[0].data.text, ['The brief', 'Goal: Booked discovery calls', 'Offer and price: Coffee subscription, 25 euros a month', 'Audience: Office managers in Milan', 'Time each week: 3 hours', `${SCAN.questions[1]} Referrals, mostly.`].join('\n'));
+  assert.equal(notes[1].data.text, SCAN.questions[0]);
+  assert.ok(notes[1].position.y >= notes[0].position.y + (notes[0].height ?? 0), 'the brief sits above the questions, in their column');
+  assert.equal(notesOn(d.nodes).size, 0, 'no note belongs to a card');
+  // Nothing said: no goal, no audience, no brief note, every question a note.
+  const bare = markProposed(drawn, SCAN, [], 'mine', NO_BRIEF);
+  assert.deepEqual([bare.goal, bare.plan], [undefined, { days: 30 }]);
+  assert.deepEqual(bare.nodes.filter((n) => n.type === 'note').map((n) => n.data.text), SCAN.questions);
+});
+
+test('a brief is kept per site and read back with answers only for the questions asked again', () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  keepBrief(storage, 'https://www.acme.example/pricing', BRIEF);
+  assert.deepEqual([...store.keys()], ['sitemap-studio:brief:acme.example']);
+  assert.deepEqual(readBrief(storage, SITE, SCAN.questions), { ...BRIEF, answers: { [SCAN.questions[1]]: 'Referrals, mostly.' } });
+  assert.deepEqual(readBrief(storage, 'https://other.example/', SCAN.questions), NO_BRIEF, 'another site starts empty');
+  store.set('sitemap-studio:brief:acme.example', '{broken');
+  assert.deepEqual(readBrief(storage, SITE, SCAN.questions), NO_BRIEF, 'a broken record starts empty');
 });
