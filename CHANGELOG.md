@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The app and Claude take turns saving:** when both change the map in the same instant, neither change is lost and the map's revision never goes back; one waits a few milliseconds for the other. (#63)
 ## 0.4.0 (2026-12-16)
 
 ### License

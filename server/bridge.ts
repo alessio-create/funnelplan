@@ -3,7 +3,7 @@
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { claudeVersion, runClaude } from './claude.ts';
-import { deleteMap, listMaps, readMap, readStore, writeMap, writeStore } from './store.ts';
+import { deleteMap, listMaps, readMap, readStore, withStore, writeMap, writeStore } from './store.ts';
 import { scanSite } from './scan.ts';
 import { MAP_ID, type MapDoc } from '../src/model.ts';
 
@@ -83,14 +83,18 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
         let input: { doc?: unknown; baseRev?: unknown };
         try { input = JSON.parse(body); } catch { res.statusCode = 400; return res.end('{}'); }
         if (!input || typeof input !== 'object') { res.statusCode = 400; return res.end('{}'); }
-        let cur;
-        try { cur = readStore(); } catch (e) { res.statusCode = 500; return res.end(JSON.stringify({ error: (e as Error).message })); }
-        // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
-        if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) {
-          res.statusCode = 409;
-          return res.end(JSON.stringify(cur));
-        }
-        try { res.end(JSON.stringify({ rev: writeStore(input.doc as MapDoc, 'app').rev })); } catch { res.statusCode = 400; res.end('{}'); }
+        // The check and the save under one lock: Claude cannot save in between and be written over.
+        let out: { status: number; body: unknown };
+        try {
+          out = withStore(() => {
+            const cur = readStore();
+            // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
+            if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) return { status: 409, body: cur };
+            try { return { status: 200, body: { rev: writeStore(input.doc as MapDoc, 'app').rev } }; } catch { return { status: 400, body: {} }; }
+          });
+        } catch (e) { out = { status: 500, body: { error: (e as Error).message } }; }
+        res.statusCode = out.status;
+        res.end(JSON.stringify(out.body));
       });
     }
     res.statusCode = 405;

@@ -1,7 +1,7 @@
 // The map the app and Claude share on this computer: ~/.funnelplan/map.json.
 // Every save bumps `rev` and records who made it, so the app can pick up Claude's changes.
 // Next to it, the library: every map the person has made, one file each, in ~/.funnelplan/maps.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
@@ -13,6 +13,7 @@ export type Stored = { rev: number; by: 'app' | 'claude'; doc: MapDoc };
 const HOME = join(homedir(), '.funnelplan'), OLD = join(homedir(), '.sitemap-studio');
 export const DIR = process.env.FUNNELPLAN_HOME ?? process.env.SITEMAP_STUDIO_HOME ?? (!existsSync(HOME) && existsSync(OLD) ? OLD : HOME);
 const FILE = join(DIR, 'map.json');
+const LOCK = join(DIR, 'map.lock');
 const EMPTY: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] };
 
 /**
@@ -26,6 +27,34 @@ export function readStore(): Stored {
   return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', doc: sanitize(raw?.doc) };
 }
 
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** A lock older than this was left by a process that died mid-save (a save holds it for milliseconds): it is taken. */
+const STALE = 10_000;
+let held = 0;
+/**
+ * Run `fn` holding the map's lock, so the app's server and Claude's MCP server (two processes) read, check and save the
+ * map one at a time: without it, a save made between another's read and write was lost, and the rev went back. The lock
+ * is a file created only if absent (one process wins); a process that holds it may take it again (writeStore inside).
+ * `fn` must be synchronous: the lock is let go when it returns.
+ */
+export function withStore<T>(fn: () => T): T {
+  if (held) { held++; try { return fn(); } finally { held--; } }
+  mkdirSync(DIR, { recursive: true });
+  for (let i = 0; ; i++) {
+    try { closeSync(openSync(LOCK, 'wx')); break; } catch (e) {
+      // On Windows a lock being deleted answers EPERM until it is gone: busy too, so wait.
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+    }
+    // ponytail: two processes finding the same stale lock can both take it, once, after a crash; a lock with a pid check if that ever matters.
+    try { if (Date.now() - statSync(LOCK).mtimeMs > STALE) { rmSync(LOCK, { force: true }); continue; } } catch { continue; /* let go meanwhile */ }
+    if (i >= 2_400) throw new Error('The map is busy: another save did not finish. Try again.');
+    sleep(5); // up to 12 s: past STALE, so a lock left behind is taken before this gives up
+  }
+  held = 1;
+  try { return fn(); } finally { held = 0; rmSync(LOCK, { force: true }); }
+}
+
 /**
  * Write one file whole: the app never reads half of it. The temporary file is this process's own (the app's server and
  * Claude's MCP server write the same map), and on Windows a rename over a file another process is reading is retried.
@@ -37,16 +66,18 @@ function writeWhole(file: string, text: string) {
     try { return renameSync(tmp, file); } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (i >= 200 || !(code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) { rmSync(tmp, { force: true }); throw e; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // 5 ms, then again (up to 1 s): the reader lets go
+      sleep(5); // 5 ms, then again (up to 1 s): the reader lets go
     }
   }
 }
 
+/** Save the map as the next rev. Under the lock: a caller that read the map to change it holds it too (withStore). */
 export function writeStore(doc: MapDoc, by: 'app' | 'claude'): Stored {
-  mkdirSync(DIR, { recursive: true });
-  const next: Stored = { rev: readStore().rev + 1, by, doc: sanitize(doc) };
-  writeWhole(FILE, JSON.stringify(next));
-  return next;
+  return withStore(() => {
+    const next: Stored = { rev: readStore().rev + 1, by, doc: sanitize(doc) };
+    writeWhole(FILE, JSON.stringify(next));
+    return next;
+  });
 }
 
 // ---------- The library: maps/<id>.json, each { id, name, pieces, updatedAt, doc } ----------

@@ -15,7 +15,7 @@ import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, folded, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
-import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
+import { deleteMap, readMap, readStore, withStore, writeMap, writeStore } from './store.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'funnelplan', version: '0.4.0' });
@@ -75,8 +75,11 @@ function describe(doc: MapDoc) {
   return `Map: ${doc.name}${doc.description ? `\n${doc.description}` : ''}${doc.goal ? `\nGoal: ${doc.goal}` : ''}${doc.topic ? `\nTopic: ${doc.topic}` : ''}\n\nPieces in the order people meet them:\n${lines.join('\n') || '(empty)'}\n\nArrows:\n${arrows.join('\n') || '(none)'}${fold ? `\n\n${fold}` : ''}`;
 }
 
-/** Read, change and save the shared map in one go. */
+/** Read, change and save the shared map in one go, under the map's lock: a save by the app in between is never lost. */
 function edit(change: (doc: MapDoc) => string | MapDoc | { doc: MapDoc; note: string }) {
+  return withStore(() => editNow(change));
+}
+function editNow(change: (doc: MapDoc) => string | MapDoc | { doc: MapDoc; note: string }) {
   const { doc } = readStore();
   const out = change(structuredClone(doc));
   if (typeof out === 'string') return fail(out);
@@ -109,10 +112,13 @@ server.registerTool('new_map', {
   // The map that was open is filed in the library first (with the app closed nobody else would), or dropped while it
   // is still blank, as the app does. Then the new one, with an id of its own, takes its place in map.json: the app
   // sees the other id and opens it as another map.
-  const { doc: was } = readStore();
-  if (!isBlank(was)) writeMap(was.id ?? newMapId(), was);
-  else if (was.id && isBlank(readMap(was.id)?.doc ?? was)) deleteMap(was.id); // only an entry that is itself blank
-  writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude');
+  const was = withStore(() => { // under the lock: a save by the app meanwhile is filed, not lost
+    const { doc } = readStore();
+    if (!isBlank(doc)) writeMap(doc.id ?? newMapId(), doc);
+    else if (doc.id && isBlank(readMap(doc.id)?.doc ?? doc)) deleteMap(doc.id); // only an entry that is itself blank
+    writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude');
+    return doc;
+  });
   return text(`New map "${name}" started.${isBlank(was) ? '' : ` The map that was open ("${was.name}") is kept in the person's maps.`}`);
 });
 
