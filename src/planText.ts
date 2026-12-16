@@ -69,6 +69,7 @@ export function origin(x: Field | Rate | undefined, asked: Niche = 'all'): strin
   if (!x) return 'no published figure';
   if (x.from === 'yours') return 'yours';
   if (x.from === 'automatic') return 'automatic: everyone goes on';
+  if (x.from === 'page') return 'counted on the page before: its published figure is the share who send it';
   if (x.from !== 'benchmark' || !x.bench) return 'example assumption';
   const b = x.bench;
   return `published: ${b.source.short}${asked !== 'all' && b.niche === 'all' && !b.category ? ', all industries' : ''}${b.flag ? `, ${b.flag}` : ''}`;
@@ -156,9 +157,9 @@ export function planLines(doc: MapDoc, { brief = true } = {}): { lines: string[]
   const rest = doc.nodes.filter((n) => (n.type === 'step' || n.type === 'decision') && !taken.has(n.id) && !(n.type === 'step' && (n.data.kind === 'start' || n.data.kind === 'goal')));
   if (rest.length) lines.push('', 'The rest of the journey (share that moves on; days spent there):');
   for (const n of rest) {
-    if (n.type === 'decision') { const x = rateOf(n, niche); lines.push(`- Decision "${n.data.label}": ${pct(x.value)} answer yes (${origin(x, niche)})`); continue; }
+    if (n.type === 'decision') { const x = rateOf(n, niche, doc); lines.push(`- Decision "${n.data.label}": ${pct(x.value)} answer yes (${origin(x, niche)})`); continue; }
     if (n.type !== 'step') continue;
-    const x = rateOf(n, niche);
+    const x = rateOf(n, niche, doc);
     lines.push(`- ${n.data.label} (${n.data.kind}): ${pct(x.value)} (${origin(x, niche)}); ${n.data.days ?? EXAMPLE_DAYS[n.data.kind]} days (${n.data.days === undefined ? 'example assumption' : 'yours'})`);
   }
   return { lines, forecast: f };

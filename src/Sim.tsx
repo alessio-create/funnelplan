@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { ViewportPortal, useReactFlow, useViewport } from '@xyflow/react';
 import { ArrowLeft, Ellipsis, FlaskConical, History, Info, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { simStore, useSim } from './simStore.ts';
-import { noClicks, visitsAt, type SimResult } from './sim.ts';
+import { noClicks, visitsAt, type Rate, type SimResult } from './sim.ts';
 import { count } from './planText.ts';
 
 // The whole time window plays in about 20 seconds at 1x.
@@ -139,7 +139,7 @@ type BarProps = {
   whatIf?: { id: string; rate: number }; steps?: WhatIfStep[]; onWhatIf?: (w: { id: string; rate: number } | undefined) => void; diff?: number | null;
 };
 export type RunRow = { id: string; at: number; people: number; own: boolean; days: number; entered: number; leads: number; converted: number; whatIf?: { name: string; rate: number }; drop?: string; diff: number | null };
-export type WhatIfStep = { id: string; name: string; rate: number; from: 'yours' | 'benchmark' | 'example' | 'automatic'; decision: boolean };
+export type WhatIfStep = { id: string; name: string; rate: number; from: Rate['from']; decision: boolean };
 
 /** A panel that opens above its chip and closes on Escape or a press outside it. */
 function usePop() {
@@ -156,7 +156,7 @@ function usePop() {
   return { open, setOpen, ref };
 }
 const pctText = (r: number) => `${Math.round(r * 1000) / 10}%`;
-const FROM = { yours: 'yours', benchmark: 'published', example: 'example', automatic: 'automatic' } as const;
+const FROM = { yours: 'yours', benchmark: 'published', example: 'example', automatic: 'automatic', page: 'on the page' } as const;
 
 /** What if: one step's share changed for the next run only. The chip says which; its panel picks the step and the share. */
 function WhatIfChip({ whatIf, steps, onWhatIf }: { whatIf?: { id: string; rate: number }; steps: WhatIfStep[]; onWhatIf: (w: { id: string; rate: number } | undefined) => void }) {
