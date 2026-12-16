@@ -55,15 +55,15 @@ It needs Funnelplan running on your computer: the site is read from there, and o
 
 ## Plan
 
-One page for what the project is and what it must reach.
+One page for what the plan says, and under it what it rests on. It opens on the channels and their total.
 
-- **The project:** what it is, the goal and how many people should get there in how many days, the topic, the audience, the niche, when the window starts, and the currency.
-- **Channels:** every channel that brings people in, one row each.
+- **Channels:** the total of every channel against your target first, then every channel that brings people in, one row each.
   - An **ad** gets a budget. A paid card on the map shows the budget for the plan's window ("€1,500 over 30 days"), and nothing until you type one.
   - An **organic channel** gets your followers. Its posts are the ones on its calendar inside the plan's window, unless you type a number: yours wins.
   - A **list** gets the people it reaches.
-  - Each row shows its views, its clicks, how many become leads, how many reach the goal and what each one costs, with the totals against your target.
+  - Each row shows its views, its clicks, how many become leads, how many reach the goal and what each one costs.
 - **Strategy:** write it yourself, or let Claude draft it from the plan's own numbers.
+- **The project:** what it is, the goal and how many people should get there in how many days, the topic, the audience, the niche, when the window starts, and the currency.
 
 Where you have no number of your own, a tag under each number opens the published figure it comes from, with its period, its region and its source page. Every other default is an example and says so in amber. Where nothing is published, the field stays empty. See [Where the numbers come from](how-it-works.md#where-the-numbers-come-from).
 

@@ -51,9 +51,10 @@ const choice = (c: (typeof CHANNELS)[number]) => {
 type Piece = Extract<AppNode, { type: 'step' | 'decision' }>;
 
 /**
- * The plan: what the project is and what it must reach, the channels that bring people in with their budgets, posts
- * and forecast, the rest of the journey with its rates, and the strategy. Every number is the person's own, a published
- * figure (with its source next to it) or an example, and says which.
+ * The plan, in the order it is read: the channels that bring people in, their total and forecast first, then each with
+ * its budget or posts; the rest of the journey with its rates; the strategy; and at the end the project's fields (what it
+ * is and what it must reach). Every number is the person's own, a published figure (with its source next to it) or an
+ * example, and says which.
  */
 export default function PlanView(p: Props) {
   const x = useContext(EditorContext)!;
@@ -176,42 +177,32 @@ export default function PlanView(p: Props) {
         </div>
       </div>
       <div className="plan-inner">
-        <section aria-label="The project">
-          <h2 className="plan-h">The project</h2>
-          <input className="plan-name" value={p.name} onChange={(e) => p.onName(e.target.value)} aria-label="Project name" placeholder="Untitled map" />
-          <div className="plan-fields">
-            <label><span>What it is</span>
-              <textarea rows={1} value={p.description} placeholder="What this project is, in a sentence or two." onChange={(e) => p.onDescription(e.target.value)} />
-            </label>
-            <label className="c8"><span>Goal</span><input value={p.goal} placeholder="The outcome this journey is for" onChange={(e) => p.onGoal(e.target.value)} /></label>
-            <label className="c4"><span>How many in {days} days</span>
-              <input type="number" min={0} value={plan.target ?? ''} placeholder="People who reach the goal" onChange={(e) => set({ target: num(e.target.value, 0, 1e9) })} />
-            </label>
-            <label><span>Topic</span><input value={p.topic} placeholder="What it is about" onChange={(e) => p.onTopic(e.target.value)} /></label>
-            <label><span>Audience</span><input value={plan.audience ?? ''} placeholder="Who it is for" onChange={(e) => set({ audience: e.target.value || undefined })} /></label>
-            <label className="c4"><span>Niche</span>
-              <select value={niche} onChange={(e) => set({ niche: e.target.value as Niche })}>
-                {NICHES.map((n) => <option key={n} value={n}>{NICHE_NAMES[n]}</option>)}
-              </select>
-            </label>
-            <label className="c3"><span>Window starts</span>
-              <DateField value={plan.start ?? ''} empty="Today" title="Empty: the window opens today" onChange={(v) => set({ start: validDay(v) })} />
-            </label>
-            <label className="c3"><span>Window (days)</span>
-              <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />
-            </label>
-            <label className="c2"><span>Currency</span>
-              <select value={cur} onChange={(e) => set({ currency: e.target.value as Currency })}>
-                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-          </div>
-          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted. The window is what the forecast covers: with no first day it opens today, and the posts on a channel's calendar inside it are the ones counted.</p>
-        </section>
-
         <section aria-label="Channels">
           <h2 className="plan-h">Channels · over {days} days</h2>
           {!channels.length && <p className="plan-note">No channel yet. Add the ads, the posts or the list that bring people in: each one becomes a step on the map.</p>}
+          {channels.length > 0 && (
+            <div className="plan-total" ref={totals}>
+              <h3 className="plan-h">Total</h3>
+              <dl className="rf-out">
+                <Out label="Views" value={count(total.views)} />
+                <Out label="Clicks" value={count(total.clicks)} />
+                <Out label="Leads" value={count(total.leads)} how="The people who leave their contact: only they can get an email, a message or a call" />
+                <Out label="Reach the goal" value={count(total.reached)} />
+                <Out label="Cost" value={money(total.cost, cur)} />
+                <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
+              </dl>
+              <p className="plan-target" role="status">{verdict}</p>
+              {gap && <p className="plan-note">{gap}</p>}
+              {f.target === null && <p className="plan-note">Set how many people should reach the goal, in The project at the end of this page, to see the forecast against it.</p>}
+              {weak.length > 0 && (
+                <details className="plan-weak">
+                  <summary>{weak.length === 1 ? '1 thing weakens' : `${weak.length} things weaken`} this forecast</summary>
+                  <ul>{weak.map((w) => <li key={w}>{w}</li>)}</ul>
+                </details>
+              )}
+              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{examples > 0 ? '' : ' Every number in it is yours or names its source.'}</p>
+            </div>
+          )}
           <ol className="plan-rows">
             {channels.map((n) => {
               const row = f.rows.find((r) => r.id === n.id);
@@ -241,29 +232,6 @@ export default function PlanView(p: Props) {
               {CHANNELS.map((c, i) => <option key={choice(c)} value={i}>{choice(c)}</option>)}
             </select>
           </label>
-          {channels.length > 0 && (
-            <div className="plan-total" ref={totals}>
-              <h3 className="plan-h">Total</h3>
-              <dl className="rf-out">
-                <Out label="Views" value={count(total.views)} />
-                <Out label="Clicks" value={count(total.clicks)} />
-                <Out label="Leads" value={count(total.leads)} how="The people who leave their contact: only they can get an email, a message or a call" />
-                <Out label="Reach the goal" value={count(total.reached)} />
-                <Out label="Cost" value={money(total.cost, cur)} />
-                <Out label="Cost per result" value={total.perResult === null ? '–' : money(total.perResult, cur)} />
-              </dl>
-              <p className="plan-target" role="status">{verdict}</p>
-              {gap && <p className="plan-note">{gap}</p>}
-              {f.target === null && <p className="plan-note">Set how many people should reach the goal, at the top, to see the forecast against it.</p>}
-              {weak.length > 0 && (
-                <details className="plan-weak">
-                  <summary>{weak.length === 1 ? '1 thing weakens' : `${weak.length} things weaken`} this forecast</summary>
-                  <ul>{weak.map((w) => <li key={w}>{w}</li>)}</ul>
-                </details>
-              )}
-              <p className="plan-note">A forecast from published averages and your own numbers, not a promise.{examples > 0 ? '' : ' Every number in it is yours or names its source.'}</p>
-            </div>
-          )}
         </section>
 
         {rest.length > 0 && (
@@ -296,6 +264,39 @@ export default function PlanView(p: Props) {
           {p.claude.off && <ClaudeOff why={p.claude.off} onOpen={p.claude.chat} />}
           {fail && <Failed message={fail} busy={p.claude.busy} onRetry={run} onDismiss={() => setFail(null)} />}
           <button className="claude-btn" disabled={p.claude.busy || !!p.claude.off} title={p.claude.off ?? undefined} onClick={run}><AiIcon size={14} /> Draft the strategy with Claude</button>
+        </section>
+
+        <section aria-label="The project">
+          <h2 className="plan-h">The project</h2>
+          <input className="plan-name" value={p.name} onChange={(e) => p.onName(e.target.value)} aria-label="Project name" placeholder="Untitled map" />
+          <div className="plan-fields">
+            <label><span>What it is</span>
+              <textarea rows={1} value={p.description} placeholder="What this project is, in a sentence or two." onChange={(e) => p.onDescription(e.target.value)} />
+            </label>
+            <label className="c8"><span>Goal</span><input value={p.goal} placeholder="The outcome this journey is for" onChange={(e) => p.onGoal(e.target.value)} /></label>
+            <label className="c4"><span>How many in {days} days</span>
+              <input type="number" min={0} value={plan.target ?? ''} placeholder="People who reach the goal" onChange={(e) => set({ target: num(e.target.value, 0, 1e9) })} />
+            </label>
+            <label><span>Topic</span><input value={p.topic} placeholder="What it is about" onChange={(e) => p.onTopic(e.target.value)} /></label>
+            <label><span>Audience</span><input value={plan.audience ?? ''} placeholder="Who it is for" onChange={(e) => set({ audience: e.target.value || undefined })} /></label>
+            <label className="c4"><span>Niche</span>
+              <select value={niche} onChange={(e) => set({ niche: e.target.value as Niche })}>
+                {NICHES.map((n) => <option key={n} value={n}>{NICHE_NAMES[n]}</option>)}
+              </select>
+            </label>
+            <label className="c3"><span>Window starts</span>
+              <DateField value={plan.start ?? ''} empty="Today" title="Empty: the window opens today" onChange={(v) => set({ start: validDay(v) })} />
+            </label>
+            <label className="c3"><span>Window (days)</span>
+              <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />
+            </label>
+            <label className="c2"><span>Currency</span>
+              <select value={cur} onChange={(e) => set({ currency: e.target.value as Currency })}>
+                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="plan-note">The niche picks the published figures used where a number is empty. The currency is how money is shown: nothing is converted. The window is what the forecast covers: with no first day it opens today, and the posts on a channel's calendar inside it are the ones counted.</p>
         </section>
       </div>
     </div>
