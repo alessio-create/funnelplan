@@ -102,3 +102,20 @@ test('the landing-page figure counts once, where people convert: not on a page t
   const expected = clicks * 0.3 * r('pricing').value;
   assert.ok(res.leads > expected * 0.8 && res.leads < expected * 1.2, `leads follow clicks x 30% x the landing figure (${res.leads} vs ${expected.toFixed(1)})`);
 });
+
+test('a loop back is the way back for whoever does not go on: who goes on takes the plain arrows, who fails a form is no lead', () => {
+  const at = (id: string, kind: string, extra = {}): AppNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind, color: 'blue', ...extra } } as AppNode);
+  // ad -> pricing page (retarget loop back to the ad) -> form (try-again loop back to the page) -> goal
+  const nodes = [at('ad', 'ad', { platform: 'googleads', reach: { budget: 1500 } }), at('pricing', 'page'), at('form', 'form', { rate: 0.5 }), at('won', 'goal')];
+  const plain = [makeEdge({ source: 'ad', target: 'pricing' }), makeEdge({ source: 'pricing', target: 'form' }), makeEdge({ source: 'form', target: 'won' })];
+  const loops = [...plain, { ...makeEdge({ source: 'pricing', target: 'ad', label: 'Retarget' }), data: { dashed: true } }, { ...makeEdge({ source: 'form', target: 'pricing', label: 'Try again' }), data: { dashed: true } }];
+  const run = (edges: typeof plain) => simulate(nodes, edges, { people: 0, days: 30 });
+  const without = run(plain), withLoops = run(loops);
+  assert.ok(withLoops.leads >= without.leads, `a loop never takes people who went on away from the way on (${withLoops.leads} vs ${without.leads})`);
+  const clicks = [...without.clicks.values()].reduce((a, b) => a + b, 0);
+  const pageRate = rateOf(nodes[1] as never, 'all', { nodes, edges: plain }).value;
+  assert.ok(Math.abs(without.leads - clicks * pageRate * 0.5) <= clicks * pageRate * 0.5 * 0.2 + 1, 'without loops: clicks x the page x the form');
+  assert.ok(withLoops.visits.get('ad')! > without.visits.get('ad')!, 'who leaves the pricing page goes back along the retarget loop');
+  const failedOnly = withLoops.journeys.filter((j) => j.hops.some((h) => h.from === 'form' && h.to === 'pricing') && !j.hops.some((h) => h.from === 'form' && h.to === 'won'));
+  assert.ok(failedOnly.length > 0 && failedOnly.every((j) => j.lead === undefined), 'who only ever failed the form and looped back is no lead');
+});

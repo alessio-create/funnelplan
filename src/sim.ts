@@ -205,6 +205,8 @@ function sequenceFrom(g: Graph, id: string): string[] {
   for (let cur: string | undefined = id; cur && !list.includes(cur); cur = nextInSequence(g, cur)[0]?.target) list.push(cur);
   return list;
 }
+/** The plain arrows of a way on; its loops back only when there is nothing else. */
+const plainFirst = (ways: AppEdge[]) => { const plain = ways.filter((e) => !e.data?.dashed); return plain.length ? plain : ways; };
 const afterClick = (g: Graph, id: string): AppEdge[] => {
   for (const cur of sequenceFrom(g, id)) {
     const own = (g.out.get(cur) ?? []).filter((e) => e.data?.dashed || !inSequence(g, e.target));
@@ -291,18 +293,24 @@ export function simulate(nodes: AppNode[], edges: AppEdge[], { people, days, see
       // Someone who came in from a source has already clicked it: that gate is not rolled again.
       const passes = () => (unclicked > 0 ? (unclicked--, false) : unclicked === 0 ? (unclicked = -1, true) : draw(at, 0) < rate.get(at)!);
       let next: AppEdge;
+      let moved = true; // went on from here, rather than back along a loop
       if (n.type === 'decision') {
         const yes = outs.find((e) => answerOf(e.label) === 'yes');
         const no = outs.find((e) => answerOf(e.label) === 'no');
         next = (draw(at, 0) < rate.get(at)! ? yes : no) ?? outs[Math.floor(draw(at, 1) * outs.length)];
       } else {
-        const ways = inSequence(g, at) ? (passes() ? afterClick(g, at) : nextInSequence(g, at)) : passes() ? outs : [];
+        // A loop back (dashed) beside a plain arrow is the way back for whoever does not go on (retarget, try again);
+        // whoever goes on takes the plain arrows. A loop that is the step's one way out is its way on, as any arrow.
+        moved = passes();
+        const loops = outs.some((e) => !e.data?.dashed) ? outs.filter((e) => e.data?.dashed) : [];
+        const ways = moved ? plainFirst(inSequence(g, at) ? afterClick(g, at) : outs)
+          : inSequence(g, at) && nextInSequence(g, at).length ? nextInSequence(g, at) : loops;
         if (!ways.length) { j.dropped = true; break; }
         next = ways[Math.floor(draw(at, 1) * ways.length)];
       }
       const t1 = t + wait(daysOf(n));
       if (t1 > days) break; // still on the way when the window closes
-      if (!lead && captures.has(at)) { lead = true; j.lead = t1; }
+      if (!lead && moved && captures.has(at)) { lead = true; j.lead = t1; }
       j.hops.push({ edge: next.id, from: at, to: next.target, t0: t, t1 });
       at = next.target;
       t = t1;

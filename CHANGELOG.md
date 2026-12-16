@@ -120,3 +120,4 @@
 ## 0.1.0 (2026-12-13)
 
 - **First public version:** a journey map with Feed, Health and Simulate, Claude through the local Claude Code CLI, and an MCP server for Claude Code.
+- **A loop back is the way back for whoever does not go on:** people who move on from a step take its plain arrows; a dashed loop beside them (Retarget, Try again) now takes the people who leave instead, and someone who loops back from a form is not counted a lead. A loop that is a step's only way out still works as before. On the calendly.com map, half of the Pricing page's converters used to go down "Retarget non-signups": 3 leads, now 5 (277 clicks x 30% x 6.6%).
