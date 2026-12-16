@@ -31,6 +31,9 @@
 - **Frames:** a channel on its own gets no frame, and the "Organic" and "Paid" tabs are never cut short. (#27)
 - **Easier to read:** the Feed shows step names in full, the minimap is off while the side panel is open, a card's section line hides when zoomed out without changing the card's size, and on a phone the Simulate bar fits one row. (#27)
 - **Panel counter:** the side panel's step counter stays on one line. (#28)
+- **Your map is never saved over by a broken read:** the app and Claude saving at the same moment no longer leave a half-written map file, and a map file that cannot be read is refused instead of being replaced by an empty map. (#32)
+- **The local server stays up** when Claude Code quits before reading a long request, or when a request has an empty body. (#32)
+- **The website scan refuses more private addresses** written in IPv6 forms (IPv4-compatible, NAT64, 6to4). (#32)
 
 ### Docs
 
