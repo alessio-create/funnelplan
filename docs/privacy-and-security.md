@@ -6,7 +6,7 @@ For everything Funnelplan does on your computer (the programs it starts, the fil
 
 | Part | Where it runs | What it sends |
 |---|---|---|
-| The app (Plan, Map, Feed, Simulate, Health, exports) | your browser | nothing on its own |
+| The app (Plan, Map, Feed, Simulate, Overview, exports) | your browser | nothing on its own |
 | The local server (`server/bridge.ts`) | your computer, inside `npm run dev` or `npm run preview` | nothing on its own |
 | Your maps | files in `~/.funnelplan/`, and the open map in the browser's storage | nothing |
 | Claude in the app | a `claude -p` process on your computer, with your Claude Code sign-in | the request the app builds: your message, the app's instructions, and the parts of the map the request needs. It goes to Anthropic, like any other Claude Code request |

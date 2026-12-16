@@ -34,7 +34,7 @@ In Funnelplan the map has an order, every step holds its real words, and the app
 - **Start from what is live:** read your own site or a competitor's, and the map starts from what its pages prove, each finding with its proof.
 - **Plan first:** set the goal, the budget per channel and the posts, and see how many people should get there and what each one costs.
 - **Write in place:** every email, ad, post and page section is written on its step, by you or by Claude.
-- **Check it:** Health finds dead ends, missing answers and emails that reach people who never opted in. Simulate shows where people drop out.
+- **Check it:** the Overview (`O`) scores the structure and finds dead ends, missing answers and emails that reach people who never opted in. Simulate shows where people drop out.
 - **Build once:** Copy as prompt sends the pages, in order, with their sections and copy, to Lovable, v0, Bolt or Cursor.
 
 ## Features
@@ -91,7 +91,7 @@ The same map as an outline, in the order a person meets each piece. Pick a row a
 </td>
 <td valign="top">
 
-**Health and leads**<br>
+**Structure and leads**<br>
 A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No, and an email, message or call people reach without leaving their contact.
 
 </td>
@@ -235,7 +235,7 @@ Start a new Claude Code session afterwards. The skills work on the map the app h
 
 | | A static build (`npm run build`) | On your computer (`npm run dev`) |
 |---|---|---|
-| Plan, Map, Feed, Simulate, Health | yes | yes |
+| Plan, Map, Feed, Simulate, Overview | yes | yes |
 | Share links, Copy as prompt, PNG / SVG / JSON export | yes | yes |
 | Claude draws, edits and writes | no | yes |
 | Live sync with Claude Code (MCP) | no | yes |
@@ -288,7 +288,7 @@ More in [Privacy and security](docs/privacy-and-security.md) and [Is it safe to 
 <details>
 <summary><b>Do I need Claude to use it?</b></summary>
 
-No. Plan, Map, Feed, Simulate, Health, share links and every export work without it. Claude draws, edits and writes only when Claude Code is installed and signed in on the same computer.
+No. Plan, Map, Feed, Simulate, Overview, share links and every export work without it. Claude draws, edits and writes only when Claude Code is installed and signed in on the same computer.
 </details>
 
 <details>
