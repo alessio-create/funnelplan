@@ -50,9 +50,6 @@ claude plugin list
 
 In Claude Desktop chat, the skills load but the local map tools do not. Use Claude Code, or Cowork on the same computer.
 
-### A share link opens an older app
-Share links built on your computer point at `https://sitemapstudio.xyz/`, which still serves an older version of the app. Send the map's `.json` file instead (**Export → Map file**), and open it with **New map → Open a .json**.
-
 ### "This share link is broken"
 The link was cut short, often by a chat app or an email client. Very long maps make long links: send the `.json` file instead.
 

@@ -107,7 +107,7 @@ To find Claude Code, the server tries, in order: `CLAUDE_BIN`, the npm install o
 
 **Share** packs the whole map, content included, into the link itself: the map is compressed and put after `#m=`. No server stores it. Opening a link adds the map to your maps as a new map. Nothing is replaced.
 
-- When the app runs on your computer (`localhost`), the link is built on `https://sitemapstudio.xyz/`, so the person you send it to does not need to install anything. That address still serves an older version of the app for now. Until it is updated, send the map's `.json` file instead.
+- When the app runs on your computer (`localhost`), the link is built on `https://alessio-create.github.io/funnelplan/`, the copy of the app on GitHub Pages, so the person you send it to does not need to install anything. That copy is rebuilt from `main` on every merge.
 - On any other address, such as your own static copy, the link is built on that address.
 - Anyone with the link can read the whole map.
 - Very long maps make long links. Use the `.json` file for those.

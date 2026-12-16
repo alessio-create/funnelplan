@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 // Where share links open when the app runs on this computer, and where its code lives.
-const SHARE_BASE = 'https://sitemapstudio.xyz/';
+// The copy on GitHub Pages (.github/workflows/pages.yml), rebuilt on every merge: a link shared from a computer opens there.
+const SHARE_BASE = 'https://alessio-create.github.io/funnelplan/';
 export const REPO_URL = 'https://github.com/alessio-create/funnelplan';
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, NodeToolbar, Panel, Position, ReactFlow, ReactFlowProvider, addEdge,

@@ -54,7 +54,7 @@ A share link holds the whole map, content included, compressed after `#m=` in th
 
 - **Anyone with the link can read the whole map.** Send it only to people who may see everything on it.
 - The part after `#` is not sent to the website when the link is opened: the browser reads it. The website only serves the app.
-- When the app runs on your computer, the link points at `https://sitemapstudio.xyz/`. On any other address, it points at that address.
+- When the app runs on your computer, the link points at `https://alessio-create.github.io/funnelplan/`, a static copy of the app on GitHub Pages: it has no server of its own, so the map in the link is read by the browser and kept in that browser's storage. On any other address, it points at that address.
 
 ## What is kept in your browser
 
