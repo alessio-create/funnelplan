@@ -21,9 +21,9 @@ Funnelplan turns a customer journey into a map you can plan, write, check and si
 </div>
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A short tour of Funnelplan: the map, the Feed, the Plan and Simulate" width="100%">
+  <img src="docs/images/demo.gif" alt="A short tour of Funnelplan: read calendly.com, Claude draws the funnel with Found and Proposed steps, a Google Ads budget in the Plan with its source, and Simulate" width="100%">
 </p>
-<p align="center"><sub>A short tour: build the journey on the map, write it in the Feed, plan it, and simulate it.</sub></p>
+<p align="center"><sub>A short tour: read a website, let Claude draw the funnel, give a channel a budget, and simulate it.</sub></p>
 
 ## Why Funnelplan?
 
@@ -139,6 +139,16 @@ Plus a keyboard for everything (press `?` in the app), "What fires here" on each
 ## See it in action
 
 <table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/scan.png" alt="Start from a website: what calendly.com proves, each finding with its link and the pages it was seen on">
+<p><b>Start from a website.</b> What a site proves, each finding with its proof.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/found.png" alt="A map drawn from calendly.com: cards tagged Found where the site proves them and Proposed where Claude added them">
+<p><b>Found and Proposed.</b> Each card says whether the site proves it or Claude added it.</p>
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/map.png" alt="A journey map with channels, pages, emails and a goal joined by metro-style lines">
