@@ -46,6 +46,7 @@ Each route answers only requests from this computer that come from the app's own
 - Before the name Funnelplan the folder was `~/.sitemap-studio`. A computer that has it, and no `~/.funnelplan`, keeps using it.
 - A map's file is named by its id: 4 to 24 lowercase letters and digits, checked before it becomes a path.
 - Each save writes the whole file to a temporary file first, then renames it, so a half-written file is never read.
+- The app and Claude take turns: each read, check and save of `map.json` holds a lock (`map.lock` beside it), so a change made by one while the other is saving waits a few milliseconds instead of being lost. A lock left by a process that stopped mid-save is taken after 10 seconds.
 - The browser also keeps a copy of the open map, the Display setting, the Claude switch and each map's chat in its own storage.
 - The first time you run 0.2.0, the map you had open and the one "previous" map the app used to keep become the first two maps in the list.
 
