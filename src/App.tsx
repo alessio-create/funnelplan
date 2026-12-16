@@ -440,6 +440,10 @@ function Editor() {
    * In order: the library opens, map.json says which map is open, that map is filed, then a share link adds its map.
    */
   const started = useRef(false);
+  // Until the first load ends (map.json, the library, a share link), the open map is not known yet: the start screen
+  // waits, and with a share link so does the canvas, or the start screen or the last map would show for a second first.
+  const [booting, setBooting] = useState(true);
+  const sharing = useRef(new URLSearchParams(location.hash.slice(1)).has('m'));
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -472,7 +476,7 @@ function Editor() {
         else await createMap(l, got, open).then(() => flash(`Opened as a new map: ${got.name}`, 5000), () => flash('The shared map could not be saved to your maps, so it was not opened.', 6000));
       }
       refreshMaps();
-    })();
+    })().finally(() => setBooting(false));
   }, [applyShared, createMap, flash, initial, refreshMaps]);
   useEffect(() => {
     const t = setInterval(() => {
@@ -1755,7 +1759,7 @@ function Editor() {
         </header>
         {busy?.kind === 'map' && <DrawingCard prompt={busy.prompt} progress={busy.progress} from={busy.from} onStop={stop} />}
 
-        <main ref={mainRef} className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}`}>
+        <main ref={mainRef} className={`main${panelOpen ? ' has-detail' : ''}${simOn ? ' sim' : ''}${booting && sharing.current ? ' booting' : ''}`}>
           {view !== 'feed' ? (
             <div ref={canvasRef} onWheelCapture={() => { moved(); setInsert(null); }} onPointerMoveCapture={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}
               onPointerDownCapture={blurOnBoard} className={`canvas tool-${tool}${linking ? ' linking' : ''}`}>
@@ -2068,7 +2072,7 @@ function Editor() {
           )}
         </main>
 
-        {order.length === 0 && !busy && !chatShown && view !== 'feed' && (
+        {order.length === 0 && !booting && !busy && !chatShown && view !== 'feed' && (
           <div className="start-screen">
             <h1>Map a customer journey</h1>
             <p>Each piece is a touchpoint people meet: an ad, a page, an email, a call. Connect them in order, write what each one says, then see how the journey converts.</p>
