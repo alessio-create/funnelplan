@@ -13,7 +13,7 @@ From left to right:
   - **On the map:** switches that each show only when the map has something for them.
     - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
     - **Organic contents:** the planned posts of each organic channel, as cards under it. Click a post card to open its channel's calendar. Kept per browser, off until you turn it on.
-    - **Found on the site** and **Proposed:** on a map drawn from a website, the cards the site proves and the cards Claude proposed. Off fades those cards and their arrows, so the other group stands out. Kept per browser.
+    - **Found on the site**, **Said by you** and **Proposed:** on a map drawn from a website, the cards the site proves, the steps you confirmed exist, and the cards Claude proposed. Off fades those cards and their arrows, so the other groups stand out. Said by you shows once the map has a Said card. Kept per browser.
   - **Lines:** **Weight** (1 to 6px) and **Gap from the card** (0 to 10px), with **Reset**. Kept per browser.
 - **Export:**
   - **Copy as prompt:** the pages, in the order visitors reach them, with their sections and copy, where each one sits in its site and what fires on it, ready to paste into Lovable, v0, Bolt or Cursor.
@@ -49,7 +49,9 @@ A page built in the browser (a React or similar app) is opened in the Chrome or 
 
 **Draw a strategy with Claude**, beside Build the map, turns the scan into a whole funnel, from the first touch to the goal, as a new map named "<domain> strategy". Each ticked finding keeps a card that starts with its proof ("Linked from…", "Found:…"). Every step the site does not prove starts with "Proposed:" and says why: the app adds "Proposed:" to any card that has no proof from the scan, and removes cards for what is only measured. For a competitor, Claude drafts what they appear to run and the gaps you could use, all marked Proposed. Claude is told never to invent numbers, prices, results or testimonials.
 
-On a map drawn from a website, a card shows a small tag before its kind: **Found** (solid outline) when its description starts with its proof ("Found:", "Linked from"), **Proposed** (dashed) when it starts with "Proposed:". The card hides the words "Proposed:", since the tag says it; the panel shows the full text. To accept a proposal, delete "Proposed:" from the start of the card's description: its tag goes away. The Display menu's **Found on the site** and **Proposed** switches fade one group or the other.
+When you wrote a brief (what you say about the business, or your answers to what the site cannot show), a step you say already exists starts with "Said:" and a few words of what you said, such as "Said: a welcome email goes out after each order". The site does not prove it, but it is not Claude's idea either. With an empty brief there is nothing you said, so the app turns any "Said:" card into "Proposed:".
+
+On a map drawn from a website, a card shows a small tag before its kind: **Found** (solid outline) when its description starts with its proof ("Found:", "Linked from"), **Said** (solid outline, muted words) when it starts with "Said:", **Proposed** (dashed) when it starts with "Proposed:". The card hides the words "Said:" and "Proposed:", since the tag says it; the panel shows the full text. When you know a proposed step already exists, click **It exists** at the top of its panel: it becomes Said. **Back to proposed**, on a Said step, does the reverse, and undo works on both. To accept a proposal as part of the plan, delete "Proposed:" from the start of the card's description: its tag goes away. The Display menu's **Found on the site**, **Said by you** and **Proposed** switches fade one group or another.
 
 It needs Funnelplan running on your computer: the site is read from there, and only public websites (nothing on your own network).
 

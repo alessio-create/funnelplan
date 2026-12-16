@@ -128,7 +128,7 @@ Every map you make is kept on your computer. Share a map as a link, copy its pag
 <td colspan="2" valign="top">
 
 **Start from a website**<br>
-Type the address of your own site or a competitor's. Funnelplan reads its pages and lists what it finds (social profiles, ad tags, forms, booking links, chats, a shop), each with its proof. Tick what to keep and it builds the map, or ask Claude to draw a whole strategy from it. Its cards carry a **Found** or **Proposed** tag, so you can tell what the site proves from what Claude added.
+Type the address of your own site or a competitor's. Funnelplan reads its pages and lists what it finds (social profiles, ad tags, forms, booking links, chats, a shop), each with its proof. Tick what to keep and it builds the map, or ask Claude to draw a whole strategy from it. Its cards carry a **Found**, **Said** or **Proposed** tag, so you can tell what the site proves, what you confirmed, and what Claude added.
 
 </td>
 </tr>

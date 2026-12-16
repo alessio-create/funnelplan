@@ -22,7 +22,7 @@ import { EdgeActions, LineSettings, edgeTypes, useLines, withRoutes } from './Ed
 import { InsertMenu, KIND_HOTKEY, type Pick, type Where } from './Insert.tsx';
 import { BarButton, BarSep, FloatBar, Popover, ZoomTools, asModal, blurOnBoard, bottomRoom } from './Bar.tsx';
 import { SiteScanDialog } from './SiteScan.tsx';
-import { domainOf, markProposed, originOf, strategyPrompt, type Origin } from './fromSite.ts';
+import { domainOf, markProposed, originOf, strategyPrompt, swapOrigin, type Origin } from './fromSite.ts';
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
@@ -45,7 +45,7 @@ import { simStore } from './simStore.ts';
 import { checkMap } from './health.ts';
 import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
-import { Banknote, CalendarDays, PanelsTopLeft, Target } from 'lucide-react';
+import { Banknote, CalendarDays, Check, PanelsTopLeft, Target } from 'lucide-react';
 import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
 import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf } from './model.ts';
 import { budgetLine } from './planText.ts';
@@ -99,13 +99,14 @@ const fitOptions = () => { const p = fitPad(); return { padding: { top: px(p.sid
 const DISPLAY_KEY = 'sitemap-studio:display';
 /**
  * Display, kept per browser. posts: the planned posts under their channels, off until it is turned on.
- * found / proposed: on a map drawn from a website, the cards seen on the site and the ones Claude proposed; off fades them.
+ * found / said / proposed: on a map drawn from a website, the cards seen on the site, the ones the person says exist and
+ * the ones Claude proposed; off fades them. Each is on unless it was turned off (a value kept before "said" reads it as on).
  */
 type Display = { posts: boolean } & Record<Origin, boolean>;
 function loadDisplay(): Display {
   let d: Record<string, unknown> = {};
   try { d = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}') ?? {}; } catch { /* a bad value reads as the defaults */ }
-  return { posts: d.posts === true, found: d.found !== false, proposed: d.proposed !== false };
+  return { posts: d.posts === true, found: d.found !== false, said: d.said !== false, proposed: d.proposed !== false };
 }
 
 /**
@@ -1708,7 +1709,7 @@ function Editor() {
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
               {() => (
                 <>
-                {(foldable.length > 0 || hasPosts || origins.has('found') || origins.has('proposed')) && (
+                {(foldable.length > 0 || hasPosts || origins.has('found') || origins.has('said') || origins.has('proposed')) && (
                 <div className="pop-section">
                   <div className="pop-label">On the map</div>
                   {/* Saved in the map: one line for every site at once (each site's own is on its frame's tab). */}
@@ -1728,6 +1729,12 @@ function Editor() {
                     <label className="pop-toggle">
                       <span className="pop-text"><b>Found on the site</b><small>Cards the website scan saw, with the proof. Off: faded</small></span>
                       <input type="checkbox" className="switch" checked={display.found} onChange={(e) => show('found', e.target.checked)} />
+                    </label>
+                  )}
+                  {origins.has('said') && (
+                    <label className="pop-toggle">
+                      <span className="pop-text"><b>Said by you</b><small>Steps you confirmed exist, not seen on the site. Off: faded</small></span>
+                      <input type="checkbox" className="switch" checked={display.said} onChange={(e) => show('said', e.target.checked)} />
                     </label>
                   )}
                   {origins.has('proposed') && (
@@ -1944,6 +1951,17 @@ function Editor() {
                   </span>
                 ) : <span className="kind">Arrow</span>}
                 <span className="spacer" />
+                {/* A map drawn from a website: a proposal the person knows exists becomes Said, and back. Quiet buttons: the filled one is the board's. */}
+                {node?.type === 'step' && originOf(node.data.note) === 'proposed' && (
+                  <button className="ghost small" title="You confirm this step exists: it becomes Said" onClick={() => patchData(node.id, { note: swapOrigin(node.data.note, 'said') })}>
+                    <Check size={13} /> It exists
+                  </button>
+                )}
+                {node?.type === 'step' && originOf(node.data.note) === 'said' && (
+                  <button className="ghost small" title="Not confirmed after all: it becomes Proposed again" onClick={() => patchData(node.id, { note: swapOrigin(node.data.note, 'proposed') })}>
+                    Back to proposed
+                  </button>
+                )}
                 {/*
                   * The step's own board, in the panel's top bar: one filled button, the same for each. A page opens its site board (a form
                   * only when it is one page of a bigger site), an organic channel its calendar, a paid one its row in the Plan.

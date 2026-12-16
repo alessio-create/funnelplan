@@ -153,7 +153,7 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
             </div>}
           </div>
         )}
-        {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude first asks what you know about the business, then adds the missing steps of the funnel, each one marked Proposed.'}</p>}
+        {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude first asks what you know about the business, then adds the missing steps of the funnel: marked Said when you told it they exist, Proposed when they are new.'}</p>}
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>

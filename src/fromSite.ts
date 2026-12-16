@@ -151,10 +151,19 @@ const mapName = (scan: Scan, whose: Whose) => (whose === 'competitor' ? `Competi
 
 export const strategyName = (scan: Scan, whose: Whose) => `${mapName(scan, whose)} strategy`;
 const PROPOSED = 'Proposed: ';
-export type Origin = 'found' | 'proposed';
-/** Where a card of a map drawn from a website comes from, read from the start of its description: seen on the site, or Claude's proposal. */
+const SAID = 'Said: ';
+export type Origin = 'found' | 'said' | 'proposed';
+/**
+ * Where a card of a map drawn from a website comes from, read from the start of its description: seen on the site, said
+ * by the person (it exists, the site cannot prove it), or Claude's proposal.
+ */
 export const originOf = (note?: string): Origin | undefined =>
-  !note ? undefined : note.startsWith(PROPOSED) ? 'proposed' : /^(Found:|Linked from )/.test(note) ? 'found' : undefined;
+  !note ? undefined : note.startsWith(PROPOSED) ? 'proposed' : note.startsWith(SAID) ? 'said' : /^(Found:|Linked from )/.test(note) ? 'found' : undefined;
+/** "It exists" (to 'said') and "Back to proposed": a description's "Proposed: " made "Said: ", or back. Any other description is left as it is. */
+export function swapOrigin(note: string | undefined, to: 'said' | 'proposed'): string | undefined {
+  const [from, into] = to === 'said' ? [PROPOSED, SAID] : [SAID, PROPOSED];
+  return note?.startsWith(from) ? into + note.slice(from.length) : note;
+}
 /** A proof line without its "(seen on n pages)": what a card's description must start with to count as found. */
 const proofStart = (f: Finding, site: string) => proofLine(f, site).replace(/ \(seen on \d+ pages\)$/, '');
 
@@ -233,16 +242,17 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief
     ...(told ? [
       '- Every proposal must fit the goal, offer, audience, ad budget and time the person gave. No ad budget given: propose no paid channel, unless the person says they run or want one. Little time each week: fewer steps, and automated ones.',
       '- Use only the numbers the person gave; invent no other.',
-      `- A step the person says exists is still not proved by the site: start its description with "${PROPOSED}" and say the person said so (such as "${PROPOSED}the person says a welcome email goes out").`,
+      `- A step the person's brief or answers say already exists is not proved by the site either: start its description with "${SAID}" and a few words of what they said (such as "${SAID}a welcome email goes out after each order"). Everything else the site does not prove stays "${PROPOSED}…".`,
     ] : []),
   ].join('\n');
 }
 
 /**
  * Claude's strategy map, made honest: a step whose description does not start with a proof the scan holds (a ticked
- * finding's proof line, the home page or a page of the site) starts with "Proposed: ". A card for something only
- * measured (analytics, Tag Manager) is removed, its arrows joined across it. Named after the scan; the description says
- * what "Proposed:" means. The brief gives the map its goal and audience and one note "The brief"; only the questions
+ * finding's proof line, the home page or a page of the site) starts with "Proposed: ". One that starts with "Said: " (the
+ * person says it exists) stays Said only when the brief says something: with nothing said, it is a proposal. A card for
+ * something only measured (analytics, Tag Manager) is removed, its arrows joined across it. Named after the scan; the
+ * description says what "Said:" and "Proposed:" mean. The brief gives the map its goal and audience and one note "The brief"; only the questions
  * left unanswered are notes.
  */
 export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF): MapDoc {
@@ -258,10 +268,13 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
       || label.startsWith(plainLabel(f).replace(/ container.*$/i, '').toLowerCase()));
   };
   const gone = new Set(doc.nodes.filter((n) => n.type === 'step' && isMeasure(n)).map((n) => n.id));
+  const answered = answeredOf(brief, scan.questions);
+  const heard = briefLines(brief).length > 0 || answered.length > 0;
   const nodes = doc.nodes.filter((n) => !gone.has(n.id)).map((n) => {
     if (n.type !== 'step') return n;
     const note = (n.data.note ?? '').trim();
-    return proofs.some((p) => note.startsWith(p)) || note.startsWith(PROPOSED) ? n : { ...n, data: { ...n.data, note: `${PROPOSED}${note || 'not on the site.'}` } };
+    if (proofs.some((p) => note.startsWith(p)) || note.startsWith(PROPOSED) || (heard && note.startsWith(SAID))) return n;
+    return { ...n, data: { ...n.data, note: note.startsWith(SAID) ? swapOrigin(note, 'proposed') : `${PROPOSED}${note || 'not on the site.'}` } };
   });
   // An arrow into removed cards is joined to the cards they led to, so the journey stays in one piece.
   const kept = doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target));
@@ -277,9 +290,8 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
       }
     }
   }
-  const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
+  const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${SAID.trim()}" is a step the person says exists, not seen on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
   // The brief is one amber note on top of the question column; a question answered there is no note of its own.
-  const answered = answeredOf(brief, scan.questions);
   const told = [...briefLines(brief), ...answered.map((q) => `${q} ${brief.answers[q].trim()}`)];
   const notes = questionNotes(nodes, [...(told.length ? [['The brief', ...told].join('\n')] : []), ...scan.questions.filter((q) => !answered.includes(q))]);
   if (told.length && notes.length) notes[0] = { ...notes[0], id: 'brief', data: { ...notes[0].data, color: 'amber' } };

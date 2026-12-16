@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Said, next to Found and Proposed:** on a map drawn from a website, a step you say exists (in the brief, or with **It exists** in its panel) is tagged Said, not Proposed, and has its own Display switch. (#57)
 - **No start screen before the map:** opening the app, or a share link, no longer shows the start screen (or the last map) for a second before the map it opens. (#56)
 - **A map opens readable:** never under 80% zoom, its first pieces against the left edge and the next ones in view; a card is the same at every zoom, its section line included. (#36)
 - **The score says what it measures:** the top bar reads "Structure 100 · 0/20 written". (#37)
