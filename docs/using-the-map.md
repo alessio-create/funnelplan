@@ -8,7 +8,7 @@ From left to right:
 
 - **The map's name.** Click it for the map menu (below). Double-click it to rename the map where it stands.
 - **The view switch:** **Plan** (`P`), **Map** (`M`), **Feed** (`F`) and **Simulate** (`S`).
-- **Health** (`O`): the structure score and how many steps are written ("Health 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
+- **Structure** (`O`): the Health check's score for how the map holds together (goal, arrows, decisions, opt-ins), and how many steps are written ("Structure 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
 - **Display:** always there.
   - **On the map:** switches that each show only when the map has something for them.
     - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
@@ -185,7 +185,7 @@ Send a crowd through the map. Dots travel along the arrows, each step lets a sha
 
 ## Health and the Overview
 
-Press `O` or click the Health pill. The Overview shows the goal and topic, a structure score, and **What to fix**:
+Press `O` or click the Structure pill. The Overview shows the goal and topic, a structure score, and **What to fix**:
 
 - no goal;
 - pieces nobody reaches;

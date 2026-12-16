@@ -1698,7 +1698,7 @@ function Editor() {
           <div className="bar-right">
             <button className={`health-pill${overviewOpen ? ' on' : ''}`} style={{ '--a': healthTone(health) } as React.CSSProperties}
               onClick={() => setOverviewOpen(!overviewOpen)} title={health.score === null ? "Overview (O)" : `Structure ${health.score} / 100 · Content ${health.content.written} of ${health.content.total} steps written (O)`}>
-              <Gauge size={15} /> {health.score === null ? 'Overview' : <>Health <b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
+              <Gauge size={15} /> {health.score === null ? 'Overview' : <>Structure <b>{health.score}</b>{health.content.total > 0 && <><span className="pill-sep">·</span><b className={`count${health.content.written === 0 ? ' none' : health.content.written === health.content.total ? ' all' : ''}`}>{health.content.written}/{health.content.total}</b><span className="pill-short"> written</span></>}</>}
             </button>
             {/* Always there: the Lines settings, and two switches that show only when the map has something for them (a site with pages to fold, posts planned on a channel). */}
             <Popover align="right" className="display-menu" label={<><Eye size={15} /> Display <ChevronDown size={13} /></>}>
