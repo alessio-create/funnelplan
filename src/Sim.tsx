@@ -204,7 +204,7 @@ function WhatIfChip({ whatIf, steps, onWhatIf }: { whatIf?: { id: string; rate: 
 const when = (at: number) => {
   const d = new Date(at), now = new Date();
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`;
+  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`;
 };
 
 /** The runs kept with this journey, newest first: what was run, what came out, the change from the run before; Replay and Forget. */

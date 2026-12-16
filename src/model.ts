@@ -136,6 +136,8 @@ export function monthDays(first: string): string[] {
   const inMonth = new Date(dateOf(first).getFullYear(), dateOf(first).getMonth() + 1, 0).getDate();
   return Array.from({ length: Math.ceil((lead + inMonth) / 7) * 7 }, (_, i) => addDays(first, i - lead));
 }
+/** A date every reader parses the same way, whatever the browser's language: "16 Dec 2026", or "16 Dec" without its year. */
+export const dateText = (day: string, year = true) => dateOf(day).toLocaleDateString('en-GB', year ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
 /** A day in two words, as the calendar and the cards say it: "Tue 16". */
 export const dayLabel = (day: string) => `${dateOf(day).toLocaleDateString('en-US', { weekday: 'short' })} ${dateOf(day).getDate()}`;
 /** A calendar in a few words: "12 posts · next Tue 16" (the first post from today on), "3 posts" when none is ahead, "No posts yet". */

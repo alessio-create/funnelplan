@@ -11,7 +11,7 @@ import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } 
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { originOf } from './fromSite.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, dateText, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -340,7 +340,7 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 export type PostRowData = { posts: Post[]; more: number; open: () => void };
 const PostRow = memo(function PostRow({ data }: NodeProps) {
   const { posts, more, open } = data as PostRowData;
-  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  const day = (d: string) => dateText(d, false);
   return (
     <div className="post-row" style={{ '--ph': `${POST.h}px`, '--pg': `${POST.gap}px`, '--pu': `${POST.up}px` } as CSSProperties}>
       {posts.map((p) => (
@@ -391,9 +391,10 @@ export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudg
           : { icon: ListFilter, action: 'Main pages', label: `Show only the main pages of ${b.name} on the map: its entry page, the pages an arrow touches and the ones marked to stay`, run: () => onFold?.(b.id, true) },
       };
     }),
+    // One card wide, the tab's button is its icon (its words are its tooltip): the name and the count always show whole, at every zoom.
     ...boxes.channels.map((b): Frame => (b.traffic === 'Organic'
-      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
-      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
+      ? { id: b.id, box: b, kind: 'traffic', name: 'Organic', count: channels(b.ids.length), icon: CalendarDays, action: b.w < TIGHT ? '' : 'Open calendar', label: 'Open the calendar of the organic channels', open: () => onCalendar(b.ids[0]) }
+      : { id: b.id, box: b, kind: 'traffic', name: 'Paid', count: channels(b.ids.length), icon: Banknote, action: b.w < TIGHT ? '' : 'Open budget', label: 'Open the budget of the paid channels', open: () => onBudget(b.ids) })),
   ];
   return (
     <>
@@ -406,7 +407,7 @@ export function Outlines({ nodes, folds = [], onFold, onSite, onCalendar, onBudg
             {name && <span className="site-outline-name">{name}</span>}
             <span className="num">{count}</span>
             {fold && <button onClick={fold.run} aria-label={fold.label} title={fold.label}><fold.icon size={12} /> {fold.action}</button>}
-            <button onClick={open} aria-label={label}><Icon size={12} /> {action}</button>
+            <button onClick={open} aria-label={label} title={action ? undefined : label}><Icon size={12} />{action && ` ${action}`}</button>
           </div>
         ))}
       </EdgeLabelRenderer>

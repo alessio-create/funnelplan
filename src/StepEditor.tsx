@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, EyeOff, Plus, RotateCcw, Square, X, Zap } from 'lucide-react';
 import { AiIcon } from './claudeMark.tsx';
 import {
-  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, noteLook, SECTION_TYPES, dayLabel, hasCalendar, hasSections, isoDay, isWritten, sitePages, stepText, takesContent, wordsOf,
+  BRIEF, FIELDS, KIND_WORDS, SECTION_NAMES, compact, noteLook, SECTION_TYPES, dateText, dayLabel, hasCalendar, hasSections, isoDay, isWritten, sitePages, stepText, takesContent, wordsOf,
   type AppEdge, type AppNode, type Brief, type Comment, type Section, type SectionType, type StepData, type StepNode,
 } from './model.ts';
 import { emailChain, notesOn } from './flow.ts';
@@ -62,6 +62,19 @@ export function ClaudeOff({ why, onOpen }: { why: string; onOpen: () => void }) 
       <AiIcon size={13} /><span>{why} The Claude buttons wait until it runs.</span>
       <button type="button" className="ghost small" onClick={onOpen}>Open the chat</button>
     </p>
+  );
+}
+
+/**
+ * A day field that reads "16 Dec 2026" in every browser (a date input writes the browser's own order, 12/16/2026 in US
+ * English). The input is the browser's, with its picker, which a click anywhere on it opens; only its text is drawn here.
+ */
+export function DateField({ value, onChange, empty = '', title }: { value: string; onChange: (day: string) => void; empty?: string; title?: string }) {
+  return (
+    <span className="date-field" title={title}>
+      <input type="date" min="2000-01-01" max="2199-12-31" value={value} onChange={(e) => onChange(e.target.value)} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* the picker is already open */ } }} />
+      <span className={value ? 'date-text' : 'date-text empty'} aria-hidden="true">{value ? dateText(value) : empty}</span>
+    </span>
   );
 }
 
@@ -518,7 +531,7 @@ const ago = (at: number) => {
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
 /** Comments on a piece: notes for yourself or your team, kept with the map. */

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A map opens readable:** never under 80% zoom, its first pieces against the left edge and the next ones in view; a card is the same at every zoom, its section line included. (#36)
+- **The score says what it measures:** the top bar reads "Structure 100 · 0/20 written". (#37)
+- **Frame tabs show whole:** a one-card Organic or Paid frame keeps its name and count, its button as an icon. (#38)
+- **On a phone:** Play no longer covers the day, the Plan's verdict takes two lines, the view tabs are 40px tall, and Export is in the bar. (#39)
+- **The view tabs stay put** when the score fills in. (#40)
+- **Dates read "16 Dec 2026"** in the Plan and the Calendar, whatever the browser's language. (#41)
+- **The Plan opens on its channels and their total;** the project's fields are at the end. (#42)
+- **The start screen has a main heading** for screen readers. (#43)
+
 ## 0.3.0 (2026-12-16)
 
 ### Start from a website

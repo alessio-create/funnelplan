@@ -8,7 +8,7 @@ From left to right:
 
 - **The map's name.** Click it for the map menu (below). Double-click it to rename the map where it stands.
 - **The view switch:** **Plan** (`P`), **Map** (`M`), **Feed** (`F`) and **Simulate** (`S`).
-- **Health** (`O`): the structure score and how many steps are written ("Health 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
+- **Structure** (`O`): the Health check's score for how the map holds together (goal, arrows, decisions, opt-ins), and how many steps are written ("Structure 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
 - **Display:** always there.
   - **On the map:** switches that each show only when the map has something for them.
     - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
@@ -55,15 +55,15 @@ It needs Funnelplan running on your computer: the site is read from there, and o
 
 ## Plan
 
-One page for what the project is and what it must reach.
+One page for what the plan says, and under it what it rests on. It opens on the channels and their total.
 
-- **The project:** what it is, the goal and how many people should get there in how many days, the topic, the audience, the niche, when the window starts, and the currency.
-- **Channels:** every channel that brings people in, one row each.
+- **Channels:** the total of every channel against your target first, then every channel that brings people in, one row each.
   - An **ad** gets a budget. A paid card on the map shows the budget for the plan's window ("€1,500 over 30 days"), and nothing until you type one.
   - An **organic channel** gets your followers. Its posts are the ones on its calendar inside the plan's window, unless you type a number: yours wins.
   - A **list** gets the people it reaches.
-  - Each row shows its views, its clicks, how many become leads, how many reach the goal and what each one costs, with the totals against your target.
+  - Each row shows its views, its clicks, how many become leads, how many reach the goal and what each one costs.
 - **Strategy:** write it yourself, or let Claude draft it from the plan's own numbers.
+- **The project:** what it is, the goal and how many people should get there in how many days, the topic, the audience, the niche, when the window starts, and the currency.
 
 Where you have no number of your own, a tag under each number opens the published figure it comes from, with its period, its region and its source page. Every other default is an example and says so in amber. Where nothing is published, the field stays empty. See [Where the numbers come from](how-it-works.md#where-the-numbers-come-from).
 
@@ -185,7 +185,7 @@ Send a crowd through the map. Dots travel along the arrows, each step lets a sha
 
 ## Health and the Overview
 
-Press `O` or click the Health pill. The Overview shows the goal and topic, a structure score, and **What to fix**:
+Press `O` or click the Structure pill. The Overview shows the goal and topic, a structure score, and **What to fix**:
 
 - no goal;
 - pieces nobody reaches;
