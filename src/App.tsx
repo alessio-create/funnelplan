@@ -2070,7 +2070,7 @@ function Editor() {
 
         {order.length === 0 && !busy && !chatShown && view !== 'feed' && (
           <div className="start-screen">
-            <h2>Map a customer journey</h2>
+            <h1>Map a customer journey</h1>
             <p>Each piece is a touchpoint people meet: an ad, a page, an email, a call. Connect them in order, write what each one says, then see how the journey converts.</p>
             <div className="start-choices">
               <button onClick={() => openTemplate('touch')}>
