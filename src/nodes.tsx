@@ -11,7 +11,7 @@ import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } 
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { originOf } from './fromSite.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, dateText, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -340,7 +340,7 @@ export const Note = memo(function Note({ id, data, selected, height }: NodeProps
 export type PostRowData = { posts: Post[]; more: number; open: () => void };
 const PostRow = memo(function PostRow({ data }: NodeProps) {
   const { posts, more, open } = data as PostRowData;
-  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  const day = (d: string) => dateText(d, false);
   return (
     <div className="post-row" style={{ '--ph': `${POST.h}px`, '--pg': `${POST.gap}px`, '--pu': `${POST.up}px` } as CSSProperties}>
       {posts.map((p) => (

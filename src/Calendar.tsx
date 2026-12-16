@@ -6,14 +6,14 @@ import {
 import { AiIcon } from './claudeMark.tsx';
 import { BarButton, BarSep, FloatBar } from './Bar.tsx';
 import {
-  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dayLabel, hasCalendar, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
+  COLORS, POST_FORMATS, POST_STATUSES, addDays, channelName, compact, dateOf, dateText, dayLabel, hasCalendar, isoDay, mergePosts, monthDays, planWindow, postsInWindow, trafficOf, validDay,
   type AppEdge, type AppNode, type MapDoc, type Plan, type Post, type PostFormat, type PostStatus, type StepData, type StepNode,
 } from './model.ts';
 import { reachOf, sourceOf } from './sim.ts';
 import { count } from './planText.ts';
 import { StudioError, parsePost, planPosts, writePost } from './studio.ts';
 import { KINDS, KindChip } from './nodes.tsx';
-import { AutoText, ClaudeOff, EditorContext, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, DateField, EditorContext, Preview, type Draft } from './StepEditor.tsx';
 import './calendar.css';
 
 const FORMATS: Record<PostFormat, { name: string; icon: LucideIcon }> = {
@@ -31,9 +31,9 @@ const LIMIT = 3;
 
 const monthOf = (day: string) => `${day.slice(0, 7)}-01`;
 const addMonths = (first: string, n: number) => { const d = dateOf(first); d.setMonth(d.getMonth() + n); return isoDay(d); };
-const monthName = (first: string) => dateOf(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-const longDay = (day: string) => dateOf(day).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
-const shortDay = (day: string) => dateOf(day).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+const monthName = (first: string) => dateOf(first).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+const longDay = (day: string) => dateOf(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+const shortDay = (day: string) => dateText(day, false);
 const newId = () => crypto.randomUUID().slice(0, 8);
 
 /** A post on the calendar: the post, the channel it is on, and whether it is only proposed (Claude's plan, not kept yet). */
@@ -301,7 +301,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
             <span className="spacer" />
             <div className="cal-win" title="The plan's window: the posts dated inside it are the ones the forecast counts">
               <label>Window from
-                <input type="date" value={win.start} min="2000-01-01" max="2199-12-31" onChange={(e) => { const start = validDay(e.target.value); if (start) onPlan({ ...plan, start }); }} />
+                <DateField value={win.start} onChange={(v) => { const start = validDay(v); if (start) onPlan({ ...plan, start }); }} />
               </label>
               <span className="mark">to {shortDay(win.last)}, {plan.days ?? 30} days</span>
               {plan.start && plan.start !== today
@@ -407,7 +407,7 @@ export function CalendarBoard({ step, all: openOnAll = false, nodes, edges, plan
                 onChange={(e) => patchPost(sel, { title: e.target.value.replace(/\n/g, ' ') })} />
               <div className="grid2">
                 <label className="se-field"><span>Day</span>
-                  <input type="date" value={selPost.date} min="2000-01-01" max="2199-12-31" onChange={(e) => { const date = validDay(e.target.value); if (date) { patchPost(sel, { date }); setFocus(date); if (!days.includes(date)) setMonth(monthOf(date)); } }} />
+                  <DateField value={selPost.date} onChange={(v) => { const date = validDay(v); if (date) { patchPost(sel, { date }); setFocus(date); if (!days.includes(date)) setMonth(monthOf(date)); } }} />
                 </label>
                 <label className="se-field"><span>Format</span>
                   <select value={selPost.format ?? ''} onChange={(e) => patchPost(sel, { format: (e.target.value || undefined) as PostFormat | undefined })}>

@@ -11,7 +11,7 @@ import { count, gapLine, listed, missingInputs, missingLine, money, shortBy, sho
 import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
-import { AutoText, ClaudeOff, EditorContext, Failed, Preview, type Draft } from './StepEditor.tsx';
+import { AutoText, ClaudeOff, DateField, EditorContext, Failed, Preview, type Draft } from './StepEditor.tsx';
 import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
@@ -195,7 +195,7 @@ export default function PlanView(p: Props) {
               </select>
             </label>
             <label className="c3"><span>Window starts</span>
-              <input type="date" min="2000-01-01" max="2199-12-31" value={plan.start ?? ''} title="Empty: the window opens today" onChange={(e) => set({ start: validDay(e.target.value) })} />
+              <DateField value={plan.start ?? ''} empty="Today" title="Empty: the window opens today" onChange={(v) => set({ start: validDay(v) })} />
             </label>
             <label className="c3"><span>Window (days)</span>
               <input type="number" min={1} max={365} value={plan.days ?? ''} placeholder="30" onChange={(e) => set({ days: num(e.target.value, 1, 365) })} />

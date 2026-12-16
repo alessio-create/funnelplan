@@ -728,6 +728,15 @@ a.pop-item { color: inherit; text-decoration: none; }
 }
 /* Small icon buttons: the icon gets the whole 24px (the small-button padding squeezed it to 6px). */
 .ghost.icon.small { padding: 0; justify-content: center; }
+/* A day field (StepEditor: DateField): the input keeps its box, picker and focus ring; its own text gives way to "16 Dec 2026". */
+.date-field { position: relative; display: block; min-width: 0; }
+.date-field > input { width: 100%; color: transparent !important; color-scheme: dark; }
+.date-field > .date-text { position: absolute; inset: 0 32px 0 0; display: flex; align-items: center; padding-left: var(--date-pad, 12px); overflow: hidden; white-space: nowrap; pointer-events: none; color: var(--text); }
+.plan .plan-fields .date-field { font-size: 13.5px; }
+.date-field > .date-text.empty { color: var(--muted); }
+.cal-board .cal-win .date-field { --date-pad: 9px; display: inline-block; font: 500 12px 'JetBrains Mono Variable', ui-monospace, monospace; }
+.cal-board .cal-win .date-field > input { width: 132px; } /* "16 Dec 2026" and the picker's icon */
+.cal-board .cal-detail .date-field { font: 12.5px 'JetBrains Mono Variable', ui-monospace, monospace; }
 /* A page's sections: on the card one quiet mono line, cut with an ellipsis; in the Feed a numbered list, in the panel one per line. */
 .card-sections { margin-top: 8px; display: flex; align-items: baseline; gap: 10px; font: 500 11px/1.5 'JetBrains Mono Variable', monospace; color: var(--muted); }
 .card-sections span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
