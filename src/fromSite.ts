@@ -21,15 +21,18 @@ export const tickedFirst = (fs: Finding[]) => fs.filter((f) => groupOf(f) !== 'm
 
 export const domainOf = (site: string) => new URL(site).hostname.replace(/^www\./, '');
 const tagManager = (u: URL) => (u.hostname === 'www.googletagmanager.com' ? u.searchParams.get('id') : null);
-/** Where a proof sits, in words: "the home page", "/contact", "the Tag Manager container GTM-ABC". */
+/** Where a proof sits, in words: "the home page", "/contact", "the Tag Manager container GTM-ABC", "the Google tag GT-ABC", "the script /assets/app.js". */
 export function placeOf(where: string, site: string): string {
   const u = new URL(where);
   const gtm = tagManager(u);
-  if (gtm) return `the Tag Manager container ${gtm}`;
+  if (gtm) return gtm.startsWith('GT-') ? `the Google tag ${gtm}` : `the Tag Manager container ${gtm}`;
+  if (/\.m?js$/i.test(u.pathname)) return `the script ${u.pathname}`;
   return pageKey(where) === pageKey(site) ? 'the home page' : `${u.pathname}${u.search}`;
 }
 /** "on the home page", "in the Tag Manager container GTM-ABC". */
-const seenAt = (f: Finding, site: string) => { const at = placeOf(f.where, site); return `${at.startsWith('the Tag') ? 'in' : 'on'} ${at}`; };
+const seenAt = (f: Finding, site: string) => { const at = placeOf(f.where, site); return `${/^the (?:Tag|Google tag|script) /.test(at) ? 'in' : 'on'} ${at}`; };
+/** What is measured, as a line: its label, and "after cookie consent" when its proof says it waits for it (it may never fire). */
+const measuredLabel = (f: Finding) => (/^[^:]*, loads after cookie consent/.test(f.proof) ? `${f.label}, after cookie consent` : f.label);
 /** A finding's proof in plain words, for its card: "Linked from /contact", "Found: Meta pixel on the home page". */
 export function proofLine(f: Finding, site: string): string {
   const how = f.proof.slice(0, f.proof.indexOf(':'));
@@ -107,8 +110,8 @@ export function siteMap(scan: Scan, picked: string[], whose: Whose): MapDoc {
   for (const f of ticked.filter((x) => groupOf(x) === 'measured')) {
     const key = /^https?:/.test(f.where) && !tagManager(new URL(f.where)) ? pageKey(f.where) : '';
     const on = [home, ...pages].find((n) => n.data.url && pageKey(n.data.url) === key) ?? captures.find((n) => ticked.some((c) => `cap-${c.id}` === n.id && pageKey(c.where) === key));
-    if (on) on.data.fires = [...(on.data.fires ?? []), short(f.label, 80)].slice(0, 8);
-    else loose.push(`${f.label} (${seenAt(f, scan.site)})`);
+    if (on) on.data.fires = [...(on.data.fires ?? []), short(measuredLabel(f), 80)].slice(0, 8);
+    else loose.push(`${measuredLabel(f)} (${seenAt(f, scan.site)})`);
   }
 
   const start = step('start', { kind: 'start', label: 'Start' });
@@ -171,7 +174,7 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): stri
     list(cards.map((f) => `${f.label} [${groupOf(f)}]. Proof: ${f.proof}. Card: "${proofLine(f, scan.site)}"`), 'nothing was ticked'),
     '',
     'Measured on the site (never a card: put each in "fires" of the step it was found on):',
-    list(measured.map((f) => `${f.label}, ${placeOf(f.where, scan.site)}`), 'nothing'),
+    list(measured.map((f) => `${measuredLabel(f)}, ${placeOf(f.where, scan.site)}`), 'nothing'),
     '',
     `The site's pages (a page card for one of these starts its description with "Found: <its path> on the site"):`,
     list(scan.pages.map((p) => `${new URL(p.url).pathname}${p.title ? ` "${p.title}"` : ''}${p.summary ? `: ${p.summary}` : ''}`), 'none listed'),

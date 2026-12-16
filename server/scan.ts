@@ -1,5 +1,5 @@
 // Start from a website: reads a public site's home page, its sitemap, a few pages that matter and its Tag Manager
-// containers, and returns what they prove (src/scan.ts). It runs on the person's own computer, so it refuses every
+// and Google tag containers, and returns what they prove (src/scan.ts). It runs on the person's own computer, so it refuses every
 // address on their own network: only public http and https sites are read.
 import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
@@ -8,7 +8,7 @@ import { rm } from 'node:fs/promises';
 import { BlockList, isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { detect, detectScript, limitsOf, mergeFindings, pageKey, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding, type Scan } from '../src/scan.ts';
+import { consentToolOf, detect, detectOwnScript, detectScript, limitsOf, ownScripts, mergeFindings, pageKey, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding, type Scan } from '../src/scan.ts';
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Lookup = (host: string) => Promise<{ address: string }[]>;
@@ -198,7 +198,7 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
   const picks = linked.filter((p) => pageKey(p.url) !== homeKey && worth(p) < WORTH.length).sort((a, b) => worth(a) - worth(b)).slice(0, MAX_READ);
   const titles = new Map<string, string>([[homeKey, titleOf(home.text)]]);
   const summaries = new Map<string, string>([[homeKey, summaryOf(home.text)]]);
-  const done: string[] = [], away = new Set<string>();
+  const done: string[] = [], away = new Set<string>(), texts: Got[] = [home];
   // ponytail: the pages that matter are opened in parallel, up to 5 browsers at once; one at a time if memory ever matters.
   for (const [i, g] of (await Promise.all(picks.map((p) => read(p.url).then(async (g) => ({ ...g, text: own(g.url) ? await shown(g) : g.text }), () => null)))).entries()) {
     if (!g) continue;
@@ -206,15 +206,27 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     if (!own(g.url)) { away.add(pageKey(picks[i].url)); continue; } // it sends people to another site: that site's tags are not this one's
     done.push(new URL(g.url).pathname);
     found.push(detect(g.text, g.url));
+    texts.push(g);
     titles.set(pageKey(g.url), titleOf(g.text));
     summaries.set(pageKey(g.url), summaryOf(g.text));
   }
 
-  // Tag Manager containers: the tags they load are read from the container itself.
-  const containers = mergeFindings(found).filter((f) => f.id.startsWith('gtm-')).slice(0, 3);
+  // Tag Manager and Google tag (GT-) containers: the tags they load are read from the container itself. A container held
+  // back for cookie consent holds back its tags too, and their proofs say so.
+  const containers = mergeFindings(found).filter((f) => /^(?:gtm|gtag)-/.test(f.id)).slice(0, 3);
   for (const c of containers) {
-    const url = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(c.id.slice(4))}`;
-    try { const g = await read(url); if (g.status < 400) found.push(detectScript(g.text, url)); else note(g); } catch { limits.push(`The Tag Manager container ${c.id.slice(4)} could not be read: the tags inside it are not known.`); }
+    const id = c.id.slice(c.id.indexOf('-') + 1);
+    const url = id.startsWith('GT-') ? `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}` : `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(id)}`;
+    const held = c.proof.slice(0, c.proof.indexOf(':')).match(/, loads after cookie consent.*/)?.[0] ?? '';
+    try { const g = await read(url); if (g.status < 400) found.push(detectScript(g.text, url, held)); else note(g); } catch { limits.push(`The container ${id} could not be read: the tags inside it are not known.`); }
+  }
+
+  // No Google Analytics seen yet: the site's own scripts on the pages read may add it themselves, often only after cookie
+  // consent. Each script once, those held back for consent first. ponytail: 3 at most; more if sites hide it deeper.
+  const scripts = mergeFindings(found).some((f) => f.id === 'ga4') ? [] : [...new Map(texts.flatMap((g) => ownScripts(g.text, g.url)
+    .map((x) => [x.url, { ...x, tool: consentToolOf(g.text) }] as const))).values()].sort((a, b) => Number(!!b.held) - Number(!!a.held)).slice(0, 3);
+  for (const x of scripts) {
+    try { const g = await read(x.url); if (g.status < 400 && own(g.url)) found.push(detectOwnScript(g.text, x.url, x.held, x.tool)); } catch { /* a script that cannot be read proves nothing */ }
   }
 
   const findings = mergeFindings(found);
@@ -226,7 +238,7 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     if (!pages.has(key) && !away.has(key)) pages.set(key, titles.get(key) || p.title || new URL(key).pathname);
   }
   limits.push(
-    `Read: the home page${done.length ? ` and ${done.length} more (${done.join(', ')})` : ''}${containers.length ? `, plus ${containers.length} Tag Manager container${containers.length > 1 ? 's' : ''}` : ''}. Tags only on other pages are not seen.`,
+    `Read: the home page${done.length ? ` and ${done.length} more (${done.join(', ')})` : ''}${containers.length ? `, plus the ${containers.map((c) => c.label.replace(/^Google Tag/, 'Tag')).join(', ')}` : ''}${scripts.length ? `, plus ${scripts.length} of the site's own scripts (to find Google Analytics added by its code)` : ''}. Tags only on other pages are not seen.`,
     'A tag on the site shows an account is connected, not that ads are running now or what they cost.',
   );
   return { site, findings, pages: [...pages].map(([url, title]) => (summaries.get(url) ? { url, title, summary: summaries.get(url) } : { url, title })), questions: questions(findings), limits };

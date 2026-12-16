@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { detect, detectScript, limitsOf, mergeFindings, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding } from './scan.ts';
+import { consentToolOf, detect, detectOwnScript, detectScript, limitsOf, mergeFindings, ownScripts, pagesOf, questions, sitemapPages, summaryOf, titleOf, type Finding } from './scan.ts';
 import { browserBin, scanSite } from '../server/scan.ts';
 
 const URL0 = 'https://shop.example/';
@@ -112,6 +112,101 @@ test('booking, chat, shop and payment', () => {
   assert.equal(one(a('https://buy.stripe.com/test_abc123'), 'stripe')?.kind, 'payment');
 });
 
+test('restaurant booking: OpenTable, Tock and Toast Tables, as links and as widgets', () => {
+  assert.deepEqual(ids(a('https://www.opentable.com/r/alinea&amp;utm_source=squarespace', 'Reserve')), ['opentable']);
+  assert.deepEqual(ids(a('https://www.opentable.co.uk/booking/experiences-availability?rid=25309&amp;restref=25309')), ['opentable']);
+  assert.deepEqual(ids(a('https://www.opentable.com/booking/restref/availability?lang=en-US&amp;rid=1')), ['opentable']);
+  assert.deepEqual(ids(a('https://www.opentable.com/red-owl-tavern-reservations-philadelphia')), ['opentable']);
+  const ot = one(src('//www.opentable.co.uk/widget/reservation/loader?rid=17206&amp;type=standard&amp;theme=standard'), 'opentable')!;
+  assert.deepEqual([ot.kind, ot.label, ot.proof], ['booking', 'OpenTable booking', 'script src: opentable.co.uk/widget/reservation/loader']);
+  assert.deepEqual(ids(js("document.write('<script src=\"//www.opentable.co.uk/widget/reservation/loader?rid=110892\"></scr'+'ipt>')")), ['opentable'], 'a widget written by a script');
+  assert.deepEqual(ids(a('https://www.exploretock.com/smyth/')), ['tock']);
+  assert.deepEqual(ids(js("!function(t,o,c,k){}(window,document,'script','https://www.exploretock.com/tock.js');tock('init', 'atomixnyc');")), ['tock']);
+  assert.deepEqual(ids(a('https://tables.toasttab.com/restaurants/259e6ee6-32f6-46c0-b6c2-7b41badc4d77/findTime', 'Book your table')), ['toast-tables']);
+  assert.equal(one(a('https://tables.toasttab.com/restaurants/79d7aa50-b4ba/joinWaitlist'), 'toast-tables')?.kind, 'booking');
+  assert.deepEqual(ids([
+    a('https://www.opentable.com/'), a('https://www.opentable.com/blog/best-restaurants'), a('https://www.opentable.com/restaurant-solutions/'),
+    a('https://www.exploretock.com/'), a('https://www.exploretock.com/join'), a('https://www.toasttab.com/soupleafhotpot/giftcards'),
+    a('https://pos.toasttab.com/products/toast-tables'), a('https://order.toasttab.com/egiftcards/alinea-group'),
+  ].join('') + '<body class="hide-opentable-icons opentable-style-dark"><p>Book on OpenTable or Tock</p></body>'), [],
+  'the tools\' own pages, gift cards, a theme\'s class names and words in the text are no booking');
+});
+
+test('X, Reddit and Pinterest ad tags, on the page or in a Tag Manager container', () => {
+  const x = one(js("!function(e,t,n,s,u,a){}(window,document,'script');twq('config','o1abc');") + src('https://static.ads-twitter.com/uwt.js'), 'x-pixel')!;
+  assert.deepEqual([x.kind, x.platform, x.proof], ['ad', 'x', 'script src: static.ads-twitter.com/uwt.js']);
+  assert.deepEqual(ids(js("twq('init','nz26p');")), ['x-pixel']);
+  assert.deepEqual(ids('<img src="https://analytics.twitter.com/i/adsct?txn_id=nz26p&amp;p_id=Twitter">'), ['x-pixel']);
+  const rd = one(js("!function(w,d){}(window,document);rdt('init','a2_ghsy2ahmw8m5');rdt('track','PageVisit');"), 'reddit-pixel')!;
+  assert.deepEqual([rd.kind, rd.platform, rd.proof], ['ad', 'reddit', "inline script: rdt('init','a2_ghsy2ahmw8m5"]);
+  assert.deepEqual(ids(src('https://www.redditstatic.com/ads/pixel.js')), ['reddit-pixel']);
+  const pin = one(js("!function(e){}('https://s.pinimg.com/ct/core.js');pintrk('load', '2612345678901');pintrk('page');"), 'pinterest-tag')!;
+  assert.deepEqual([pin.kind, pin.platform], ['ad', 'pinterest']);
+  assert.deepEqual(ids('<noscript><img src="https://ct.pinterest.com/v3/?event=init&amp;tid=2612345678901&amp;noscript=1"></noscript>'), ['pinterest-tag']);
+  assert.deepEqual(ids([
+    src('https://platform.twitter.com/widgets.js'), a('https://x.com/acme'), src('https://embed.reddit.com/widgets.js'), a('https://www.reddit.com/r/coffee/'),
+    src('https://assets.pinterest.com/js/pinit.js'), js("var twq = 'twq(\"config\")'; rdt = null; pintrk = undefined;"),
+  ].join('') + '<p>Follow us on X, Reddit and Pinterest: twq, rdt, pintrk</p>').filter((id) => /pixel|tag$/.test(id)), [],
+  'an embedded post, a follow or save button, a profile link and the names in plain words are no ad tag');
+  // In a container: X's and Pinterest's own tag types, and Reddit's template that loads its pixel.
+  const container = String.raw`{"function":"__twitter_website_tag","vtp_twitter_pixel_id":"nz26p"},{"function":"__pntr","vtp_tagId":"2620419864515"},"__cvt_41293929_110":{"inject_script":{"urls":["https:\/\/www.redditstatic.com\/ads\/pixel.js"]}}`;
+  assert.deepEqual(detectScript(container, 'https://www.googletagmanager.com/gtm.js?id=GTM-ABC123').map((f) => f.id), ['x-pixel', 'reddit-pixel', 'pinterest-tag']);
+});
+
+test('Google tag containers (GT-): from the script, the config and Shopify\'s Google channel, never a phone model', () => {
+  const kit = '<script id="google_gtagjs-js" src="https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5" async></script>' + js('gtag("config", "GT-TNFZ2NG5", {"googlesitekit_post_type":"page"});');
+  const gt = detect(kit, URL0).filter((f) => f.id.startsWith('gtag-'));
+  assert.deepEqual(gt.map((f) => [f.id, f.kind, f.label, f.proof]), [['gtag-GT-TNFZ2NG5', 'data', 'Google tag container GT-TNFZ2NG5', 'script src: googletagmanager.com/gtag/js?id=GT-TNFZ2NG5']]);
+  assert.deepEqual(ids(kit), ['gtag-GT-TNFZ2NG5'], 'a GT- tag is no GA4 tag by itself: what it holds is read from it');
+  const shopify = js(String.raw`{"configuration":"{\"config\":\"{\\\"google_tag_ids\\\":[\\\"G-SYQNFPFTHD\\\",\\\"AW-951449861\\\",\\\"GT-TQS64HXG\\\"]}\"}"},{"configuration":"{\"config\":\"{\\\"pixel_id\\\":\\\"GT-TBW8XFPT\\\"}\"}"}`);
+  assert.deepEqual(ids(shopify), ['google-ads', 'ga4', 'gtag-GT-TQS64HXG', 'gtag-GT-TBW8XFPT']);
+  assert.deepEqual(ids(js('var Samsung = "\\bSamsung\\b|SM-G950F|GT-19300|GT-B2100|GT-B5510"; x("GT-B2100");')), [], 'phone models are no tag');
+  // A Google tag's own file names its GA4 destination.
+  const file = '[{"function":"__ccd_ga_first","priority":12,"vtp_instanceDestinationId":"G-EEX80MK213","tag_id":21}]';
+  assert.deepEqual(detectScript(file, 'https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5').map((f) => [f.id, f.proof]), [['ga4', 'script file: "vtp_instanceDestinationId":"G-EEX80MK213']]);
+  assert.deepEqual(detectScript('{"vtp_instanceDestinationId":"MC-C43W8XZ93R"}', 'https://www.googletagmanager.com/gtag/js?id=GT-TBW8XFPT'), [], 'a Merchant Center destination is no analytics');
+});
+
+test('Google Analytics held back for cookie consent: said in the proof, with the consent tool', () => {
+  const cookiebot = src('https://consent.cookiebot.com/uc.js') + '<script type="text/plain" data-cookieconsent="statistics" async src="https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ9"></script>';
+  assert.equal(one(cookiebot, 'ga4')!.proof, 'script src, loads after cookie consent (Cookiebot): gtag/js?id=G-ABC123XYZ9');
+  const iubenda = '<script async src="//cdn.iubenda.com/cs/iubenda_cs.js"></script><script type="text/plain" class="_iub_cs_activate" data-iub-purposes="4">gtag(\'config\', \'G-ABC123XYZ9\');</script>';
+  assert.equal(one(iubenda, 'ga4')!.proof, "inline script, loads after cookie consent (iubenda): gtag('config', 'G-ABC123XYZ9");
+  // The tool named on the tag wins over the page's; with no tool known, the held-back script is still said to wait.
+  assert.match(one(src('https://cdn.cookielaw.org/scripttemplates/otSDKStub.js') + '<script type=text/plain data-cookieyes="cookieyes-analytics">gtag("config","G-ABC123XYZ9")</script>', 'ga4')!.proof, /^inline script, loads after cookie consent \(CookieYes\): /);
+  assert.match(one('<script type="text/plain" class="optanon-category-C0002" src="https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ9"></script>', 'ga4')!.proof, /^script src, loads after cookie consent \(OneTrust\): /);
+  assert.match(one('<script type="text/plain">gtag("config","G-ABC123XYZ9")</script>', 'ga4')!.proof, /^inline script, loads after cookie consent: /);
+  // A GA tag that runs is not said to wait, even with a consent tool on the page (it may run before any choice).
+  const runs = src('https://consent.cookiebot.com/uc.js') + '<script data-category="functional" async src="https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ9"></script>';
+  assert.equal(one(runs, 'ga4')!.proof, 'script src: gtag/js?id=G-ABC123XYZ9');
+  assert.equal(consentToolOf('<p>We compared Cookiebot, iubenda and Complianz.</p>'), undefined, 'a tool named in the text is none');
+  // complianz.io carries an iubenda widget too: the held-back tag's own marks (data-service, data-category) name Complianz.
+  assert.match(one(src('https://embeds.iubenda.com/widgets/86f5.js') + `<script type="text/plain" data-service="tiktok" data-category="marketing">ttq.load('C4ABCDEF123');</script>`, 'tiktok-pixel')!.proof,
+    /^inline script, loads after cookie consent \(Complianz\): /);
+  assert.equal(consentToolOf('<script id="cmplz-cookiebanner-js" src="/wp-content/plugins/complianz-gdpr/cookiebanner/js/complianz.min.js"></script>'), 'Complianz');
+});
+
+test('Google Analytics added by the site\'s own code: its id and Google\'s tag library in one file', () => {
+  const page = 'https://www.acme.example/';
+  const html = `<script type="module" src="/assets/index-BBZPxZYu.js"></script>${src('https://cdn.other.example/lib.js')}<script type="text/plain" class="optanon-category-2" src="/analytics/ga-main.js"></script>${src('/assets/index-BBZPxZYu.js')}`;
+  assert.deepEqual(ownScripts(html, page), [
+    { url: 'https://www.acme.example/analytics/ga-main.js', held: ', loads after cookie consent (OneTrust)' }, { url: 'https://www.acme.example/assets/index-BBZPxZYu.js', held: '' },
+  ], 'the site\'s own scripts, each once, the ones held back for consent first; another host\'s are not its own');
+  // A bundle that adds GA once the visitor accepts (alexissolutions.xyz does this).
+  const bundle = 'const Lc="G-Y83VHP2GQ5",Pc="1520518336632173",yp="cookie-consent";function jp(){window.gtag("config",Lc,{send_page_view:!1});const e=document.createElement("script");e.src="https://www.googletagmanager.com/gtag/js?id="+Lc}';
+  const url = `${page}assets/index-BBZPxZYu.js`;
+  assert.deepEqual(detectOwnScript(bundle, url), [{
+    id: 'ga4', kind: 'data', platform: 'googleanalytics', label: 'Google Analytics 4',
+    proof: 'script file, the site\'s own code, loads after cookie consent: "G-Y83VHP2GQ5" … googletagmanager.com/gtag/js', where: url, pages: [url],
+  }]);
+  assert.match(detectOwnScript(bundle, url, '', 'iubenda')[0].proof, /loads after cookie consent \(iubenda\): /);
+  assert.match(detectOwnScript(bundle, url, ', loads after cookie consent (OneTrust)')[0].proof, /^script file, the site's own code, loads after cookie consent \(OneTrust\): /, 'a file held back says so');
+  const noConsent = `const id="G-Y83VHP2GQ5";${' '.repeat(2100)}load("https://www.googletagmanager.com/gtag/js?id="+id);`;
+  assert.equal(detectOwnScript(noConsent, url)[0].proof, 'script file, the site\'s own code: "G-Y83VHP2GQ5" … googletagmanager.com/gtag/js', 'no word of consent near the id: not said to wait');
+  assert.deepEqual(detectOwnScript('const label="G-STRING1234";const help="Analytics after cookie consent";', url), [], 'an id-like word without Google\'s tag library proves nothing');
+  assert.deepEqual(detectOwnScript('load("https://www.googletagmanager.com/gtag/js?id="+window.cfg.ga)', url), [], 'the library without an id in the file proves nothing');
+});
+
 test('dedupe: one finding per channel, the first proof kept, every page listed', () => {
   const p1 = detect(a('https://instagram.com/acme') + a('https://instagram.com/acme_two'), 'https://shop.example/');
   assert.equal(p1.filter((f) => f.id === 'instagram').length, 1, 'once per page');
@@ -186,6 +281,48 @@ test('scanSite reads the home, the sitemap, the pages that matter and the Tag Ma
   assert.ok(!web.asked.includes('https://www.acme.example/blog/post-1'), 'a blog post is listed, not read');
   assert.ok(scan.questions.some((q) => /running now/.test(q)));
   assert.ok(scan.limits.some((l) => /Tag Manager container/.test(l)));
+});
+
+test('scanSite reads a Google tag container, a container held back for consent, and GA added by the site\'s own code', async () => {
+  const web = fakeWeb({
+    'https://kit.example/': `<title>Kit</title>${src('https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5')}${src('https://cdn.cookielaw.org/scripttemplates/otSDKStub.js')}` +
+      `<script type="text/plain" class="optanon-category-C0002">(function(w,d,s,l,i){})(window,document,'script','dataLayer','GTM-HELD1');</script>`,
+    'https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5': '{"function":"__ccd_ga_first","vtp_instanceDestinationId":"G-EEX80MK213"}',
+    'https://www.googletagmanager.com/gtm.js?id=GTM-HELD1': String.raw`"inject_script":{"urls":["https:\/\/www.redditstatic.com\/ads\/pixel.js"]}`,
+  });
+  const kit = await scanSite('https://kit.example/', web.fetchImpl, PUBLIC, null);
+  assert.deepEqual(kit.findings.map((f) => [f.id, f.proof, f.where]), [
+    ['gtm-GTM-HELD1', "inline script, loads after cookie consent (OneTrust): 'GTM-HELD1'", 'https://kit.example/'],
+    ['gtag-GT-TNFZ2NG5', 'script src: googletagmanager.com/gtag/js?id=GT-TNFZ2NG5', 'https://kit.example/'],
+    ['reddit-pixel', 'script file, loads after cookie consent (OneTrust): redditstatic.com/ads/pixel.js', 'https://www.googletagmanager.com/gtm.js?id=GTM-HELD1'],
+    ['ga4', 'script file: "vtp_instanceDestinationId":"G-EEX80MK213', 'https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5'],
+  ]);
+  assert.ok(kit.limits.some((l) => /plus the Tag Manager container GTM-HELD1, Google tag container GT-TNFZ2NG5\./.test(l)));
+  assert.ok(!web.asked.some((u) => u.endsWith('.js') && u.includes('kit.example')), 'GA was found: the site\'s own scripts are not read');
+
+  const spa = fakeWeb({
+    'https://app.example/': `<title>App</title><p>${'Words. '.repeat(60)}</p><script type="module" src="/assets/index-abc.js"></script>${src('https://cdn.other.example/x.js')}`,
+    'https://app.example/assets/index-abc.js': 'const Lc="G-Y83VHP2GQ5",yp="cookie-consent";function jp(){const e=document.createElement("script");e.src="https://www.googletagmanager.com/gtag/js?id="+Lc}',
+  });
+  const app = await scanSite('https://app.example/', spa.fetchImpl, PUBLIC, null);
+  assert.deepEqual(app.findings.map((f) => [f.id, f.proof, f.where]), [
+    ['ga4', 'script file, the site\'s own code, loads after cookie consent: "G-Y83VHP2GQ5" … googletagmanager.com/gtag/js', 'https://app.example/assets/index-abc.js'],
+  ]);
+  assert.ok(!spa.asked.includes('https://cdn.other.example/x.js'), 'another host\'s script is not the site\'s own code');
+  assert.ok(app.limits.some((l) => /plus 1 of the site's own scripts \(to find Google Analytics added by its code\)/.test(l)));
+  assert.ok(!app.questions.some((q) => /No Google Analytics/.test(q)));
+
+  // The script can be on another page read (IKEA's home is past 2 MB before it): held back there, it is read first.
+  const deep = fakeWeb({
+    'https://shop.example/': `<title>Shop</title><p>${'Words. '.repeat(60)}</p>${a('/contact', 'Contact')}${src('/js/theme.js')}`,
+    'https://shop.example/contact': `<title>Contact</title>${src('/js/theme.js')}<script defer src=/analytics/ga-main.js type=text/plain class=optanon-category-2 async></script>`,
+    'https://shop.example/analytics/ga-main.js': 'const ids={it:"G-S4EX53B760"};c.src=`https://www.googletagmanager.com/gtag/js?id=${e}&l=gaDataLayer`',
+  });
+  const shop = await scanSite('https://shop.example/', deep.fetchImpl, PUBLIC, null);
+  assert.deepEqual(shop.findings.map((f) => [f.id, f.proof, f.where]), [
+    ['ga4', 'script file, the site\'s own code, loads after cookie consent (OneTrust): "G-S4EX53B760" … googletagmanager.com/gtag/js', 'https://shop.example/analytics/ga-main.js'],
+  ]);
+  assert.equal(deep.asked.filter((u) => u.endsWith('theme.js')).length, 1, 'a script on two pages is read once');
 });
 
 test('scanSite leaves out a page that sends people to another site, and that site\'s tags', async () => {
