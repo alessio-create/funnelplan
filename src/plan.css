@@ -69,6 +69,9 @@
 .plan .plan-step { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 420px); gap: 12px 24px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .plan .plan-step-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-width: 0; min-height: 36px; }
 .plan .plan-step-name .chip { flex: none; }
+.plan .plan-turn + .plan-turn { margin-top: 18px; }
+.plan .plan-why { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.plan .plan-why > span:first-child { flex: 1 1 220px; min-width: 0; }
 .plan .plan-step-name .kind { flex: none; }
 .plan .plan-step-name .plan-open { max-width: calc(100% - 41px); }
 .plan .plan-step-name .leads-in { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.35 'JetBrains Mono Variable', ui-monospace, monospace; color: var(--muted); }

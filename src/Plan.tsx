@@ -12,7 +12,8 @@ import { platformOf } from './platforms.ts';
 import { freeSpot } from './flow.ts';
 import { StudioError, draftStrategy } from './studio.ts';
 import { AutoText, ClaudeOff, DateField, EditorContext, Failed, Preview, type Draft } from './StepEditor.tsx';
-import { KINDS, KindChip, PostsLine, cardText } from './nodes.tsx';
+import { KINDS, KindChip, PostsLine, PriorityPick, cardText } from './nodes.tsx';
+import { originOf } from './fromSite.ts';
 import { Out, RateDays, ReachFields } from './Reach.tsx';
 
 type Props = {
@@ -33,6 +34,9 @@ type Props = {
   claude: { ready: () => boolean; busy: boolean; setBusy: (on: boolean) => void; off: string | null; chat: () => void };
   doc: () => MapDoc;
 };
+
+/** The groups of "What to do first", in order: a proposal with no turn yet comes last. */
+const TURNS = [['now', 'Now'], ['next', 'Next'], ['later', 'Later'], ['', 'Not sorted yet']] as const;
 
 // The channels offered by "Add a channel": each becomes a step on the map, named by its channel (an organic one's posts go on its calendar).
 // label: the new step's title; a channel with no platform starts with its kind's name, as one added from the bar does.
@@ -161,6 +165,9 @@ export default function PlanView(p: Props) {
     examples > 0 && `${examples === 1 ? 'One step' : `${examples} steps`} after the click still ${examples === 1 ? 'uses' : 'use'} an example number (in amber below): replace ${examples === 1 ? 'it' : 'them'} with yours.`,
   ].filter((x): x is string => !!x);
   const totals = useRef<HTMLDivElement>(null);
+  // Claude's proposals on a map drawn from a website, in the order of the journey (steps off it last). The start and the goal are no task.
+  const at = (id: string) => { const i = p.order.indexOf(id); return i < 0 ? Infinity : i; };
+  const proposals = nodes.filter((n): n is StepNode => n.type === 'step' && n.data.kind !== 'start' && n.data.kind !== 'goal' && originOf(n.data.note) === 'proposed').sort((a, b) => at(a.id) - at(b.id));
 
   return (
     <div className="plan">
@@ -233,6 +240,36 @@ export default function PlanView(p: Props) {
             </select>
           </label>
         </section>
+
+        {proposals.length > 0 && (
+          <section aria-label="What to do first">
+            <h2 className="plan-h">What to do first</h2>
+            <p className="plan-note">Claude's proposals, by when to do them. Once one exists, click It exists on its card: it leaves this list.</p>
+            {TURNS.map(([turn, name]) => {
+              const rows = proposals.filter((n) => (n.data.priority ?? '') === turn);
+              return rows.length > 0 && (
+                <div key={turn || 'none'} className="plan-turn">
+                  <h3 className="plan-h">{name} · {rows.length}</h3>
+                  <ol className="plan-steps">
+                    {rows.map((n) => (
+                      <li key={n.id} className="plan-step" style={{ '--a': COLORS[n.data.color] } as React.CSSProperties}>
+                        <div className="plan-step-name">
+                          <KindChip kind={n.data.kind} emoji={n.data.emoji} />
+                          <button className="plan-open" onClick={() => p.onOpen(n.id)} title="Open this step on the Map">{title(n)}</button>
+                          <span className="kind">{KINDS[n.data.kind].name}</span>
+                        </div>
+                        <div className="plan-why">
+                          <span>{(n.data.note ?? '').replace(/^Proposed:\s*/, '')}</span>
+                          <PriorityPick value={n.data.priority} onPick={(priority) => p.onData(n.id, { priority })} />
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              );
+            })}
+          </section>
+        )}
 
         {rest.length > 0 && (
           <section aria-label="The rest of the journey">

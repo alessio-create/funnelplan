@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { siteMap, proofLine, tickedFirst, SITE_PAGES, pageName, strategyPrompt, markProposed, originOf, swapOrigin, keepBrief, readBrief, compareSites, NO_BRIEF, type Brief } from './fromSite.ts';
 import { notesOn, sizeOf } from './flow.ts';
 import { sanitize, type AppNode, type MapDoc, type StepNode } from './model.ts';
+import { toDoc } from './studio.ts';
 import type { Finding, Scan } from './scan.ts';
 
 const SITE = 'https://www.acme.example/';
@@ -332,4 +333,29 @@ test('the brief keeps up to two competitors per site', () => {
   assert.deepEqual(readBrief(storage, SITE, []).rivals, ['a.example', 'b.example']);
   store.set('sitemap-studio:brief:acme.example', '{"rivals":"a.example"}');
   assert.deepEqual(readBrief(storage, SITE, []).rivals, [], 'not a list: none');
+});
+
+// ---------- Proposals become a plan ----------
+test('the strategy prompt asks a priority for every proposal, within the time and budget when a brief says them', () => {
+  assert.match(strategyPrompt(SCAN, [], 'mine'), /Give every "Proposed:" step a "priority": "now" for the few to do first \(what the funnel cannot work without\), "next" for what follows, "later" for what can wait\. Every other step's priority is ""\./);
+  assert.match(strategyPrompt(SCAN, [], 'mine', BRIEF), /what the funnel cannot work without, within the time and budget given/);
+});
+
+test('a priority stays on a proposal only: a card that is found, or Said with a brief, keeps none', () => {
+  const st = (id: string, note: string): StepNode => ({ id, type: 'step', position: { x: 0, y: 0 }, data: { label: id, kind: 'email', color: 'gray', note, priority: 'now' } });
+  const drawn: MapDoc = { version: 1, name: 'x', nodes: [st('home', 'Found: the home page'), st('mail', 'Said: a welcome email goes out'), st('ads', 'Proposed: retarget visitors'), st('bare', 'An email after the form')], edges: [] };
+  const turn = (d: MapDoc) => Object.fromEntries(steps(d.nodes).map((n) => [n.id, n.data.priority]));
+  assert.deepEqual(turn(markProposed(drawn, SCAN, [], 'mine', BRIEF)), { home: undefined, mail: undefined, ads: 'now', bare: 'now' }, 'a card made a proposal keeps its turn');
+  assert.deepEqual(turn(markProposed(drawn, SCAN, [], 'mine')), { home: undefined, mail: 'now', ads: 'now', bare: 'now' }, 'no brief: Said is a proposal again, with its turn');
+});
+
+test('a priority comes from Claude and survives a save; anything else is dropped', () => {
+  const ai = (priority: string) => ({ name: 'm', description: '', edges: [], nodes: [{ id: 'a', label: 'Retarget', kind: 'ad' as const, description: 'Proposed: x', platform: '', sections: [], automatic: false, fires: [], priority }] });
+  const pr = (d: MapDoc) => (d.nodes[0] as StepNode).data.priority;
+  assert.equal(pr(toDoc(ai('next'), [])), 'next');
+  assert.equal(pr(toDoc(ai(''), [])), undefined);
+  assert.equal(pr(toDoc(ai('soon'), [])), undefined);
+  const saved = (priority: unknown) => pr(sanitize({ version: 1, name: 'm', nodes: [{ id: 'a', type: 'step', position: { x: 0, y: 0 }, data: { label: 'a', kind: 'ad', color: 'gray', priority } }], edges: [] })!);
+  assert.equal(saved('later'), 'later');
+  assert.equal(saved('urgent'), undefined);
 });

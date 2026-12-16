@@ -11,7 +11,7 @@ import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } 
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { originOf, type Origin } from './fromSite.ts';
-import { COLORS, UTILITY_NAMES, capturesLead, dateText, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type StepData, type StepNode } from './model.ts';
+import { COLORS, UTILITY_NAMES, capturesLead, dateText, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type Priority, type StepData, type StepNode, PRIORITIES } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
 export const KINDS: Record<Kind, { name: string; icon: LucideIcon }> = {
@@ -171,6 +171,17 @@ function Handles({ id }: { id: string }) {
 }
 
 /** The piece's mark: its emoji, else the touchpoint icon. */
+/** A proposal's turn in the plan: Now, Next or Later. The one that is on, clicked again, clears it. */
+export function PriorityPick({ value, onPick }: { value?: Priority; onPick: (p: Priority | undefined) => void }) {
+  return (
+    <span className="seg priority" role="radiogroup" aria-label="When to do it">
+      {PRIORITIES.map((p) => (
+        <button key={p} type="button" role="radio" aria-checked={value === p} className={value === p ? 'on' : ''} onClick={() => onPick(value === p ? undefined : p)}>{p[0].toUpperCase() + p.slice(1)}</button>
+      ))}
+    </span>
+  );
+}
+
 export function KindChip({ kind, emoji, size = 15 }: { kind: Kind; emoji?: string; size?: number }) {
   const Icon = KINDS[kind].icon;
   return <span className="chip">{emoji ? <span className="emoji">{emoji}</span> : <Icon size={size} strokeWidth={1.9} />}</span>;
@@ -231,7 +242,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
           <div className="card-title">
             <span>{says.title || 'Untitled'}</span>
           </div>
-          <div className="card-kind">{origin && <span className={`origin ${origin}`} title={ORIGIN_TAG[origin][1]}>{ORIGIN_TAG[origin][0]}</span>}{says.kind}</div>
+          <div className="card-kind">{origin && <span className={`origin ${origin}`} title={ORIGIN_TAG[origin][1]}>{ORIGIN_TAG[origin][0]}{origin === 'proposed' && data.priority ? ` · ${data.priority}` : ''}</span>}{says.kind}</div>
         </div>
         {n !== undefined && <span className="num tag" title="Its place in the order people meet the pieces, counting from the start">{pad(n)}</span>}
       </div>
