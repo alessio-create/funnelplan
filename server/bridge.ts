@@ -75,12 +75,16 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
   if (req.url.startsWith('/api/map')) {
     res.setHeader('content-type', 'application/json');
     res.setHeader('cache-control', 'no-store');
-    if (req.method === 'GET') return res.end(JSON.stringify(readStore()));
+    if (req.method === 'GET') {
+      try { return res.end(JSON.stringify(readStore())); } catch (e) { res.statusCode = 500; return res.end(JSON.stringify({ error: (e as Error).message })); }
+    }
     if (req.method === 'PUT') {
       return readBody(req, res, (body) => {
         let input: { doc?: unknown; baseRev?: unknown };
         try { input = JSON.parse(body); } catch { res.statusCode = 400; return res.end('{}'); }
-        const cur = readStore();
+        if (!input || typeof input !== 'object') { res.statusCode = 400; return res.end('{}'); }
+        let cur;
+        try { cur = readStore(); } catch (e) { res.statusCode = 500; return res.end(JSON.stringify({ error: (e as Error).message })); }
         // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
         if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) {
           res.statusCode = 409;
@@ -105,7 +109,7 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
     return readBody(req, res, async (body) => {
       let input: { system?: unknown; prompt?: unknown; schema?: unknown };
       try { input = JSON.parse(body); } catch { res.statusCode = 400; return res.end('Bad request'); }
-      if (typeof input.system !== 'string' || typeof input.prompt !== 'string') { res.statusCode = 400; return res.end('Bad request'); }
+      if (!input || typeof input !== 'object' || typeof input.system !== 'string' || typeof input.prompt !== 'string') { res.statusCode = 400; return res.end('Bad request'); }
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
       const stop = new AbortController();
       res.on('close', () => { if (!res.writableEnded) stop.abort(); });
