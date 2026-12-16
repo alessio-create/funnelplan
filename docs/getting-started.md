@@ -3,7 +3,7 @@
 ## What you need
 
 - **[Node.js](https://nodejs.org) 22.18 or later, and npm.** The MCP server and the tests run TypeScript directly, which needs this version. Check with `node --version`.
-- **For the Claude features only: [Claude Code](https://code.claude.com/docs/en/overview)**, installed and signed in. Run `claude` once in a terminal and sign in. Plan, Map, Feed, Simulate, Health, share links and every export work without it.
+- **For the Claude features only: [Claude Code](https://code.claude.com/docs/en/overview)**, installed and signed in. Run `claude` once in a terminal and sign in. Plan, Map, Feed, Simulate, Overview, share links and every export work without it.
 
 ## Run the app
 
@@ -32,7 +32,7 @@ From there:
 1. In **Plan** (`P`), set the goal, how many people should reach it in how many days, the topic and the audience, then add the channels that bring people in.
 2. On the **Map** (`M`), add the steps people meet, in order. Point at a card and click the "+" on its side, or press `A` with the card selected.
 3. In the **Feed** (`F`), write each step: the email, the ad, the page's sections.
-4. Open **Health** (`O`) for what to fix, and run **Simulate** (`S`) to see where people drop out.
+4. Open the **Overview** (`O`, the Structure score in the top bar) for what to fix, and run **Simulate** (`S`) to see where people drop out.
 
 Every view and shortcut is in [Using the map](using-the-map.md).
 

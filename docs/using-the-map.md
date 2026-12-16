@@ -8,7 +8,7 @@ From left to right:
 
 - **The map's name.** Click it for the map menu (below). Double-click it to rename the map where it stands.
 - **The view switch:** **Plan** (`P`), **Map** (`M`), **Feed** (`F`) and **Simulate** (`S`).
-- **Structure** (`O`): the Health check's score for how the map holds together (goal, arrows, decisions, opt-ins), and how many steps are written ("Structure 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
+- **Structure** (`O`): the score for how the map holds together (goal, arrows, decisions, opt-ins), and how many steps are written ("Structure 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
 - **Display:** always there.
   - **On the map:** switches that each show only when the map has something for them.
     - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
@@ -57,12 +57,15 @@ When you wrote a brief (what you say about the business, or your answers to what
 
 On a map drawn from a website, a card shows a small tag before its kind: **Found** (solid outline) when its description starts with its proof ("Found:", "Linked from"), **Said** (solid outline, muted words) when it starts with "Said:", **Proposed** (dashed) when it starts with "Proposed:". The card hides the words "Said:" and "Proposed:", since the tag says it; the panel shows the full text. When you know a proposed step already exists, click **It exists** at the top of its panel: it becomes Said. **Back to proposed**, on a Said step, does the reverse, and undo works on both. To accept a proposal as part of the plan, delete "Proposed:" from the start of the card's description: its tag goes away. The Display menu's **Found on the site**, **Said by you** and **Proposed** switches fade one group or another.
 
+**What to do first.** Claude gives every proposal a turn: **now** for the few steps the funnel cannot work without (within the time and budget of your brief), **next** for what follows, **later** for what can wait. The tag on the card says it ("Proposed · now"). To change it, open the card: under its top bar, **When to do it** has Now, Next and Later; click the one that is on to clear it. The Plan lists every proposal under **What to do first**, grouped by turn in the order of the journey, with its reason and the same three buttons. Once a step exists, click **It exists**: it leaves the list. A card that is found or Said has no turn.
+
 It needs Funnelplan running on your computer: the site is read from there, and only public websites (nothing on your own network).
 
 ## Plan
 
 One page for what the plan says, and under it what it rests on. It opens on the channels and their total.
 
+- **What to do first**, under the channels: on a map drawn from a website, Claude's proposals by turn (Now, Next, Later, then those not sorted yet), each with why and its turn to change. Only when the map has proposals.
 - **Channels:** the total of every channel against your target first, then every channel that brings people in, one row each.
   - An **ad** gets a budget. A paid card on the map shows the budget for the plan's window ("€1,500 over 30 days"), and nothing until you type one.
   - An **organic channel** gets your followers. Its posts are the ones on its calendar inside the plan's window, unless you type a number: yours wins.
@@ -189,7 +192,7 @@ Send a crowd through the map. Dots travel along the arrows, each step lets a sha
 - **What if:** change one step's share for one run, and the result says how it compares with the map's own numbers.
 - A run that converts no one names the furthest step anyone reached.
 
-## Health and the Overview
+## The Overview and its Structure score
 
 Press `O` or click the Structure pill. The Overview shows the goal and topic, a structure score, and **What to fix**:
 

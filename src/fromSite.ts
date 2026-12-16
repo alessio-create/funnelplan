@@ -283,6 +283,7 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief
       ? `- Add the steps this competitor likely runs but the site does not prove, and the gaps the person could use, each one "${PROPOSED}…".`
       : `- Add the missing steps of a full funnel for this business, from the first touch to the goal, each one "${PROPOSED}…".`,
     '- Never invent numbers, prices, results, testimonials or names of people. Where a step needs one, say what to find out.',
+    `- Give every "${PROPOSED.trim()}" step a "priority": "now" for the few to do first (what the funnel cannot work without${told ? ', within the time and budget given' : ''}), "next" for what follows, "later" for what can wait. Every other step's priority is "".`,
     ...(told ? [
       '- Every proposal must fit the goal, offer, audience, ad budget and time the person gave. No ad budget given: propose no paid channel, unless the person says they run or want one. Little time each week: fewer steps, and automated ones.',
       '- Use only the numbers the person gave; invent no other.',
@@ -322,8 +323,11 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
   const nodes = doc.nodes.filter((n) => !gone.has(n.id)).map((n) => {
     if (n.type !== 'step') return n;
     const note = (n.data.note ?? '').trim();
-    if (proofs.some((p) => note.startsWith(p)) || note.startsWith(PROPOSED) || (heard && note.startsWith(SAID))) return n;
-    return { ...n, data: { ...n.data, note: note.startsWith(SAID) ? swapOrigin(note, 'proposed') : `${PROPOSED}${note || 'not on the site.'}` } };
+    const kept = proofs.some((p) => note.startsWith(p)) || note.startsWith(PROPOSED) || (heard && note.startsWith(SAID));
+    const data = kept ? n.data : { ...n.data, note: note.startsWith(SAID) ? swapOrigin(note, 'proposed') : `${PROPOSED}${note || 'not on the site.'}` };
+    // A priority belongs to a proposal: a card that stays Found or Said keeps none.
+    if (data.priority && originOf(data.note) !== 'proposed') return { ...n, data: { ...data, priority: undefined } };
+    return data === n.data ? n : { ...n, data };
   });
   // An arrow into removed cards is joined to the cards they led to, so the journey stays in one piece.
   const kept = doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target));

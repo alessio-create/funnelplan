@@ -16,7 +16,7 @@ Funnelplan has three parts: the app in your browser, a small local server next t
 
 ## The app
 
-A React page (React Flow for the canvas, dagre for Arrange). Everything you see, the Plan, the Health check, the simulation and the exports, is worked out in your browser. Fonts and icons are bundled into the app.
+A React page (React Flow for the canvas, dagre for Arrange). Everything you see, the Plan, the Structure check, the simulation and the exports, is worked out in your browser. Fonts and icons are bundled into the app.
 
 ## The local server
 
@@ -73,7 +73,7 @@ The 19 tools:
 | `disconnect` | Removes the arrow between two pieces |
 | `remove` | Deletes a piece and its arrows |
 | `arrange` | Lays the whole map out again, left to right or top to bottom |
-| `check_map` | Runs the Health check |
+| `check_map` | Runs the Structure check (the Overview) |
 | `get_site` | Reads the website a page or form card belongs to |
 | `plan_site` | Plans that website's pages and sections |
 | `list_library` | Lists the library of project types, industries and page kinds |

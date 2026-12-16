@@ -21,9 +21,9 @@ Funnelplan turns a customer journey into a map you can plan, write, check and si
 </div>
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A short tour of Funnelplan: the map, the Feed, the Plan and Simulate" width="100%">
+  <img src="docs/images/demo.gif" alt="A short tour of Funnelplan: read calendly.com, Claude draws the funnel with Found and Proposed steps, a Google Ads budget in the Plan with its source, and Simulate" width="100%">
 </p>
-<p align="center"><sub>A short tour: build the journey on the map, write it in the Feed, plan it, and simulate it.</sub></p>
+<p align="center"><sub>A short tour: read a website, let Claude draw the funnel, give a channel a budget, and simulate it.</sub></p>
 
 ## Why Funnelplan?
 
@@ -34,7 +34,7 @@ In Funnelplan the map has an order, every step holds its real words, and the app
 - **Start from what is live:** read your own site or a competitor's, and the map starts from what its pages prove, each finding with its proof.
 - **Plan first:** set the goal, the budget per channel and the posts, and see how many people should get there and what each one costs.
 - **Write in place:** every email, ad, post and page section is written on its step, by you or by Claude.
-- **Check it:** Health finds dead ends, missing answers and emails that reach people who never opted in. Simulate shows where people drop out.
+- **Check it:** the Overview (`O`) scores the structure and finds dead ends, missing answers and emails that reach people who never opted in. Simulate shows where people drop out.
 - **Build once:** Copy as prompt sends the pages, in order, with their sections and copy, to Lovable, v0, Bolt or Cursor.
 
 ## Features
@@ -91,7 +91,7 @@ The same map as an outline, in the order a person meets each piece. Pick a row a
 </td>
 <td valign="top">
 
-**Health and leads**<br>
+**Structure and leads**<br>
 A structure score and a list of what to fix: no goal, pieces nobody reaches, dead ends, decisions missing a Yes or a No, and an email, message or call people reach without leaving their contact.
 
 </td>
@@ -139,6 +139,16 @@ Plus a keyboard for everything (press `?` in the app), "What fires here" on each
 ## See it in action
 
 <table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/scan.png" alt="Start from a website: what calendly.com proves, each finding with its link and the pages it was seen on">
+<p><b>Start from a website.</b> What a site proves, each finding with its proof.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/found.png" alt="A map drawn from calendly.com: cards tagged Found where the site proves them and Proposed where Claude added them">
+<p><b>Found and Proposed.</b> Each card says whether the site proves it or Claude added it.</p>
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/map.png" alt="A journey map with channels, pages, emails and a goal joined by metro-style lines">
@@ -225,7 +235,7 @@ Start a new Claude Code session afterwards. The skills work on the map the app h
 
 | | A static build (`npm run build`) | On your computer (`npm run dev`) |
 |---|---|---|
-| Plan, Map, Feed, Simulate, Health | yes | yes |
+| Plan, Map, Feed, Simulate, Overview | yes | yes |
 | Share links, Copy as prompt, PNG / SVG / JSON export | yes | yes |
 | Claude draws, edits and writes | no | yes |
 | Live sync with Claude Code (MCP) | no | yes |
@@ -278,7 +288,7 @@ More in [Privacy and security](docs/privacy-and-security.md) and [Is it safe to 
 <details>
 <summary><b>Do I need Claude to use it?</b></summary>
 
-No. Plan, Map, Feed, Simulate, Health, share links and every export work without it. Claude draws, edits and writes only when Claude Code is installed and signed in on the same computer.
+No. Plan, Map, Feed, Simulate, Overview, share links and every export work without it. Claude draws, edits and writes only when Claude Code is installed and signed in on the same computer.
 </details>
 
 <details>

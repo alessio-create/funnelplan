@@ -67,7 +67,7 @@ function describe(doc: MapDoc) {
     // Every page of a site is a card: say whose home this is, or which site it belongs to.
     const site = sitePages(doc.nodes, id);
     const where = site.length < 2 ? '' : site[0].node.id === id ? `, home of a website of ${site.length} pages (get_site)` : `, a page of the website "${site[0].node.data.label}" [${site[0].node.id}]`;
-    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${hasCalendar(d.kind) ? `, a channel (organic) with ${postsOf(d).length} posts on its calendar` : trafficOf(d.kind) ? ', a channel (paid): a budget, no calendar' : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
+    return `${String(i + 1).padStart(2, '0')}. [${id}] ${d.kind}${p ? ` on ${p.name}` : ''}: ${d.label}${d.note ? ` (${d.note})` : ''}${words ? `, ${words} words written` : ', no content yet'}${d.comments?.length ? `, ${d.comments.length} comments` : ''}${d.url ? `, live at ${d.url}` : ''}${d.todo?.length ? `, ${d.todo.length} instructions` : ''}${d.fires?.length ? `, fires: ${d.fires.join('; ')}` : ''}${d.priority ? `, priority ${d.priority}` : ''}${hasCalendar(d.kind) ? `, a channel (organic) with ${postsOf(d).length} posts on its calendar` : trafficOf(d.kind) ? ', a channel (paid): a budget, no calendar' : ''}${capturesLead(n) ? ', people leave their contact here (leads in)' : needsLead(n) && d.lead ? ', goes to a list the person owns' : ''}${where}`;
   });
   const name = (id: string) => (byId.get(id)?.data as { label?: string })?.label ?? id;
   const fold = foldNote(doc.nodes, doc.edges); // a folded site draws only its main pages in the app: said, so nobody takes the others for missing
@@ -178,6 +178,7 @@ server.registerTool('update_step', {
     sections: z.array(sectionSpec).optional().describe('For a page or form: its sections, top to bottom; [] removes them'),
     url: z.string().url().optional().describe('For a page or form: its live address, shown embedded in the app'),
     todo: z.array(z.string()).optional().describe('How to carry the step out: three short instructions; [] removes them'),
+    priority: z.enum(['now', 'next', 'later', '']).optional().describe('A proposal\'s turn in the plan (a card whose description starts with "Proposed: "): now, next or later; "" removes it'),
     fires: z.array(z.string().max(80)).max(8).optional().describe('What is tracked or triggered when someone gets here, one short line each, such as "Meta Pixel: Lead", "Google Ads: conversion", "CRM: save the contact", "Email sequence starts"; [] removes them'),
     lead: z.boolean().optional().describe('Whether people leave their contact here and become leads. Leave it out for the default: yes for a form, a booking, a payment, a page with a form section and a thank-you page, no for the rest. Only a lead can get an email, a message or a call. On an email, a message or a call, true says it goes to a list the person already owns (cold outreach): only when they said so'),
     reach: z.object({
@@ -190,7 +191,7 @@ server.registerTool('update_step', {
     }).optional().describe('For an ad, posts, content, an email, a message, a community or a call: the numbers it brings people in with. The numbers given replace the ones there; {} removes them all. Never put a number the person did not give you: an empty one uses a published benchmark where there is one'),
     posts: z.array(postSpec).max(400).optional().describe('For an organic channel (a social or content step): its whole editorial calendar, replacing the posts there; [] removes them all. Each new post needs its date and title. A paid channel (an ad step) has no calendar: it is refused'),
   }),
-}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, lead, reach, posts }) => edit((doc) => {
+}, async ({ id, label, description, kind, platform, color, sections, url, todo, fires, lead, reach, posts, priority }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n) return `No piece with id "${id}".`;
   if (n.type === 'decision') { if (label) n.data.label = label; return { doc, note: 'Decision updated.' }; }
@@ -198,7 +199,7 @@ server.registerTool('update_step', {
   if (platform && platform !== 'none' && !platformById(platform)) return `Unknown platform "${platform}". Known: ${platformIds.join(', ')}.`;
   if (kind) n.data.kind = kind; // first: whether the step has a calendar depends on it
   if (posts) { const laid = layPosts(doc, id, posts, true); if (typeof laid === 'string') return laid; }
-  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(lead !== undefined && { lead }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
+  Object.assign(n.data, { ...(label && { label }), ...(description !== undefined && { note: description || undefined }), ...(kind && { kind }), ...(platform && { platform }), ...(color && { color }), ...(sections && { sections: sections.length ? toSections(sections) : undefined }), ...(url && { url }), ...(todo && { todo: todo.length ? todo : undefined }), ...(fires && { fires: fires.length ? fires : undefined }), ...(lead !== undefined && { lead }), ...(priority !== undefined && { priority: priority || undefined }), ...(reach && { reach: Object.keys(reach).length ? { ...n.data.reach, ...reach } : undefined }) });
   return { doc, note: `Updated "${n.data.label}".` };
 }));
 
