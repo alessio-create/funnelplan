@@ -70,7 +70,7 @@ export function questionNotes(nodes: AppNode[], questions: string[]): NoteNode[]
   let y = Math.min(...boxes.map((b) => b.y));
   return questions.map((text, i) => {
     // ponytail: about 26 letters a line at 240px; a note grows to show all its words, so a high guess only leaves air.
-    const height = 56 + Math.ceil(text.length / 26) * 20;
+    const height = 56 + text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0) * 20;
     const n: NoteNode = { id: `q${i + 1}`, type: 'note', position: { x: right, y }, width: 240, height, data: { text, color: 'sky' } };
     y += height + 24;
     return n;
@@ -158,18 +158,56 @@ export const originOf = (note?: string): Origin | undefined =>
 /** A proof line without its "(seen on n pages)": what a card's description must start with to count as found. */
 const proofStart = (f: Finding, site: string) => proofLine(f, site).replace(/ \(seen on \d+ pages\)$/, '');
 
-/** The request for "Draw a strategy with Claude": everything the scan proves, the ticked findings with their proof, and the rules. */
-export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): string {
+/**
+ * The brief: what the person says about the business, which no website proves. For a competitor's site it is about the
+ * person's own business. answers: each scan question (its exact text) to the answer. An empty string is "not said".
+ */
+export type Brief = { goal: string; offer: string; audience: string; budget: string; time: string; answers: Record<string, string> };
+export const NO_BRIEF: Brief = { goal: '', offer: '', audience: '', budget: '', time: '', answers: {} };
+/** The brief's fields in order: key, label in the dialog, its hint, and its name on a line of the prompt and the note. */
+export const BRIEF_FIELDS = [
+  ['goal', 'Goal', 'What should this funnel get? e.g. booked calls, sales', 'Goal'],
+  ['offer', 'What you sell and its price', 'The offer, and what it costs', 'Offer and price'],
+  ['audience', 'Who it is for', 'The people who buy it', 'Audience'],
+  ['budget', 'Ad budget per month', 'What you can spend on ads, or none', 'Ad budget per month'],
+  ['time', 'Time each week', 'The hours you can give it', 'Time each week'],
+] as const;
+/** "Goal: booked calls", one per field said. */
+export const briefLines = (b: Brief) => BRIEF_FIELDS.filter(([k]) => b[k].trim()).map(([k, , , name]) => `${name}: ${b[k].trim()}`);
+/** The questions answered, in the scan's order. */
+const answeredOf = (b: Brief, questions: string[]) => questions.filter((q) => b.answers[q]?.trim());
+
+/** Where a brief is kept in this browser, per site: its domain. */
+export const briefKey = (site: string) => `sitemap-studio:brief:${domainOf(site)}`;
+/** The brief kept for a site, for its scan's questions: an answer is kept only for a question asked again. Nothing kept, or broken: empty. */
+export function readBrief(store: Pick<Storage, 'getItem'>, site: string, questions: string[]): Brief {
+  let o: Partial<Brief> = {};
+  try { o = JSON.parse(store.getItem(briefKey(site)) ?? '{}') ?? {}; } catch { /* broken: start empty */ }
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  const answers = Object.fromEntries(questions.filter((q) => text(o.answers?.[q])).map((q) => [q, text(o.answers![q])]));
+  return { goal: text(o.goal), offer: text(o.offer), audience: text(o.audience), budget: text(o.budget), time: text(o.time), answers };
+}
+export const keepBrief = (store: Pick<Storage, 'setItem'>, site: string, b: Brief) => store.setItem(briefKey(site), JSON.stringify(b));
+
+/** The request for "Draw a strategy with Claude": everything the scan proves, the ticked findings with their proof, what the person says, and the rules. */
+export function strategyPrompt(scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF): string {
   const ticked = scan.findings.filter((f) => picked.includes(f.id));
   const cards =ticked.filter((f) => groupOf(f) !== 'measured');
   const measured = ticked.filter((f) => groupOf(f) === 'measured');
   const list = (xs: string[], none: string) => (xs.length ? xs.map((x) => `- ${x}`).join('\n') : `- ${none}`);
+  const said = briefLines(brief), answered = answeredOf(brief, scan.questions);
+  const told = said.length > 0 || answered.length > 0;
   return [
     whose === 'competitor'
       ? `Draw the funnel strategy of a competitor, ${scan.site}, from what its own website proves: what they appear to run, and the gaps the person could use against them.`
       : `Draw a full funnel strategy for ${scan.site}, the person's own business, from what its website proves: from the first touch to the goal.`,
     `Name the map "${strategyName(scan, whose)}". Write in the language of the site's pages.`,
     '',
+    ...(said.length ? [
+      `What the person says about ${whose === 'competitor' ? 'their own business, the one competing with this site' : 'the business'} (build on it; never contradict it; a field left empty is unknown, never guess it):`,
+      list(said, ''), '',
+    ] : []),
+    ...(answered.length ? ['Answers to what the site cannot show (from the person):', list(answered.map((q) => `${q} Answer: ${brief.answers[q].trim()}`), ''), ''] : []),
     'Found on the site (each one ticked by the person, with its proof; its description must start with the line after "Card:"):',
     list(cards.map((f) => `${f.label} [${groupOf(f)}]. Proof: ${f.proof}. Card: "${proofLine(f, scan.site)}"`), 'nothing was ticked'),
     '',
@@ -180,7 +218,7 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): stri
     list(scan.pages.map((p) => `${new URL(p.url).pathname}${p.title ? ` "${p.title}"` : ''}${p.summary ? `: ${p.summary}` : ''}`), 'none listed'),
     '',
     'What the website cannot show (answer none of these yourself):',
-    list(scan.questions, 'nothing'),
+    list(scan.questions.filter((q) => !answered.includes(q)), 'nothing'),
     '',
     'What the read could not see:',
     list(scan.limits, 'nothing'),
@@ -192,6 +230,11 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): stri
       ? `- Add the steps this competitor likely runs but the site does not prove, and the gaps the person could use, each one "${PROPOSED}…".`
       : `- Add the missing steps of a full funnel for this business, from the first touch to the goal, each one "${PROPOSED}…".`,
     '- Never invent numbers, prices, results, testimonials or names of people. Where a step needs one, say what to find out.',
+    ...(told ? [
+      '- Every proposal must fit the goal, offer, audience, ad budget and time the person gave. No ad budget given: propose no paid channel, unless the person says they run or want one. Little time each week: fewer steps, and automated ones.',
+      '- Use only the numbers the person gave; invent no other.',
+      `- A step the person says exists is still not proved by the site: start its description with "${PROPOSED}" and say the person said so (such as "${PROPOSED}the person says a welcome email goes out").`,
+    ] : []),
   ].join('\n');
 }
 
@@ -199,9 +242,10 @@ export function strategyPrompt(scan: Scan, picked: string[], whose: Whose): stri
  * Claude's strategy map, made honest: a step whose description does not start with a proof the scan holds (a ticked
  * finding's proof line, the home page or a page of the site) starts with "Proposed: ". A card for something only
  * measured (analytics, Tag Manager) is removed, its arrows joined across it. Named after the scan; the description says
- * what "Proposed:" means.
+ * what "Proposed:" means. The brief gives the map its goal and audience and one note "The brief"; only the questions
+ * left unanswered are notes.
  */
-export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose): MapDoc {
+export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: Whose, brief: Brief = NO_BRIEF): MapDoc {
   const ticked = scan.findings.filter((f) => picked.includes(f.id));
   const proofs = [
     ...ticked.filter((f) => groupOf(f) !== 'measured').map((f) => proofStart(f, scan.site)),
@@ -234,5 +278,14 @@ export function markProposed(doc: MapDoc, scan: Scan, picked: string[], whose: W
     }
   }
   const said = `Drawn by Claude from a scan of ${domainOf(scan.site)}. A card that starts with "Found" or "Linked from" is on the site; one that starts with "${PROPOSED.trim()}" is Claude's proposal, not seen on the site.`;
-  return { ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes: [...nodes, ...questionNotes(nodes, scan.questions)], edges: kept };
+  // The brief is one amber note on top of the question column; a question answered there is no note of its own.
+  const answered = answeredOf(brief, scan.questions);
+  const told = [...briefLines(brief), ...answered.map((q) => `${q} ${brief.answers[q].trim()}`)];
+  const notes = questionNotes(nodes, [...(told.length ? [['The brief', ...told].join('\n')] : []), ...scan.questions.filter((q) => !answered.includes(q))]);
+  if (told.length && notes.length) notes[0] = { ...notes[0], id: 'brief', data: { ...notes[0].data, color: 'amber' } };
+  const goal = brief.goal.trim(), audience = brief.audience.trim();
+  return {
+    ...doc, name: strategyName(scan, whose), description: short(`${said} ${doc.description ?? ''}`.trim(), 600), nodes: [...nodes, ...notes], edges: kept,
+    ...(goal ? { goal } : {}), ...(audience ? { plan: { ...doc.plan, audience } } : {}),
+  };
 }

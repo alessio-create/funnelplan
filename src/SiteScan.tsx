@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { asModal } from './Bar.tsx';
 import { AiIcon } from './claudeMark.tsx';
-import { GROUPS, domainOf, groupOf, placeOf, siteMap, tickedFirst, type Whose } from './fromSite.ts';
+import { BRIEF_FIELDS, GROUPS, domainOf, groupOf, keepBrief, placeOf, readBrief, siteMap, tickedFirst, type Brief, type Whose } from './fromSite.ts';
 import type { MapDoc } from './model.ts';
 import type { Scan } from './scan.ts';
 
@@ -27,16 +27,19 @@ async function readSite(url: string, signal: AbortSignal): Promise<Scan> {
 }
 
 /**
- * onStrategy: "Draw a strategy with Claude", from the scan and the ticks (strategyPrompt in fromSite.ts). claudeOff: why
+ * onStrategy: "Draw a strategy with Claude", from the scan, the ticks and the brief (strategyPrompt in fromSite.ts): the
+ * button opens a second step, the brief, kept in this browser per site and filled in again next time. claudeOff: why
  * Claude cannot run now, said beside the button it turns off; null when it can.
  */
 export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy }: {
-  hosted: boolean; claudeOff: string | null; onClose: () => void; onBuild: (d: MapDoc) => void; onStrategy: (scan: Scan, picked: string[], whose: Whose) => void;
+  hosted: boolean; claudeOff: string | null; onClose: () => void; onBuild: (d: MapDoc) => void; onStrategy: (scan: Scan, picked: string[], whose: Whose, brief: Brief) => void;
 }) {
   const [url, setUrl] = useState('');
   const [whose, setWhose] = useState<Whose>('mine');
   const [state, setState] = useState<State>({ at: 'ask' });
   const [picked, setPicked] = useState<string[]>([]);
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [, tick] = useState(0);
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
@@ -56,6 +59,8 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
     try {
       const scan = await readSite(url.trim(), ctrl.signal);
       setPicked(tickedFirst(scan.findings));
+      setBrief(readBrief(localStorage, scan.site, scan.questions));
+      setBriefOpen(false);
       setState({ at: 'read', scan });
     } catch (e) {
       if (!ctrl.signal.aborted) setState({ at: 'failed', error: e instanceof Error ? e.message : 'The site could not be read.' });
@@ -63,12 +68,46 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
   };
   const flip = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const scan = state.at === 'read' ? state.scan : null;
+  // Every change is kept at once: a brief typed and then cancelled is there next time.
+  const edit = (b: Brief) => { setBrief(b); if (scan) keepBrief(localStorage, scan.site, b); };
+  const said = scan && briefOpen ? brief : null;
   const busy = state.at === 'reading';
   const host = (() => { try { return domainOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`); } catch { return url.trim(); } })();
 
   return (
     <dialog ref={asModal} className="modal-back" aria-label="Start from a website" onClose={onClose} onClick={onClose}>
-      <form className="modal wide scan" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (scan) onBuild(siteMap(scan, picked, whose)); else if (!busy && !hosted) read(); }}>
+      <form className="modal wide scan" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (said) return; if (scan) onBuild(siteMap(scan, picked, whose)); else if (!busy && !hosted) read(); }}>
+        {scan && said ? <>
+        <h2><AiIcon size={18} /> {whose === 'competitor' ? 'Your business' : 'The brief'}</h2>
+        <p>{whose === 'competitor' ? `About your own business: the strategy is how to win against ${domainOf(scan.site)}. ` : ''}What you write here is what a website cannot prove. Claude builds on it and never contradicts it. Leave blank what you do not know.</p>
+        <div className="scan-body">
+          <div className="scan-group">
+            {BRIEF_FIELDS.map(([k, label, hint], i) => (
+              <label key={k} className="brief-field">{label}
+                <textarea rows={1} autoFocus={i === 0} value={said[k]} placeholder={hint} onChange={(e) => edit({ ...said, [k]: e.target.value })} />
+              </label>
+            ))}
+          </div>
+          {scan.questions.length > 0 && <div className="scan-group">
+            <div className="scan-legend">What the site cannot show</div>
+            {scan.questions.map((q) => (
+              <label key={q} className="brief-field">{q}
+                <textarea rows={1} value={said.answers[q] ?? ''} placeholder="Your answer, or leave it blank" onChange={(e) => edit({ ...said, answers: { ...said.answers, [q]: e.target.value } })} />
+              </label>
+            ))}
+            <small className="scan-hint">A question left blank becomes a sticky note beside the map.</small>
+          </div>}
+        </div>
+        {claudeOff && <p className="scan-hint">{claudeOff}</p>}
+        <div className="row">
+          <button type="button" className="ghost" onClick={() => setBriefOpen(false)}>Back</button>
+          <span className="spacer" />
+          <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="claude-btn" disabled={!!claudeOff} title={claudeOff ?? undefined} onClick={() => onStrategy(scan, picked, whose, said)}>
+            <AiIcon size={15} /> Draw the strategy
+          </button>
+        </div>
+        </> : <>
         <h2><Globe size={18} /> Start from a website</h2>
         <p>Funnelplan reads the site's own pages and lists what they prove, each with its proof. Tick what to keep: only that becomes a card. What a website cannot show becomes a question beside the map.</p>
         <div className="scan-ask">
@@ -114,12 +153,12 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
             </div>}
           </div>
         )}
-        {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude adds the missing steps of the funnel, each one marked Proposed.'}</p>}
+        {scan && <p className="scan-hint">{claudeOff ?? 'Build the map keeps only what the site proves. Draw a strategy with Claude first asks what you know about the business, then adds the missing steps of the funnel, each one marked Proposed.'}</p>}
         <div className="row">
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>
           {scan && (
-            <button type="button" className="claude-btn" disabled={!!claudeOff} title={claudeOff ?? undefined} onClick={() => onStrategy(scan, picked, whose)}>
+            <button type="button" className="claude-btn" disabled={!!claudeOff} title={claudeOff ?? undefined} onClick={() => setBriefOpen(true)}>
               <AiIcon size={15} /> Draw a strategy with Claude
             </button>
           )}
@@ -127,6 +166,7 @@ export function SiteScanDialog({ hosted, claudeOff, onClose, onBuild, onStrategy
             ? <button type="submit" className="primary">Build the map</button>
             : <button type="submit" className="primary" disabled={busy || hosted || !url.trim()}>{busy ? 'Reading…' : 'Read site'}</button>}
         </div>
+        </>}
       </form>
     </dialog>
   );
