@@ -31,6 +31,7 @@ Marketers and builders usually draw acquisition systems, launch flows, ad-to-cal
 
 In Funnelplan the map has an order, every step holds its real words, and the app tells you what is missing.
 
+- **Start from what is live:** read your own site or a competitor's, and the map starts from what its pages prove, each finding with its proof.
 - **Plan first:** set the goal, the budget per channel and the posts, and see how many people should get there and what each one costs.
 - **Write in place:** every email, ad, post and page section is written on its step, by you or by Claude.
 - **Check it:** Health finds dead ends, missing answers and emails that reach people who never opted in. Simulate shows where people drop out.
@@ -123,6 +124,14 @@ Every map you make is kept on your computer. Share a map as a link, copy its pag
 
 </td>
 </tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Start from a website**<br>
+Type the address of your own site or a competitor's. Funnelplan reads its pages and lists what it finds (social profiles, ad tags, forms, booking links, chats, a shop), each with its proof. Tick what to keep and it builds the map, or ask Claude to draw a whole strategy from it. Its cards carry a **Found** or **Proposed** tag, so you can tell what the site proves from what Claude added.
+
+</td>
+</tr>
 </table>
 
 Plus a keyboard for everything (press `?` in the app), "What fires here" on each step (pixel events, conversions, CRM contacts, email sequences), the live page inside the map, and automatic steps. Every view, button and shortcut is in [Using the map](docs/using-the-map.md).
@@ -206,7 +215,7 @@ Start a new Claude Code session afterwards. The skills work on the map the app h
 ## Quick start
 
 1. Run `npm run dev` in your clone and open http://localhost:5173.
-2. The first screen offers an example map, a map drawn by Claude from your description, or an empty start.
+2. The first screen offers four choices: **Open an example**, **Describe it to Claude** (Claude draws the map from a few sentences), **Start from a website** (the map starts from what a site proves), or **Start from scratch**.
 3. Set the goal and the channels in **Plan** (`P`), build the steps on the **Map** (`M`), write them in the **Feed** (`F`), and run **Simulate** (`S`).
 4. Open **Chat** (`/`) and ask, for example:
    > Where do people drop out, and what would you change first?
@@ -311,7 +320,7 @@ The MCP server can be added to Claude Desktop (see [Getting started](docs/gettin
 <details>
 <summary><b>What is not built yet?</b></summary>
 
-One map is open at a time, and undo does not travel from one map to another. The interface is in English. Importing a live page from its address is not built yet.
+One map is open at a time, and undo does not travel from one map to another. The interface is in English. **Start from a website** reads what a site proves, not the words on its pages: the page cards it makes have no sections or copy yet.
 </details>
 
 ## Contributing

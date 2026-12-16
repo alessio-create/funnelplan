@@ -9,9 +9,12 @@ From left to right:
 - **The map's name.** Click it for the map menu (below). Double-click it to rename the map where it stands.
 - **The view switch:** **Plan** (`P`), **Map** (`M`), **Feed** (`F`) and **Simulate** (`S`).
 - **Health** (`O`): the structure score and how many steps are written ("Health 92 · 3/14 written"). It opens the Overview. On an empty map it reads **Overview**.
-- **Display:** shown only when the map has something for it.
-  - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
-  - **Organic contents:** the planned posts of each organic channel, as cards under it. Kept per browser, off until you turn it on.
+- **Display:** always there.
+  - **On the map:** switches that each show only when the map has something for them.
+    - **Site pages:** every page of each site. Off, each site shows its main pages only. Saved in the map.
+    - **Organic contents:** the planned posts of each organic channel, as cards under it. Click a post card to open its channel's calendar. Kept per browser, off until you turn it on.
+    - **Found on the site** and **Proposed:** on a map drawn from a website, the cards the site proves and the cards Claude proposed. Off fades those cards and their arrows, so the other group stands out. Kept per browser.
+  - **Lines:** **Weight** (1 to 6px) and **Gap from the card** (0 to 10px), with **Reset**. Kept per browser.
 - **Export:**
   - **Copy as prompt:** the pages, in the order visitors reach them, with their sections and copy, where each one sits in its site and what fires on it, ready to paste into Lovable, v0, Bolt or Cursor.
   - **Image:** PNG at 2x.
@@ -29,6 +32,8 @@ Under the map's name:
 
 A new map, a template, a drawing by Claude, a website, a `.json` file and a share link each open as a map of their own. Nothing replaces the map you had.
 
+While Claude draws a map, a card under the top bar shows the progress over any view: the map's name once Claude has written it, how many steps so far with the last four by name, then the arrows being joined, the time taken and **Stop**. The browser tab's title says "Drawing your map" with the step count, and reads "Map ready" if the map was finished while you were in another tab.
+
 ### Start from a website
 
 On the start screen or under **New map**. Type an address, say whether it is **Yours** or **A competitor**, and press **Read site**. Funnelplan reads the home page, the sitemap, up to five pages that matter (contact, booking, pricing, signup, shop, about) and any Tag Manager container, then lists what those pages prove:
@@ -38,11 +43,13 @@ On the start screen or under **New map**. Type an address, say whether it is **Y
 - **Shop:** a shop or a checkout.
 - **Measured on the site:** Google Analytics and Tag Manager.
 
-Each finding shows its proof as found (the link, the tag, the form) and on how many pages it was seen. At the top, what the read could not see. Tick what to keep, then **Build the map**: only ticked findings become cards, and each card's description says where its proof is. What is measured becomes a line in "What fires here" of the page it was on. What a website cannot show (whether ads run, what happens after a signup, where customers come from) becomes sticky notes beside the map, never cards. A competitor's map is named "Competitor: <domain>".
+Each finding has a checkbox and shows its proof as found (the link, the tag, the form) and on how many pages it was seen. Channels, Capture and Shop start ticked; what is measured starts unticked. At the top, what the read could not see. Under the findings, **What the site cannot show**: the questions the site leaves open. Tick what to keep, then **Build the map**: only ticked findings become cards, and each card's description says where its proof is. What is measured becomes a line in "What fires here" of the page it was on. What a website cannot show (whether ads run, what happens after a signup, where customers come from) becomes sticky notes beside the map, never cards. A competitor's map is named "Competitor: <domain>".
 
 A page built in the browser (a React or similar app) is opened in the Chrome or Edge on your computer, headless, and read as it shows; the list at the top says so. With no browser found, set `FUNNELPLAN_BROWSER` to one.
 
 **Draw a strategy with Claude**, beside Build the map, turns the scan into a whole funnel, from the first touch to the goal, as a new map named "<domain> strategy". Each ticked finding keeps a card that starts with its proof ("Linked from…", "Found:…"). Every step the site does not prove starts with "Proposed:" and says why: the app adds "Proposed:" to any card that has no proof from the scan, and removes cards for what is only measured. For a competitor, Claude drafts what they appear to run and the gaps you could use, all marked Proposed. Claude is told never to invent numbers, prices, results or testimonials.
+
+On a map drawn from a website, a card shows a small tag before its kind: **Found** (solid outline) when its description starts with its proof ("Found:", "Linked from"), **Proposed** (dashed) when it starts with "Proposed:". The card hides the words "Proposed:", since the tag says it; the panel shows the full text. To accept a proposal, delete "Proposed:" from the start of the card's description: its tag goes away. The Display menu's **Found on the site** and **Proposed** switches fade one group or the other.
 
 It needs Funnelplan running on your computer: the site is read from there, and only public websites (nothing on your own network).
 
@@ -114,7 +121,11 @@ Decisions, lanes and sticky notes are edited where they stand: double-click one,
 
 ## The side panel
 
-Select a card and its panel opens on the right, with its place in the order ("4 of 14") and arrows to the previous and next piece. Four tabs:
+Select a card and its panel opens on the right, with its place in the order ("4 of 14") and arrows to the previous and next piece.
+
+- **The step's board,** one filled button at the top of the panel: **Site board** on a page (and on a form that is one page of a bigger site), with the site's page count; **Calendar** on an organic channel, with its post count; **Budget** on a paid channel, which reads "none" until a budget is set and opens its row in the Plan.
+
+Four tabs:
 
 - **Content:** what the step says, in named fields (an email's subject and preview line, an ad's headline and button, a page's sections). Also:
   - **Write** or **Improve** with Claude (`Ctrl Enter` in the content), streamed in place;
@@ -151,7 +162,7 @@ Open a site (double-click any of its pages, or **Open site** on its outline) to 
 
 ## The editorial calendar
 
-Open an organic channel (double-click its card, press `Enter` on it, or click its posts line).
+Open an organic channel (double-click its card, press `Enter` on it, click its posts line, or click one of its post cards).
 
 - A month, Monday first, today marked, the plan's window tinted.
 - Drag a post to another day, double-click a day to add one, and open a post to write its hook, format, status, caption and live address.
@@ -222,7 +233,7 @@ An email, a message or a call can only reach someone who left their contact. Peo
 | `Delete` | Delete what is selected |
 | `Ctrl Z` | Undo |
 | `Ctrl Shift Z`, `Ctrl Y` | Redo |
-| `Ctrl Enter` | Post a comment |
+| `Ctrl Enter` | In a step's content: write or improve it with Claude. In Notes: add the note |
 | `Ctrl D` | Duplicate |
 | `Ctrl S` | Save as `.json` |
 | `?` | The list of shortcuts |

@@ -76,6 +76,7 @@ export function runClaude(
       if (result) return resolve(result);
       reject(new Error(failure ?? (err.trim().split('\n').pop() || 'Claude Code ended without an answer.')));
     });
+    child.stdin.on('error', () => {}); // Claude Code that quits before reading the prompt: 'close' above says why, the server stays up
     child.stdin.end(prompt);
   });
 }

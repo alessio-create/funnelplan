@@ -157,7 +157,7 @@ function fakeWeb(pages: Record<string, string | { status: number; location?: str
   const fetchImpl = async (url: string, init: RequestInit) => {
     asked.push(url);
     assert.equal(init.redirect, 'manual');
-    assert.match(String((init.headers as Record<string, string>)['user-agent']), /SitemapStudio/);
+    assert.match(String((init.headers as Record<string, string>)['user-agent']), /Funnelplan-scan/);
     const p = pages[url];
     if (p === undefined) return new Response('not here', { status: 404 });
     if (typeof p === 'string') return new Response(p, { status: 200 });

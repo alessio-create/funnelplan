@@ -1,11 +1,11 @@
 {
   "name": "funnelplan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Map customer journeys, plan the pages of a site, write email sequences and check a funnel, with Claude building the map live in Funnelplan.",
   "author": {
     "name": "Alessio D'Aleo"
   },
-  "homepage": "https://sitemapstudio.xyz",
+  "homepage": "https://github.com/alessio-create/funnelplan",
   "repository": "https://github.com/alessio-create/funnelplan",
   "license": "MIT",
   "keywords": [

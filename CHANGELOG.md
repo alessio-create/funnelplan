@@ -1,9 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-16)
 
-- **Start from a website reads sites built in the browser:** such a page is opened in the Chrome or Edge on your computer, headless with an empty profile, and read as it shows. Each page read gets a short summary.
-- **Draw a strategy with Claude:** from a scan, a whole funnel as a new map. Found things keep their proof; every step the site does not prove starts with "Proposed:".
+### Start from a website
+
+- **A map from a real website:** type the address of your own site or a competitor's, on the start screen or under New map. Funnelplan reads its home page, its sitemap, the pages that matter and its Tag Manager containers, and lists what they prove (social profiles, ad tags, email forms, booking links, chats, a shop, analytics), each with its proof and how many pages it was seen on. Tick what to keep and **Build the map**: every card says where its proof is, and what a site cannot show becomes a sticky note. Only public websites are read. (#29)
+- **Sites built in the browser are read too:** such a page is opened in the Chrome or Edge on your computer, headless with an empty profile, and read as it shows. Each page read gets a short summary. (#30)
+- **Draw a strategy with Claude:** from a scan, a whole funnel as a new map. Found things keep their proof; every step the site does not prove starts with "Proposed:". (#30)
+- **Found and Proposed tags:** on a map drawn from a website, each card says whether the site proves it or Claude proposed it, and two Display switches fade one group or the other. Deleting "Proposed:" from a card's description accepts it. (#31)
+
+### The map
+
+- **Display is always there:** its Lines settings (weight, gap from the card, Reset) are back, and the switches under "On the map" show only when the map has something for them. (#28)
+- **The step's board in the panel:** a page has **Site board**, an organic channel **Calendar** and a paid channel **Budget**, as one button at the top of its panel. (#28)
+- **A card while Claude draws a map:** it shows the map's name, the steps as they arrive, the time and Stop, over any view. The browser tab's title says when the map is ready. (#28)
+- **Organic channels in Simulate:** with no published click rate they send nobody on, so their 0 is amber and the Simulate bar names them. (#27)
+
+### Plan and calendar
+
+- **A forecast of 0 says what is missing:** the Plan names the channels with no budget, no posts or no people reached. (#27)
+- **Posts outside the plan's window** are faded and marked "not counted" on the calendar, and the Plan says how many posts fall inside it. (#27)
+
+### Claude
+
+- **Claude not connected:** the chat shows how to connect it, the Claude buttons are off and say why, and a failed request stays under its button with Try again. (#27)
+- **Real dialogs:** "How a map works" and "Describe your map" keep the focus inside, and Esc or a click outside closes them. (#27)
+
+### Fixes
+
+- **Frames:** a channel on its own gets no frame, and the "Organic" and "Paid" tabs are never cut short. (#27)
+- **Easier to read:** the Feed shows step names in full, the minimap is off while the side panel is open, a card's section line hides when zoomed out without changing the card's size, and on a phone the Simulate bar fits one row. (#27)
+- **Panel counter:** the side panel's step counter stays on one line. (#28)
+- **Your map is never saved over by a broken read:** the app and Claude saving at the same moment no longer leave a half-written map file, and a map file that cannot be read is refused instead of being replaced by an empty map. (#32)
+- **The local server stays up** when Claude Code quits before reading a long request, or when a request has an empty body. (#32)
+- **Dialogs stay open under `npm run dev`:** Start from a website, Describe your map, How a map works and Keyboard shortcuts closed as they opened in development. (#32)
+- **Phones:** Display is in the top bar as its eye, so its switches and Lines can be reached; the zoom note no longer covers the tools; the panel header keeps its next-piece arrows in view. (#32)
+- **The website scan refuses more private addresses** written in IPv6 forms (IPv4-compatible, NAT64, 6to4). (#32)
+
+### Docs
+
+- **A README and guides for the launch:** getting started, using the map, how it works, privacy and security, is it safe, troubleshooting and development, plus issue and pull request templates. The shortcut list's Redo line is fixed. (#26)
 
 ## 0.2.0 (2026-12-15)
 

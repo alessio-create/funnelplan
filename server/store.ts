@@ -15,21 +15,31 @@ export const DIR = process.env.FUNNELPLAN_HOME ?? process.env.SITEMAP_STUDIO_HOM
 const FILE = join(DIR, 'map.json');
 const EMPTY: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] };
 
+/**
+ * The shared map. A file that cannot be read throws: read as an empty map, the next save (the app's, or Claude's one
+ * change on top of it) would write that empty map over the person's work.
+ */
 export function readStore(): Stored {
   if (!existsSync(FILE)) return { rev: 0, by: 'app', doc: EMPTY };
-  try {
-    const raw = JSON.parse(readFileSync(FILE, 'utf8')) as { rev?: unknown; by?: unknown; doc?: unknown };
-    return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', doc: sanitize(raw.doc) };
-  } catch {
-    return { rev: 0, by: 'app', doc: EMPTY };
-  }
+  let raw: { rev?: unknown; by?: unknown; doc?: unknown };
+  try { raw = JSON.parse(readFileSync(FILE, 'utf8')); } catch (e) { throw new Error(`The map file ${FILE} cannot be read (${(e as Error).message}). Nothing was saved over it.`); }
+  return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', doc: sanitize(raw?.doc) };
 }
 
-/** Write one file whole: the app never reads half of it. */
+/**
+ * Write one file whole: the app never reads half of it. The temporary file is this process's own (the app's server and
+ * Claude's MCP server write the same map), and on Windows a rename over a file another process is reading is retried.
+ */
 function writeWhole(file: string, text: string) {
-  const tmp = `${file}.tmp`;
+  const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
-  renameSync(tmp, file);
+  for (let i = 0; ; i++) {
+    try { return renameSync(tmp, file); } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 200 || !(code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) { rmSync(tmp, { force: true }); throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // 5 ms, then again (up to 1 s): the reader lets go
+    }
+  }
 }
 
 export function writeStore(doc: MapDoc, by: 'app' | 'claude'): Stored {
