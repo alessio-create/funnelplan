@@ -4,7 +4,7 @@
   "description": "Map a customer journey or a funnel, write every step, check it and simulate it, with Claude. Runs on your computer.",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "author": "Alessio D'Aleo",
   "homepage": "https://github.com/alessio-create/funnelplan",
   "repository": {

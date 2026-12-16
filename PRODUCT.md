@@ -43,7 +43,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 - Name: **Funnelplan**; the live copy is on GitHub Pages (no domain of its own yet).
 - Design direction: black only (no theme switch), minimal, the look and speed of the floorplan code maps; no purple accents.
-- License: MIT. Made by Alessio D'Aleo.
+- License: AGPL-3.0-only (0.3.0 and earlier: MIT). Made by Alessio D'Aleo.
 
 ## Evidence on Hand
 
