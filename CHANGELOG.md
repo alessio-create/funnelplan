@@ -9,6 +9,10 @@
 - **Draw a strategy with Claude:** from a scan, a whole funnel as a new map. Found things keep their proof; every step the site does not prove starts with "Proposed:". (#30)
 - **Found and Proposed tags:** on a map drawn from a website, each card says whether the site proves it or Claude proposed it, and two Display switches fade one group or the other. Deleting "Proposed:" from a card's description accepts it. (#31)
 
+### Share and live copy
+
+- **Share links open on GitHub Pages:** a link shared from your computer opens the map at https://alessio-create.github.io/funnelplan/, the app without Claude, rebuilt from `main` on every merge. The same address is the live demo. (#33)
+
 ### The map
 
 - **Display is always there:** its Lines settings (weight, gap from the card, Reset) are back, and the switches under "On the map" show only when the map has something for them. (#28)

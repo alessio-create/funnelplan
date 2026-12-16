@@ -23,7 +23,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 - Runs on the person's own computer (`npm run dev`); the open map autosaves in the browser and in `~/.funnelplan/map.json`, shared with Claude. Every map the person makes is kept, one file each, in `~/.funnelplan/maps/`; the map menu lists them and opens any of them (on the hosted copy they live in the browser's storage).
 - Claude runs through Claude Code, signed in with the person's subscription; Claude Code sessions in the repo get the `funnelplan` MCP tools.
 - Maps move as `.json` files, share links that carry the whole map in the URL, and PNG/SVG exports for decks and documents.
-- Replaces maps drawn by hand in whiteboard tools (FigJam). A static copy of the editor (no Claude) can be hosted at sitemapstudio.xyz.
+- Replaces maps drawn by hand in whiteboard tools (FigJam). A static copy of the editor (no Claude) is hosted on GitHub Pages: https://alessio-create.github.io/funnelplan/
 
 ## Capabilities and Constraints
 
@@ -41,7 +41,7 @@ A free, open-source, local journey builder where Claude works as a collaborator 
 
 ## Brand Commitments
 
-- Name: **Funnelplan**; domain sitemapstudio.xyz (to be pointed at the open-source build).
+- Name: **Funnelplan**; the live copy is on GitHub Pages (no domain of its own yet).
 - Design direction: black only (no theme switch), minimal, the look and speed of the floorplan code maps; no purple accents.
 - License: MIT. Made by Alessio D'Aleo.
 

@@ -14,7 +14,7 @@ Funnelplan turns a customer journey into a map you can plan, write, check and si
 [![Node 22.18+](https://img.shields.io/badge/node-%E2%89%A522.18-111?style=flat-square)](https://nodejs.org)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square)](#install)
 
-Live demo: coming soon · [Install](#install) · [Quick start](#quick-start) · [Features](#features) · [See it in action](#see-it-in-action) · [How it works](#how-it-works) · [Docs](docs/README.md) · [FAQ](#faq)
+[Try it in your browser](https://alessio-create.github.io/funnelplan/) · [Install](#install) · [Quick start](#quick-start) · [Features](#features) · [See it in action](#see-it-in-action) · [How it works](#how-it-works) · [Docs](docs/README.md) · [FAQ](#faq)
 
 <img src="docs/images/hero.png" alt="A customer journey mapped in Funnelplan" width="100%">
 
@@ -231,7 +231,7 @@ Start a new Claude Code session afterwards. The skills work on the map the app h
 | Live sync with Claude Code (MCP) | no | yes |
 | Where your maps are kept | that browser's storage | files in `~/.funnelplan/` |
 
-`npm run build` makes a static site in `dist/` with everything in the left column. Claude needs the small local server that `npm run dev` (or `npm run preview`) starts. A hosted copy at sitemapstudio.xyz is coming: that address still serves an older version of the app.
+`npm run build` makes a static site in `dist/` with everything in the left column. Claude needs the small local server that `npm run dev` (or `npm run preview`) starts. The copy at [alessio-create.github.io/funnelplan](https://alessio-create.github.io/funnelplan/) is that static site, rebuilt from `main` on every merge: try it there, and it is where share links open.
 
 ## How it works
 

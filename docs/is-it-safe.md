@@ -22,7 +22,7 @@ An app you run from a clone, and a plugin for Claude Code, can run code on your 
 - **The app** loads nothing from the internet on its own: fonts and icons are bundled. It reaches the internet only when you act:
   - the live page preview loads the page address you typed;
   - links you click open in a new tab (source pages of the default numbers, the README on GitHub, your own page addresses);
-  - share links point at `https://sitemapstudio.xyz/` when you share from your computer. See [Share links](privacy-and-security.md#share-links).
+  - share links point at `https://alessio-create.github.io/funnelplan/` (the copy on GitHub Pages) when you share from your computer. See [Share links](privacy-and-security.md#share-links).
   - **Start from a website** reads the public site you typed, from your computer. See [Start from a website](privacy-and-security.md#start-from-a-website).
 - **Claude Code**, when the app starts it, talks to Anthropic as it always does, on your account.
 
