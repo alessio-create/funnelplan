@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Time limits:** reading a website stops at 60 seconds and gives what it read by then, saying the rest was left out; before, a slow site could take about four minutes. A Claude request stops at 10 minutes and says so, instead of running until the tab closes. (#TBD)
+- **Time limits:** reading a website stops at 60 seconds and gives what it read by then, saying the rest was left out; before, a slow site could take about four minutes. A Claude request stops at 10 minutes and says so, instead of running until the tab closes. (#64)
 - **The app and Claude take turns saving:** when both change the map in the same instant, neither change is lost and the map's revision never goes back; one waits a few milliseconds for the other. (#63)
 ## 0.4.0 (2026-12-16)
 
