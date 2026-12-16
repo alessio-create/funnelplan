@@ -33,6 +33,9 @@ The local server stopped. Start `npm run dev` again and reload the page.
 ### Claude answers with an error
 The message comes from Claude Code. The usual causes are a sign-in that expired (run `claude` and sign in again) or a usage limit on your plan. Run `claude -p "hello"` in a terminal to see the same error outside the app.
 
+### "Claude took longer than 10 minutes, so it was stopped"
+A Claude request runs 10 minutes at most, so one that hangs does not run until the tab closes. Try again; for a big map, ask for one part at a time.
+
 ### Changes from Claude Code do not show in the app
 - Keep the app open with `npm run dev`. The app checks the map file every 1.5 seconds.
 - The MCP server and the app must use the same folder. If you set `FUNNELPLAN_HOME` for one, set it for the other.

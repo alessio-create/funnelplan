@@ -449,3 +449,30 @@ test('POST /api/scan: the app only, and a plain error for a private address', as
   assert.match(JSON.parse(r.body).error, /own network/);
   assert.deepEqual(JSON.parse((await post('{}', { 'x-sitemap-studio': '1' })).body), { error: 'Give a website address.' });
 });
+
+test('scanSite stops at its time limit: what was read by then is kept, the rest is said to be left out', async () => {
+  const HOME = 'https://slow.example/';
+  const asked: string[] = [];
+  // The home answers at once; every other address never answers, until the request is called off.
+  const fetchImpl = async (url: string, init: RequestInit) => {
+    asked.push(url);
+    if (url === HOME) return new Response(`<title>Slow</title><div id="root"></div><script type="module" src="/assets/app.js"></script>${a('/contact', 'Contact')}${a('https://instagram.com/slow')}`, { status: 200 });
+    return new Promise<Response>((_, fail) => init.signal!.addEventListener('abort', () => fail(init.signal!.reason)));
+  };
+  const opened: string[] = [];
+  const render = async (u: string) => { opened.push(u); return '<html></html>'; };
+  const t = Date.now();
+  const scan = await scanSite(HOME, fetchImpl, PUBLIC, render, 400);
+  const took = Date.now() - t;
+  assert.ok(took < 1500, `it ended near its limit, not after the 8 s a page may take (${took} ms)`);
+  assert.deepEqual(scan.findings.map((f) => f.id), ['instagram'], 'what the home proved is kept');
+  assert.match(scan.limits[0], /^The site was slow: the read stopped at 0 seconds, so some of its pages, tag containers or scripts were not read\.$/);
+  assert.deepEqual(opened, [], 'no browser is opened when it could not finish in time');
+  assert.deepEqual(asked, [HOME, 'https://slow.example/sitemap.xml'], 'the sitemap took all the time left: nothing more was asked for');
+});
+
+test('a site read in time says nothing about time', async () => {
+  const web = fakeWeb({ 'https://quick.example/': `<title>Quick</title>${a('https://instagram.com/quick')}` });
+  const scan = await scanSite('https://quick.example/', web.fetchImpl, PUBLIC, null);
+  assert.ok(!scan.limits.some((l) => /was slow/.test(l)));
+});

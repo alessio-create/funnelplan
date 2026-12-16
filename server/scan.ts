@@ -17,6 +17,8 @@ export type Render = (url: string) => Promise<string>;
 
 const UA = 'Funnelplan-scan/0.4 (+https://github.com/alessio-create/funnelplan)';
 const TIMEOUT = 8_000, MAX_BYTES = 2_000_000, MAX_HOPS = 3, MAX_PAGES = 60, MAX_READ = 5;
+/** The longest a whole read of a site may take: what is not read by then is left out, and the limits say so. */
+export const SCAN_LIMIT = 60_000;
 
 // Loopback, private, link-local, carrier-grade NAT, "this network", multicast and reserved: never the open web.
 const PRIVATE = new BlockList();
@@ -40,15 +42,19 @@ async function guard(u: URL, resolve: Lookup) {
 
 type Got = { url: string; status: number; text: string; cut: boolean };
 /**
- * One page, guarded: every hop's host is checked before it is asked, 3 redirects at most, 8 seconds, the first 2 MB.
+ * One page, guarded: every hop's host is checked before it is asked, 3 redirects at most, 8 seconds (less when the
+ * scan's time, `until`, runs out sooner), the first 2 MB. Past `until` it throws LATE.
  * ponytail: the name is resolved twice (here, then by fetch), so a DNS server that answers differently the second time
  * could still reach a private address; pin the resolved IP in a custom dispatcher if that ever matters.
  */
-async function get(start: string, fetchImpl: Fetch, resolve: Lookup): Promise<Got> {
+const LATE = 'out of time';
+async function get(start: string, fetchImpl: Fetch, resolve: Lookup, until = Infinity): Promise<Got> {
   let url = new URL(start);
   for (let hop = 0; ; hop++) {
     await guard(url, resolve);
-    const res = await fetchImpl(url.href, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT), headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml,text/xml,*/*;q=0.5' } });
+    const left = until - Date.now();
+    if (left <= 0) throw new Error(LATE);
+    const res = await fetchImpl(url.href, { redirect: 'manual', signal: AbortSignal.timeout(Math.min(TIMEOUT, left)), headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml,text/xml,*/*;q=0.5' } });
     const to = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && to) {
       await res.body?.cancel();
@@ -138,12 +144,22 @@ const WORTH = [/contact|contatt|kontakt/i, /book|prenot|appointment|appuntament|
   /newsletter|subscribe|iscri|sign-?up|free|guide|download/i, /shop|store|negozio/i, /about|chi-siamo|chi siamo|studio|team/i];
 const worth = (p: { url: string; title: string }) => { const i = WORTH.findIndex((r) => r.test(`${new URL(p.url).pathname} ${p.title}`)); return i < 0 ? WORTH.length : i; };
 
-/** Reads the site at `raw` and says what it proves. Throws a plain message when the site cannot be read at all. */
-export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: Lookup = (h) => lookup(h, { all: true }), render: Render | null = defaultRender()): Promise<Scan> {
+/**
+ * Reads the site at `raw` and says what it proves. Throws a plain message when the site cannot be read at all. The whole
+ * read takes `limitMs` (SCAN_LIMIT) at most: what is left by then (pages, containers, scripts) is not read, and a browser
+ * is not opened for a page when it could not finish in time.
+ */
+export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: Lookup = (h) => lookup(h, { all: true }), render: Render | null = defaultRender(), limitMs = SCAN_LIMIT): Promise<Scan> {
+  const until = Date.now() + limitMs;
+  let late = false;
   let start: URL;
   // "example.com:8080" has no scheme: only "x://" or a known one-colon scheme is one.
   try { start = new URL(/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|tel|javascript|data|file):)/i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`); } catch { throw new Error('That is not a website address.'); }
-  const read = (u: string) => get(u, fetchImpl, resolve);
+  const read = (u: string) => get(u, fetchImpl, resolve, until).catch((e) => {
+    // Out of time, or a fetch cut short by it: noted once, and the page counts as not read.
+    if ((e as Error).message === LATE || ((e as Error).name === 'TimeoutError' && Date.now() >= until - 50)) late = true;
+    throw e;
+  });
   const limits: string[] = [];
   const note = (g: Got) => {
     if (g.cut) limits.push(`${g.url}: only its first 2 MB were read.`);
@@ -162,6 +178,7 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     const built = limitsOf(g.text, g.url);
     if (!built.length || g.status >= 400) return g.text;
     if (!render) { limits.push(`${built[0]} No Chrome or Edge was found to open it: set FUNNELPLAN_BROWSER to the path of one.`); return g.text; }
+    if (until - Date.now() < RENDER_TIMEOUT) { late = true; return g.text; } // a browser could not finish in time: the page as fetched
     try {
       const html = await render(g.url);
       limits.push(limitsOf(html, g.url).length
@@ -241,5 +258,6 @@ export async function scanSite(raw: string, fetchImpl: Fetch = fetch, resolve: L
     `Read: the home page${done.length ? ` and ${done.length} more (${done.join(', ')})` : ''}${containers.length ? `, plus the ${containers.map((c) => c.label.replace(/^Google Tag/, 'Tag')).join(', ')}` : ''}${scripts.length ? `, plus ${scripts.length} of the site's own scripts (to find Google Analytics added by its code)` : ''}. Tags only on other pages are not seen.`,
     'A tag on the site shows an account is connected, not that ads are running now or what they cost.',
   );
+  if (late) limits.unshift(`The site was slow: the read stopped at ${Math.round(limitMs / 1000)} seconds, so some of its pages, tag containers or scripts were not read.`);
   return { site, findings, pages: [...pages].map(([url, title]) => (summaries.get(url) ? { url, title, summary: summaries.get(url) } : { url, title })), questions: questions(findings), limits };
 }
