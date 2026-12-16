@@ -18,7 +18,7 @@ import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
 import { deleteMap, readMap, readStore, writeMap, writeStore } from './store.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
-const server = new McpServer({ name: 'funnelplan', version: '0.3.0' });
+const server = new McpServer({ name: 'funnelplan', version: '0.4.0' });
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const fail = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 const newId = () => Math.random().toString(36).slice(2, 10);

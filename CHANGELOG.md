@@ -2,22 +2,47 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-16)
+
+### License
+
 - **License: GNU AGPL 3.0.** From this version Funnelplan is under the AGPL-3.0-only, not MIT: anyone who shares a changed copy, or runs one for others as a website or service, must publish its full source under the same license. 0.3.0 and earlier stay under MIT. (#61)
-- **What to do first:** on a map drawn from a website, every Proposed card gets a turn, now, next or later, set by Claude from your brief and changed in the card's panel. The tag says it ("Proposed · now"), and the Plan lists the proposals by turn, each with its reason. Claude can set it too over MCP. (#60)
-- **Client mode:** read **A client's** site and draw the strategy from the client's brief, written for the client to read. For your site or a client's, add up to two competitors: they are read the same way, the map gets a note of what only they have, what only you have and what you both have, and a proposal taken from a competitor names it. (#58)
-- **On a phone, the website address field is full height** in Start from a website. (#58)
-- **README pictures of 0.3.0:** a new demo (read calendly.com, Claude draws, Found and Proposed, a budget and its source, Simulate), sharper and at 12 fps; every screenshot retaken; two new ones for Start from a website and Found/Proposed.
+
+### Strategy from a website
+
+- **The brief:** Draw a strategy with Claude first asks what a website cannot prove: the goal, what is sold and its price, who it is for, the ad budget, the time each week, and an answer to each question the site leaves open. Claude builds on it and never contradicts it: no ad budget means no paid channel proposed, little time means fewer, automated steps. The goal and audience go into the map, the brief is a note beside it, and it is kept per website in this browser. (#54)
 - **Said, next to Found and Proposed:** on a map drawn from a website, a step you say exists (in the brief, or with **It exists** in its panel) is tagged Said, not Proposed, and has its own Display switch. (#57)
+- **Client mode:** read **A client's** site and draw the strategy from the client's brief, written for the client to read. For your site or a client's, add up to two competitors: they are read the same way, the map gets a note of what only they have, what only you have and what you both have, and a proposal taken from a competitor names it. (#58)
+- **What to do first:** on a map drawn from a website, every Proposed card gets a turn, now, next or later, set by Claude from your brief and changed in the card's panel. The tag says it ("Proposed · now"), and the Plan lists the proposals by turn, each with its reason. Claude can set it too over MCP. (#60)
+
+### Reading a website
+
+- **More of what a site runs is found:** restaurant booking on OpenTable, Tock and Toast Tables; the X, Reddit and Pinterest ad pixels; Google tag containers (GT-) and the Google Analytics inside them; and Google Analytics a site loads in its own code after cookie consent, marked "after cookie consent". (#51)
+
+### The map
+
 - **No start screen before the map:** opening the app, or a share link, no longer shows the start screen (or the last map) for a second before the map it opens. (#56)
 - **A map opens readable:** never under 80% zoom, its first pieces against the left edge and the next ones in view; a card is the same at every zoom, its section line included. (#36)
 - **The score says what it measures:** the top bar reads "Structure 100 · 0/20 written". (#37)
 - **Frame tabs show whole:** a one-card Organic or Paid frame keeps its name and count, its button as an icon. (#38)
-- **On a phone:** Play no longer covers the day, the Plan's verdict takes two lines, the view tabs are 40px tall, and Export is in the bar. (#39)
 - **The view tabs stay put** when the score fills in. (#40)
-- **Dates read "16 Dec 2026"** in the Plan and the Calendar, whatever the browser's language. (#41)
-- **The Plan opens on its channels and their total;** the project's fields are at the end. (#42)
 - **The start screen has a main heading** for screen readers. (#43)
-- **A page's published conversion counts once, where people convert:** the landing-page figure (Unbounce 2024, the share who send a form, book or buy) is now used only on a page with a form or one that leads to a form, a booking, a payment or the goal. A page that only leads to another page moves people on at the example rate, and a form, a booking or a payment reached only from such pages lets everyone on, marked "counted on the page". Before, every page applied it again, so a funnel with two pages before its form forecast about ten times fewer leads (a €1,500 Google Ads budget on a map drawn from calendly.com: 0.3 leads, now 3) (#53)
+
+### Plan and Simulate
+
+- **The Plan opens on its channels and their total;** the project's fields are at the end. (#42)
+- **Dates read "16 Dec 2026"** in the Plan and the Calendar, whatever the browser's language. (#41)
+- **A page's published conversion counts once, where people convert:** the landing-page figure (Unbounce 2024, the share who send a form, book or buy) is now used only on a page with a form or one that leads to a form, a booking, a payment or the goal. A page that only leads to another page moves people on at the example rate, and a form, a booking or a payment reached only from such pages lets everyone on, marked "counted on the page". Before, every page applied it again, so a funnel with two pages before its form forecast about ten times fewer leads (a €1,500 Google Ads budget on a map drawn from calendly.com: 0.3 leads, now 3). (#53)
+- **A loop back takes whoever does not go on:** in Simulate, people who pass a step take its plain arrows, and a dashed loop beside them (retargeting, try again) takes the people who leave. Before, half of those who went on could be sent back along the loop. Someone who fails a form and loops back is no lead. (#55)
+
+### Phones
+
+- **On a phone:** Play no longer covers the day, the Plan's verdict takes two lines, the view tabs are 40px tall, and Export is in the bar. (#39)
+- **On a phone, the website address field is full height** in Start from a website. (#58)
+
+### Docs
+
+- **README pictures of 0.3.0:** a new demo (read calendly.com, Claude draws, Found and Proposed, a budget and its source, Simulate), sharper and at 12 fps; every screenshot retaken; two new ones for Start from a website and Found/Proposed. (#59)
 
 ## 0.3.0 (2026-12-16)
 
