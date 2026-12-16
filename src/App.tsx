@@ -85,7 +85,7 @@ type View = (typeof VIEWS)[number][0];
 const PANEL_TABS = [['content', 'Content'], ['flow', 'Flow'], ['sim', 'Numbers'], ['style', 'Style']] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
 const DELETE_KEYS = ['Backspace', 'Delete'];
-const READABLE = 0.55; // automatic fits never zoom out further: cards stay readable
+const READABLE = 0.8; // automatic fits never zoom out further: a card's smallest type (10.5px) stays above 8px
 const PANEL = 380; // the side panel width (.detail in styles.css)
 const MARGIN = 24; // the least room between a card brought into view and what borders the canvas
 /** Fits leave room for the floating bar at the bottom, measured, so it never covers a card (nor does the note above its zoom figure). */
@@ -584,9 +584,11 @@ function Editor() {
     if (zoomFor(all) >= READABLE) return fitTo(rf.getNodes().filter((n) => !n.hidden), duration);
     const byId = new Map(all.map((n) => [n.id, n]));
     const ordered = feedOrder(rf.getNodes() as AppNode[], live.current.edges).map((id) => byId.get(id)!).filter(Boolean); // the arrows, not the tree lines drawn with them
-    let k = Math.min(3, ordered.length);
+    let k = 1; // on a phone one card can be all that fits readable
     while (k < ordered.length && zoomFor(ordered.slice(0, k + 1)) >= READABLE) k++;
-    fitTo(ordered.slice(0, k), duration);
+    // At the readable zoom, the first pieces against the left edge (where reading starts), the ones after them in view on their right.
+    const first = ordered.slice(0, k), b = getNodesBounds(first), zoom = Math.min(READABLE, zoomFor(first));
+    rf.setViewport({ x: pad.side - b.x * zoom, y: pad.side + (box.height - pad.side - pad.bottom - b.height * zoom) / 2 - b.y * zoom, zoom }, { duration });
     if (!hinted.current) { hinted.current = true; const note = fitHint(k, ordered.length); setFitNote(note); setTimeout(() => setFitNote((t) => (t === note ? '' : t)), 9000); } // said once, the first time, for a few seconds
   }, [rf, fitTo]);
   const hinted = useRef(false);
@@ -2159,9 +2161,6 @@ function GroupNames({ nodes }: { nodes: AppNode[] }) {
   const { x, y, zoom } = useViewport();
   const far = zoom < FAR;
   useEffect(() => { document.querySelector('.canvas')?.classList.toggle('zoomed-out', far); }, [far]);
-  // Under 70% a card's mono section line reads at 7px and less: it steps out (styles: .canvas.small-type).
-  const small = zoom < 0.7;
-  useEffect(() => { document.querySelector('.canvas')?.classList.toggle('small-type', small); }, [small]);
   useEffect(() => { (document.querySelector('.canvas') as HTMLElement | null)?.style.setProperty('--zoom', String(zoom)); }, [zoom]);
   // The dots and the "+" of a card keep their size on screen down to 50% zoom (insert.css: --grow).
   useEffect(() => { document.querySelector<HTMLElement>('.canvas')?.style.setProperty('--grow', String(Math.min(2, Math.max(1, 1 / zoom)))); }, [zoom]);
