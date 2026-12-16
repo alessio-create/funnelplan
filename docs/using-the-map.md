@@ -36,12 +36,12 @@ While Claude draws a map, a card under the top bar shows the progress over any v
 
 ### Start from a website
 
-On the start screen or under **New map**. Type an address, say whether it is **Yours** or **A competitor**, and press **Read site**. Funnelplan reads the home page, the sitemap, up to five pages that matter (contact, booking, pricing, signup, shop, about) and any Tag Manager container, then lists what those pages prove:
+On the start screen or under **New map**. Type an address, say whether it is **Yours** or **A competitor**, and press **Read site**. Funnelplan reads the home page, the sitemap, up to five pages that matter (contact, booking, pricing, signup, shop, about) and any Tag Manager or Google tag (GT-) container, then lists what those pages prove. When no Google Analytics is seen there, it also reads up to three of the site's own scripts, where a site often adds it in its own code after cookie consent.
 
-- **Channels:** social profiles linked from the site, and ad tags (Meta, Google Ads, LinkedIn, TikTok).
-- **Capture:** email forms and list tools, booking links, chats.
+- **Channels:** social profiles linked from the site, and ad tags (Meta, Google Ads, LinkedIn, TikTok, X, Reddit, Pinterest).
+- **Capture:** email forms and list tools, booking links and widgets (Calendly, Cal.com, Acuity, HubSpot, Google Calendar, and for restaurants OpenTable, Tock and Toast Tables), chats.
 - **Shop:** a shop or a checkout.
-- **Measured on the site:** Google Analytics and Tag Manager.
+- **Measured on the site:** Google Analytics, Tag Manager and Google tag containers. Analytics that waits for cookie consent (a script held back by Cookiebot, iubenda, CookieYes, OneTrust or Complianz, or added by the site's own code after consent) is listed with "loads after cookie consent" in its proof, never as firing on every visit.
 
 Each finding has a checkbox and shows its proof as found (the link, the tag, the form) and on how many pages it was seen. Channels, Capture and Shop start ticked; what is measured starts unticked. At the top, what the read could not see. Under the findings, **What the site cannot show**: the questions the site leaves open. Tick what to keep, then **Build the map**: only ticked findings become cards, and each card's description says where its proof is. What is measured becomes a line in "What fires here" of the page it was on. What a website cannot show (whether ads run, what happens after a signup, where customers come from) becomes sticky notes beside the map, never cards. A competitor's map is named "Competitor: <domain>".
 

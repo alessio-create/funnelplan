@@ -44,9 +44,14 @@ export const RULES: Rule[] = [
   { id: 'meta-pixel', kind: 'ad', platform: 'meta', label: 'Meta pixel (Facebook and Instagram ads)', tag: re(String.raw`fbq\(\s*['"]init['"]\s*,\s*['"]?\d+|connect\.facebook\.net${S}\w+${S}fbevents\.js|facebook\.com${S}tr\?id=\d+|pixel_id\W+\d+\W+pixel_type\W+facebook_pixel`) },
   { id: 'google-ads', kind: 'ad', platform: 'googleads', label: 'Google Ads tag', tag: re(String.raw`\bAW-\d{6,}|googleadservices\.com${S}pagead${S}conversion|"function":"__(?:awct|sp)"`) },
   { id: 'linkedin-insight', kind: 'ad', platform: 'linkedin', label: 'LinkedIn Insight tag (LinkedIn ads)', tag: re(String.raw`_linkedin_partner_id\s*=\s*['"]?\d+|snap\.licdn\.com${S}li\.lms-analytics|px\.ads\.linkedin\.com|"function":"__bzi"`) },
+  { id: 'x-pixel', kind: 'ad', platform: 'x', label: 'X pixel (X ads)', tag: re(String.raw`static\.ads-twitter\.com${S}uwt\.js|\btwq\(\s*['"](?:init|config)['"]\s*,\s*['"]\w+|analytics\.twitter\.com${S}i${S}adsct|${S}t\.co${S}i${S}adsct|"function":"__twitter_website_tag"`) },
+  { id: 'reddit-pixel', kind: 'ad', platform: 'reddit', label: 'Reddit pixel (Reddit ads)', tag: re(String.raw`redditstatic\.com${S}ads${S}pixel\.js|\brdt\(\s*['"]init['"]\s*,\s*['"][at]2_\w+|alb\.reddit\.com${S}rp\.gif`) },
+  { id: 'pinterest-tag', kind: 'ad', platform: 'pinterest', label: 'Pinterest tag (Pinterest ads)', tag: re(String.raw`s\.pinimg\.com${S}ct${S}(?:core|lib)|\bpintrk\(\s*['"]load['"]\s*,\s*['"]\d+|ct\.pinterest\.com${S}v3(?:${S})?\?[^"'\s<]*tid=\d+|"function":"__pntr"`) },
   { id: 'tiktok-pixel', kind: 'ad', platform: 'tiktok', label: 'TikTok pixel (TikTok ads)', tag: re(String.raw`analytics\.tiktok\.com${S}i18n${S}pixel|ttq\.load\(\s*['"][A-Z0-9]+`) },
-  { id: 'ga4', kind: 'data', platform: 'googleanalytics', label: 'Google Analytics 4', tag: re(String.raw`gtag${S}js\?id=G-[A-Z0-9]+|gtag\(\s*['"]config['"]\s*,\s*['"]G-[A-Z0-9]+|"vtp_(?:measurementId(?:Override)?|tagId)":"G-[A-Z0-9]+|google_tag_ids\W+G-[A-Z0-9]+`) },
+  { id: 'ga4', kind: 'data', platform: 'googleanalytics', label: 'Google Analytics 4', tag: re(String.raw`gtag${S}js\?id=G-[A-Z0-9]+|gtag\(\s*['"]config['"]\s*,\s*['"]G-[A-Z0-9]+|"vtp_(?:measurementId(?:Override)?|tagId|instanceDestinationId)":"G-[A-Z0-9]+|google_tag_ids\W+G-[A-Z0-9]+`) },
   { id: 'gtm', kind: 'data', label: 'Google Tag Manager container', each: true, tag: re(String.raw`googletagmanager\.com${S}(?:gtm\.js|ns\.html)\?id=(GTM-[A-Z0-9]{4,10})|['"](GTM-[A-Z0-9]{4,10})['"]`) },
+  // A Google tag (GT-): its script, its config, or the settings of Shopify's Google channel. "GT-B2100" anywhere else (a phone model) is none.
+  { id: 'gtag', kind: 'data', label: 'Google tag container', each: true, tag: re(String.raw`googletagmanager\.com${S}gtag${S}js\?id=(GT-[A-Z0-9]{4,12})|gtag\(\s*['"]config['"]\s*,\s*['"](GT-[A-Z0-9]{4,12})|(?:pixel_id|google_tag_ids)\W+(?:[A-Z]{1,2}-[A-Z0-9]+\W+)*?(GT-[A-Z0-9]{4,12})`) },
 
   // Email capture.
   // An email field, in a form that is no cart, checkout, login or search (a gift card's recipient is no signup).
@@ -62,6 +67,10 @@ export const RULES: Rule[] = [
   { id: 'caldotcom', kind: 'booking', platform: 'caldotcom', label: 'Cal.com booking', link: /^https?:\/\/(?:app\.)?cal\.com\/[\w.-]+/i, tag: re(String.raw`app\.cal\.com${S}embed|Cal\(\s*["']init["']`) },
   { id: 'acuity', kind: 'booking', label: 'Acuity Scheduling booking', link: /^https?:\/\/(?:[\w-]+\.as\.me\/|app\.acuityscheduling\.com\/schedule)/i, tag: re(String.raw`acuityscheduling\.com${S}(?:schedule|embed)|[\w-]+\.as\.me${S}`) },
   { id: 'hubspot-meetings', kind: 'booking', platform: 'hubspot', label: 'HubSpot meetings booking', link: /^https?:\/\/meetings(?:-eu1)?\.hubspot\.com\/[\w.-]+/i, tag: re(String.raw`meetings(?:-eu1)?\.hubspot\.com${S}[\w.-]+|MeetingsEmbedCode`) },
+  // Restaurant booking: a booking link or the booking widget. The tool's own pages (its blog, its pages for restaurants) are no booking.
+  { id: 'opentable', kind: 'booking', label: 'OpenTable booking', link: /^https?:\/\/(?:[\w-]+\.)*opentable\.[a-z]{2,3}(?:\.[a-z]{2})?\/(?:r\/[\w-]+|restaurant\/profile\/\d+|(?:booking\/)?restref\/|booking\/experiences-availability|single\.aspx\?(?:[^#]*&)?rid=\d+|[\w-]+-reservations-[\w-]+)/i, tag: re(String.raw`opentable\.[a-z.]+${S}widget${S}reservation${S}loader|opentable\.[a-z.]+${S}(?:booking${S})?restref${S}client`) },
+  { id: 'tock', kind: 'booking', label: 'Tock booking', link: profile(String.raw`exploretock\.com`, 'join|about|search|explore|city|cities|login|signup|account|careers|privacy|terms|help|business|press|blog|giftcards?', String.raw`[\w-]+`), tag: re(String.raw`exploretock\.com${S}tock\.js|\btock\(\s*['"]init['"]\s*,\s*['"][\w-]+`) },
+  { id: 'toast-tables', kind: 'booking', label: 'Toast Tables booking', link: /^https?:\/\/tables\.toasttab\.com\/restaurants\/[\w-]+/i, tag: re(String.raw`tables\.toasttab\.com${S}[\w-]`) },
   { id: 'google-booking', kind: 'booking', platform: 'google', label: 'Google Calendar appointment booking', link: /^https?:\/\/(?:calendar\.app\.google\/\w+|calendar\.google\.com\/calendar\/(?:u\/\d+\/)?appointments\/)/i, tag: re(String.raw`calendar\.google\.com${S}calendar${S}scheduling-button-script|calendar\.google\.com${S}calendar${S}(?:u${S}\d+${S})?appointments${S}`) },
 
   // Chat.
@@ -88,16 +97,37 @@ const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s)
 const abs = (href: string, base: string) => { try { return new URL(decode(href.trim()), base).href; } catch { return ''; } };
 const attr = (tag: string, name: string) => decode(tag.match(re(String.raw`\s${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`))?.slice(1).find((x) => x !== undefined) ?? '');
 
+// Cookie consent tools: by their own script, or by the marks they leave on the scripts they hold back.
+const CONSENT: [string, RegExp][] = [
+  ['Cookiebot', /consent\.cookiebot\.(?:com|eu)|data-cookieconsent\s*=/i], ['iubenda', /iubenda\.com|_iub_cs_activate|data-iub-purposes/i],
+  ['CookieYes', /cdn-cookieyes\.com|data-cookieyes\s*=/i], ['OneTrust', /cdn\.cookielaw\.org|optanon-category|otSDKStub/i], ['Complianz', /complianz|cmplz|\sdata-service\s*=/i],
+];
+/** The consent tool named by some script tags (their opening tags only: a word in the page's text is no tool). */
+export const consentToolOf = (html: string) => {
+  const tags = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]).join(' ');
+  return CONSENT.find(([, r]) => r.test(tags))?.[0];
+};
+/**
+ * A script the browser does not run until a consent tool switches it on (type="text/plain"): ", loads after cookie
+ * consent (Cookiebot)". The tool is the one the tag itself names, else the page's. A script that runs: ''.
+ */
+const heldBy = (open: string, pageTool?: string) => {
+  if (!/\stype\s*=\s*["']?text\/plain/i.test(open)) return '';
+  const tool = consentToolOf(open) ?? pageTool;
+  return `, loads after cookie consent${tool ? ` (${tool})` : ''}`;
+};
+
 /** The parts of a page the rules read. */
 function partsOf(html: string, pageUrl: string) {
   const links = [...html.matchAll(/<(?:a|area)\b[^>]*>/gi)].map((m) => attr(m[0], 'href'))
     .concat([...html.matchAll(/<form\b[^>]*>/gi)].map((m) => attr(m[0], 'action')))
     .filter(Boolean).map((h) => (/^(?:whatsapp|mailto|tel):/i.test(h) ? h : abs(h, pageUrl))).filter(Boolean);
+  const tool = consentToolOf(html);
   const tags = [...html.matchAll(/<(script|iframe|img)\b[^>]*>/gi)]
-    .map((m) => [m[1].toLowerCase(), attr(m[0], 'src') || attr(m[0], 'data-src')] as const).filter(([, src]) => src)
-    .map(([el, src]) => ({ text: abs(src, pageUrl) || src, say: `${el} src` }))
+    .map((m) => [m[1].toLowerCase(), attr(m[0], 'src') || attr(m[0], 'data-src'), m[0]] as const).filter(([, src]) => src)
+    .map(([el, src, open]) => ({ text: abs(src, pageUrl) || src, say: `${el} src${el === 'script' ? heldBy(open, tool) : ''}` }))
     .concat([...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter((m) => !/\ssrc\s*=/i.test(m[1]) && m[2].trim())
-      .map((m) => ({ text: m[2], say: 'inline script' })));
+      .map((m) => ({ text: m[2], say: `inline script${heldBy(m[0].slice(0, m[0].indexOf('>') + 1), tool)}` })));
   const forms = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].map((m) => m[0]);
   return { links, tags, forms };
 }
@@ -128,11 +158,42 @@ export function detect(html: string, pageUrl: string): Finding[] {
   return out;
 }
 
-/** What a script file proves (a Tag Manager container): the tag rules, on its whole text. */
-export function detectScript(js: string, url: string): Finding[] {
+/**
+ * What a script file proves (a Tag Manager container): the tag rules, on its whole text. `held`: what holds the file
+ * back (", loads after cookie consent (OneTrust)" for a container that waits for consent), said in each proof.
+ */
+export function detectScript(js: string, url: string, held = ''): Finding[] {
   const out: Finding[] = [];
-  for (const rule of RULES) prove(rule, url, out, [{ text: js, say: 'script file' }], rule.tag);
+  for (const rule of RULES) prove(rule, url, out, [{ text: js, say: `script file${held}` }], rule.tag);
   return out;
+}
+
+/** The site's own script files a page loads, those held back for cookie consent first, with what holds each back. */
+export function ownScripts(html: string, pageUrl: string): { url: string; held: string }[] {
+  const site = host(new URL(pageUrl)), tool = consentToolOf(html), seen = new Set<string>();
+  return [...html.matchAll(/<script\b[^>]*>/gi)].flatMap((m) => {
+    const src = attr(m[0], 'src') || attr(m[0], 'data-src');
+    const url = src ? abs(src, pageUrl) : '';
+    if (!/^https?:/.test(url) || host(new URL(url)) !== site || seen.has(url)) return [];
+    seen.add(url);
+    return [{ url, held: heldBy(m[0], tool) }];
+  }).sort((a, b) => Number(!!b.held) - Number(!!a.held));
+}
+
+/**
+ * Google Analytics that the site's own code adds (often only once a visitor accepts cookies, so it is not on the page as
+ * served): the file holds both a measurement id in quotes and the address of Google's tag library. It then "loads after
+ * cookie consent" when the file is held back for consent (`held`) or the word consent is within 2,000 characters of the
+ * id; `tool` (the page's consent tool) is named then. Never said to fire: only that the code is there.
+ */
+export function detectOwnScript(js: string, url: string, held = '', tool?: string): Finding[] {
+  const id = js.match(/["'`](G-[A-Z0-9]{8,12})["'`]/);
+  const lib = js.match(re(String.raw`googletagmanager\.com${S}gtag${S}js`));
+  if (!id || !lib) return [];
+  const near = /consent/i.test(js.slice(Math.max(0, id.index! - 2000), id.index! + 2000));
+  const after = held || (near ? `, loads after cookie consent${tool ? ` (${tool})` : ''}` : '');
+  const ga = RULES.find((r) => r.id === 'ga4')!;
+  return [compact({ id: ga.id, kind: ga.kind, platform: ga.platform, label: ga.label, proof: `script file, the site's own code${after}: ${id[0]} … ${short(lib[0])}`, where: url, pages: [url] })];
 }
 
 /** Findings from many pages as one list: one per id, the first proof kept, every page it was seen on listed. */

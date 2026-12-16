@@ -73,6 +73,20 @@ test('a list tool proved by the address the email form sends to is that form: on
   assert.deepEqual(ids(siteMap(scan, ['mailchimp'], 'mine').nodes).filter((id) => id.startsWith('cap-')), ['cap-mailchimp']);
 });
 
+test('measurement held back for cookie consent says so wherever it is named, and a Google tag or a script is named as such', () => {
+  const held = f('ga4', 'data', 'Google Analytics 4', 'inline script, loads after cookie consent (iubenda): gtag(\'config\', \'G-ABC', SITE, { platform: 'googleanalytics' });
+  const own = f('ga4', 'data', 'Google Analytics 4', 'script file, the site\'s own code, loads after cookie consent: "G-Y83VHP2GQ5" … googletagmanager.com/gtag/js', `${SITE}assets/index-abc.js`, { platform: 'googleanalytics' });
+  const gt = f('gtag-GT-TNFZ2NG5', 'data', 'Google tag container GT-TNFZ2NG5', 'script src: googletagmanager.com/gtag/js?id=GT-TNFZ2NG5');
+  const inGt = f('ga4', 'data', 'Google Analytics 4', 'script file: "vtp_instanceDestinationId":"G-EEX80MK213', 'https://www.googletagmanager.com/gtag/js?id=GT-TNFZ2NG5', { platform: 'googleanalytics' });
+  const fires = (x: Finding) => steps(siteMap({ ...SCAN, findings: [x] }, [x.id], 'mine').nodes).find((n) => n.id === 'home')!.data.fires;
+  assert.deepEqual(fires(held), ['Google Analytics 4, after cookie consent'], 'never said to fire on every visit');
+  assert.deepEqual(fires(gt), ['Google tag container GT-TNFZ2NG5']);
+  assert.match(siteMap({ ...SCAN, findings: [own] }, ['ga4'], 'mine').description!, /Measured: Google Analytics 4, after cookie consent \(in the script \/assets\/index-abc\.js\)\./);
+  assert.equal(proofLine(own, SITE), 'Found: Google Analytics 4 in the script /assets/index-abc.js');
+  assert.equal(proofLine(inGt, SITE), 'Found: Google Analytics 4 in the Google tag GT-TNFZ2NG5');
+  assert.match(strategyPrompt({ ...SCAN, findings: [held] }, ['ga4'], 'mine'), /\n- Google Analytics 4, after cookie consent, the home page\n/);
+});
+
 test('measurement is no card: it fires on the page it was found on, else the description says it', () => {
   const d = siteMap(SCAN, SCAN.findings.map((x) => x.id), 'mine');
   assert.ok(!ids(d.nodes).some((id) => /ga4|gtm/.test(id)));
