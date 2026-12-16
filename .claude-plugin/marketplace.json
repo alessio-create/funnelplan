@@ -11,7 +11,7 @@
       "name": "funnelplan",
       "source": "./",
       "description": "Map customer journeys, plan site pages and sections, write email sequences and check a funnel, with Claude building the map in Funnelplan.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "category": "productivity"
     }
   ]

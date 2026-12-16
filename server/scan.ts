@@ -15,7 +15,7 @@ type Lookup = (host: string) => Promise<{ address: string }[]>;
 /** A page as a browser shows it once its scripts ran: the HTML of its DOM. */
 export type Render = (url: string) => Promise<string>;
 
-const UA = 'Funnelplan-scan/0.3 (+https://github.com/alessio-create/funnelplan)';
+const UA = 'Funnelplan-scan/0.4 (+https://github.com/alessio-create/funnelplan)';
 const TIMEOUT = 8_000, MAX_BYTES = 2_000_000, MAX_HOPS = 3, MAX_PAGES = 60, MAX_READ = 5;
 
 // Loopback, private, link-local, carrier-grade NAT, "this network", multicast and reserved: never the open web.
