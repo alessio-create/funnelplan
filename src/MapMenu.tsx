@@ -1,12 +1,15 @@
 // The map menu, under the map's name in the top bar: this map (its name and description, edited where they stand),
 // every map the person has made (open, rename, duplicate, download, delete), and one "New map" button that opens the
-// ways to start one as a second level of the same menu.
+// ways to start one as a second level of the same menu. Last, Agents: the agents that work on the open map through
+// Funnelplan's MCP server, and how to connect one (AgentsPanel.tsx). It sits here, not in Display: Display only changes
+// what the map shows, and an agent, like the list of maps, is about the whole app on this computer.
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, Columns3, CopyPlus, Download, Ellipsis, FilePlus2, FolderOpen, GitBranch, Globe, ListChecks, Network, Pencil, Plus, Route, Search,
   Trash2, WandSparkles, type LucideIcon,
 } from 'lucide-react';
 import { byRecent, count, editedAgo, type MapInfo } from './mapLibrary.ts';
+import { AgentsEntry } from './AgentsPanel.tsx';
 import './maps.css';
 
 const TEMPLATE_ICON: Record<string, LucideIcon> = { system: Network, flow: GitBranch, plan: Columns3, touch: Route, delivery: ListChecks };
@@ -67,6 +70,8 @@ export default function MapMenu(p: {
   onDownload: (id: string) => void; onDelete: (id: string) => void;
   templates: { id: string; name: string; description: string }[];
   onBlank: () => void; onDescribe: () => void; onWebsite: () => void; onTemplate: (id: string) => void; onOpenFile: () => void;
+  /** Opens the Agents panel; left out where no MCP server can run (the hosted copy). */
+  onAgents?: () => void;
 }) {
   const [level, setLevel] = useState<'main' | 'new'>('main');
   const [act, setAct] = useState<Act>(null);
@@ -187,6 +192,7 @@ export default function MapMenu(p: {
           <span className="pop-text"><b>New map</b><small>Blank, drawn by Claude, from a website, a template or a .json file</small></span>
           <ChevronRight size={15} aria-hidden="true" />
         </button>
+        {p.onAgents && <AgentsEntry onOpen={() => { p.close(); p.onAgents!(); }} />}
       </div>
     </>
   );

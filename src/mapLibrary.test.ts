@@ -142,11 +142,11 @@ test('the bridge keeps each map in its own file, next to map.json and never in i
   assert.deepEqual(Object.keys(onDisk), ['id', 'name', 'pieces', 'updatedAt', 'doc']);
   assert.deepEqual([onDisk.id, onDisk.name, onDisk.pieces, onDisk.updatedAt, onDisk.doc.id], ['file5678', 'Filed', 2, 5000, 'file5678']);
   assert.deepEqual(store.readStore(), shared, 'map.json is untouched: it stays the open map');
-  // A file that is not a map, or not named like one, is not listed.
+  // A file that is not a map, or not named like one, is not listed; asked for, one that cannot be read is an error, never "no map".
   writeFileSync(join(home, 'maps', 'junk1234.json'), 'not json');
   writeFileSync(join(home, 'maps', 'notes.txt'), 'x');
   assert.deepEqual((await lib.list()).map((m) => m.id), ['file5678']);
-  assert.equal(await lib.get('junk1234'), null);
+  await assert.rejects(lib.get('junk1234'), /500/);
 });
 
 test('the bridge refuses an id that is not one, before it can name a file', async () => {

@@ -1,5 +1,5 @@
 import type { MapDoc } from './model.ts';
-import { sanitize } from './model.ts';
+import { asImported, sanitize } from './model.ts';
 
 // A share link carries the whole map in the URL hash: no server, nothing stored.
 // ponytail: very large maps make very long links; add a paste-bin backend only if people hit browser URL limits.
@@ -20,6 +20,9 @@ function fromBase64Url(s: string) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
+// A share link carries the map, each comment and note with the author it shows (by, and which agent). The record of what
+// agents wrote (agent-items.json) and which agents connected (agents.json) never leave this computer, so a map opened
+// from a link or a file reads every agent's item as imported (fromElsewhere), with or without a server to vouch.
 export async function encodeMap(doc: MapDoc) {
   const json = new TextEncoder().encode(JSON.stringify(sanitize(doc)));
   return toBase64Url(await pipe(json, new CompressionStream('deflate-raw')));
@@ -27,5 +30,8 @@ export async function encodeMap(doc: MapDoc) {
 
 export async function decodeMap(code: string): Promise<MapDoc> {
   const json = await pipe(fromBase64Url(code), new DecompressionStream('deflate-raw'));
-  return sanitize(JSON.parse(new TextDecoder().decode(json)));
+  return fromElsewhere(JSON.parse(new TextDecoder().decode(json)));
 }
+
+/** A map that came from outside (a share link, a .json file): its agents' items are imported, never the agents' own. */
+export const fromElsewhere = (raw: unknown): MapDoc => asImported(sanitize(raw));

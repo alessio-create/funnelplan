@@ -26,7 +26,9 @@ import { domainOf, markProposed, originOf, strategyPrompt, swapOrigin, type Orig
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
-import { decodeMap, encodeMap } from './share.ts';
+import { decodeMap, encodeMap, fromElsewhere } from './share.ts';
+import { whoSaved } from './agents.ts';
+import AgentsPanel from './AgentsPanel.tsx';
 import { toPrompt } from './prompt.ts';
 import { addAt, addNext, addPage, arrange, facing, feedOrder, flowDir, folded, frames, freeSpot, insertOnEdge, moveStep, nextAnswer, nextEmail, notesOn, planSite, withPostRows, sizeOf, untangle, type Direction } from './flow.ts';
 import { buildSite, libraryPage } from './library.ts';
@@ -47,7 +49,7 @@ import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Banknote, CalendarDays, Check, PanelsTopLeft, Target } from 'lucide-react';
 import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
-import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf } from './model.ts';
+import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf, withAuthors } from './model.ts';
 import { budgetLine } from './planText.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
@@ -191,6 +193,7 @@ function Editor() {
   const failed = (at: string, err: unknown, more?: { instruction: string; opts: WriteOpts }) => setFail({ at, message: err instanceof StudioError ? err.message : 'Something went wrong while writing.', ...more });
   const [keysOpen, setKeysOpen] = useState(false);
   const [howOpen, setHowOpen] = useState(false); // "How a map works", from the bar's help menu
+  const [agentsOpen, setAgentsOpen] = useState(false); // the Agents panel, from the map menu
   // Hand: a drag on the canvas moves the map (as before). Select: it draws a box around pieces.
   const [tool, setTool] = useState<'select' | 'hand'>('hand');
   // The decision, lane or note whose text is open on the canvas.
@@ -401,7 +404,7 @@ function Editor() {
   // picks up what Claude changes there (MCP server), without moving the view.
   const shared = useRef({ rev: -1, last: '' });
   /** keep: the map on screen is filed before another one takes its place (not at start-up: there the file is the newer copy). */
-  const applyShared = useCallback((s: { rev: number; by: string; doc: MapDoc }, note?: string, keep = true) => {
+  const applyShared = useCallback((s: { rev: number; by: string; agent?: string; doc: MapDoc }, note?: string, keep = true) => {
     shared.current.rev = s.rev;
     const d = sanitize(s.doc);
     shared.current.last = JSON.stringify(d);
@@ -410,7 +413,7 @@ function Editor() {
       if (keep && lib.current) leave(lib.current).then(refreshMaps, () => {});
       openDoc(d, false); // the next save files it
       if (!d.nodes.length) fitSoon.current = false; // an empty map by Claude fills up step by step: the view stays put, as it always has
-      if (note) { hinted.current = true; flash(`Claude is working on another map: "${d.name}". The one you had open is in the map menu.`, 6000); }
+      if (note) { hinted.current = true; flash(`${whoSaved(s.agent)} is working on another map: "${d.name}". The one you had open is in the map menu.`, 6000); }
       return;
     }
     setName(d.name);
@@ -483,25 +486,44 @@ function Editor() {
     const t = setInterval(() => {
       if (shared.current.rev < 0) return;
       fetch('/api/map', { headers: BRIDGE }).then((r) => (r.ok ? r.json() : null)).then((s) => {
-        if (s && s.rev > shared.current.rev && s.by === 'claude') applyShared(s, 'Claude updated the map');
+        if (s && s.rev > shared.current.rev && s.by === 'claude') applyShared(s, `${whoSaved(s.agent)} updated the map`);
       }).catch(() => {});
     }, 1500);
     return () => clearInterval(t);
   }, [applyShared]);
+  /**
+   * The authors the server saved (its answer to a save: server/store.ts vouch) on the screen and in every undo step, so
+   * taking them is no step of its own and Undo never brings back a name the server dropped. Nothing else is touched.
+   */
+  const takeAuthors = useCallback((saved: MapDoc) => {
+    const h = hist.current;
+    const fix = (snap: string) => { const d = JSON.parse(snap) as MapDoc; return JSON.stringify(sanitize({ ...d, nodes: withAuthors(d.nodes, saved) })); };
+    h.past = h.past.map(fix);
+    h.future = h.future.map(fix);
+    if (h.last) h.last = fix(h.last);
+    setNodes((ns) => withAuthors(ns, saved));
+  }, [setNodes]);
+  const [retry, setRetry] = useState(0); // a save the server refused (a map file it could not read) is sent again
   useEffect(() => {
     if (shared.current.rev < 0) return;
     const t = setTimeout(() => {
       const body = JSON.stringify(sanitize(doc()));
       if (body === shared.current.last) return;
       shared.current.last = body;
+      const sentFor = openId.current; // an answer that lands after another map opened is not laid on it
       fetch('/api/map', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-sitemap-studio': '1' }, body: JSON.stringify({ doc: JSON.parse(body), baseRev: shared.current.rev }) })
         .then(async (r) => {
-          if (r.status === 409) applyShared(await r.json(), 'Claude changed the map meanwhile: showing its version');
-          else if (r.ok) shared.current.rev = (await r.json()).rev;
+          if (r.status === 409) { const s = await r.json(); applyShared(s, `${whoSaved(s.agent)} changed the map meanwhile: showing its version`); }
+          else if (r.ok) {
+            const s: { rev: number; doc?: MapDoc } = await r.json();
+            shared.current.rev = s.rev;
+            // The server keeps an agent's name only where its record says so (server/store.ts vouch): show who it saved.
+            if (s.doc && JSON.stringify(s.doc) !== body && openId.current === sentFor) takeAuthors(s.doc);
+          } else if (r.status >= 500 && shared.current.last === body) { shared.current.last = ''; setTimeout(() => setRetry((n) => n + 1), 2000); }
         }).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [doc, applyShared]);
+  }, [doc, applyShared, takeAuthors, retry]);
 
   const order = useMemo(() => feedOrder(nodes, edges), [nodes, edges]);
   const orderMap = useMemo(() => new Map(order.map((id, i) => [id, i + 1])), [order]);
@@ -911,7 +933,7 @@ function Editor() {
 
   const openFile = async (file: File | undefined) => {
     if (!file) return;
-    try { newMap(sanitize(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
+    try { newMap(fromElsewhere(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
   };
 
   const exportImage = async (format: 'png' | 'svg') => {
@@ -973,6 +995,7 @@ function Editor() {
     }
     if (typing) { if (e.key === 'Escape') (el as HTMLElement).blur(); return; }
     if (howOpen) { if (e.key === 'Escape') setHowOpen(false); return; } // the dialog is read: no key acts on the map behind it
+    if (agentsOpen) { if (e.key === 'Escape') setAgentsOpen(false); return; }
     if (insert && e.key === 'Escape') return setInsert(null); // the menu without the cursor in it (a phone)
     if (mod && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 'redo' : 'undo'); return; }
     if (mod && k === 'y') { e.preventDefault(); travel('redo'); return; }
@@ -1686,7 +1709,8 @@ function Editor() {
                     stats={`${count(health.stats.pieces, 'piece')} · ${count(health.stats.decisions, 'decision')} · ${health.content.written} written`}
                     maps={maps} openId={mapId} pieces={health.stats.pieces} saveKey={`${MOD} S`} onShown={refreshMaps}
                     onOpen={openMap} onRename={renameMap} onDuplicate={duplicateMap} onDownload={downloadMap} onDelete={deleteMap}
-                    templates={templateInfo} onBlank={newBlank} onDescribe={() => setNewOpen(true)} onWebsite={() => setScanOpen(true)} onTemplate={openTemplate} onOpenFile={() => fileInput.current?.click()} />
+                    templates={templateInfo} onBlank={newBlank} onDescribe={() => setNewOpen(true)} onWebsite={() => setScanOpen(true)} onTemplate={openTemplate} onOpenFile={() => fileInput.current?.click()}
+                    onAgents={hosted ? undefined : () => setAgentsOpen(true)} />
                 )}
               </Popover>
             )}
@@ -2141,6 +2165,7 @@ function Editor() {
             </div>
           </dialog>
         )}
+        {agentsOpen && <AgentsPanel onClose={() => setAgentsOpen(false)} />}
         {keysOpen && (
           <dialog ref={asModal} className="modal-back" aria-label="Keyboard shortcuts" onClose={() => setKeysOpen(false)} onClick={() => setKeysOpen(false)}>
             <div className="modal keys" onClick={(e) => e.stopPropagation()}>

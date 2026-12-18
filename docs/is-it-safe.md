@@ -43,10 +43,14 @@ Each program is started directly with its arguments, never through a shell. Whic
 |---|---|---|
 | `~/.funnelplan/map.json` | the local server and the MCP server | every save of the open map |
 | `~/.funnelplan/maps/<id>.json` | the local server and the MCP server | every save of a map; deleted when you delete that map |
+| `~/.funnelplan/agents.json` | the MCP server | each time an agent's client connects |
+| `~/.funnelplan/agent-items.json` | the MCP server | each time an agent writes a comment or a sticky note: which one, where, and a hash of its words |
 | a `.tmp` file next to each of them | the same | for a moment, while a file is written whole |
 | `try-map.json` in the current folder | `npm run try-map` | only when you run it |
 | a `funnelplan-render-…` folder in the temporary folder | the local server | while the browser reads a page for **Start from a website**; deleted when it ends |
 | `src/benchmarks.ts` | `node scripts/pick-benchmarks.mjs` | only when you run it, to rebuild the default numbers |
+
+A map file that is there but cannot be read for a moment is never saved over: the save is refused and the app sends it again. A map opened from a share link or a file never shows its comments and notes as an agent's own words: they read "Imported · says Codex", because nothing on this computer checked them.
 
 Set `FUNNELPLAN_HOME` to put the map files somewhere other than `~/.funnelplan/`. The browser also keeps the open map, a few settings and each map's chat in its own storage (see [Privacy and security](privacy-and-security.md#what-is-kept-in-your-browser)).
 

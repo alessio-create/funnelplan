@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import { platformOf } from './platforms.ts';
+import { AGENT_WORD, authorName } from './agents.ts';
 
 // Touchpoint kinds. Icons live in nodes.tsx so this file stays free of React.
 export const KIND_KEYS = [
@@ -45,7 +46,11 @@ export type Color = keyof typeof COLORS;
 // lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
 // a message or a call, true says its people are contacts already: a list the person owns.
 // posts: on an organic channel (social, content), the posts of its editorial calendar, each on the day it goes out.
-export type Comment = { id: string; text: string; at: number; by?: 'claude' };
+// A comment's author: none, the person; by 'claude', an agent through the MCP server (the name is from when Claude was the
+// only one), and since agents are told apart `agent` says which one (src/agents.ts agentIn). The server keeps the record
+// of what agents wrote (server/store.ts vouch): the app's own saves cannot claim an agent. `imported`: an agent's item
+// from a map that came from elsewhere (a share link, another computer), named in words and never marked as proven here.
+export type Comment = { id: string; text: string; at: number; by?: 'claude'; agent?: string; imported?: true };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
 export type StepData = {
@@ -482,9 +487,45 @@ export const NOTE_COLORS = {
   pink: { fill: '#fbcfe8', text: '#831843' },
 } as const;
 export type NoteColor = keyof typeof NOTE_COLORS;
-export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude' };
-/** How a note looks and who it says made it: amber and "You" unless it says otherwise. */
-export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], by: d.by === 'claude' ? 'Claude' : 'You' });
+export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude'; agent?: string; imported?: true };
+/** How a note looks and who it says made it: amber and "You" unless it says otherwise; an agent by its name, never its mark (a note is on the map). */
+export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], by: authorName(d) });
+
+type Author = { by?: string; agent?: string; imported?: true };
+/**
+ * Who wrote each comment and note as the server saved them (its answer to the app's save), put on the pieces on screen
+ * or in an undo step: where the words are the ones saved (the server's verdict is on those words), the rest as it is,
+ * so what was typed meanwhile is kept.
+ */
+export function withAuthors<N extends AppNode | MapDoc['nodes'][number]>(nodes: N[], saved: MapDoc): N[] {
+  const was = new Map(saved.nodes.map((n) => [n.id, n]));
+  const who = <T extends Author & { text: string }>(x: T, s: Author & { text: string }) => {
+    if (x.text !== s.text) return x;
+    const { by: _b, agent: _a, imported: _i, ...rest } = x;
+    return compact({ ...rest, by: s.by, agent: s.agent, imported: s.imported }) as unknown as T;
+  };
+  return nodes.map((n) => {
+    const s = was.get(n.id);
+    if (n.type === 'note' && s?.type === 'note') return { ...n, data: who(n.data as NoteData, s.data) };
+    if (n.type !== 'step' || s?.type !== 'step' || !(n.data as StepData).comments) return n;
+    const cs = new Map((s.data.comments ?? []).map((c) => [c.id, c]));
+    return { ...n, data: { ...n.data, comments: (n.data as StepData).comments!.map((c) => (cs.has(c.id) ? who(c, cs.get(c.id)!) : c)) } };
+  });
+}
+
+const claims = (x: Author) => x.by === 'claude' || !!x.agent;
+/**
+ * A map whose agents' items this computer cannot vouch for (a share link, a file, a map new here: src/share.ts
+ * fromElsewhere, server/store.ts vouch): every comment and note that claims an agent is imported, read as
+ * "Imported · says Codex" and never as the agent's own (agents.ts authorName).
+ */
+export function asImported(d: MapDoc): MapDoc {
+  const imp = <T extends Author>(x: T): T => (claims(x) ? { ...x, by: 'claude', imported: true } : x);
+  return { ...d, nodes: d.nodes.map((n) => {
+    if (n.type === 'note') return { ...n, data: imp(n.data) };
+    return n.type === 'step' && n.data.comments ? { ...n, data: { ...n.data, comments: n.data.comments.map(imp) } } : n;
+  }) as MapDoc['nodes'] };
+}
 
 export type StepNode = Node<StepData, 'step'>;
 export type DecisionNode = Node<DecisionData, 'decision'>;
@@ -591,10 +632,15 @@ const plan = (v: unknown): Plan | undefined => {
   });
 };
 const platform = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : undefined);
+/** Which agent wrote it, kept as written when well formed (an agent this version does not know still loads: it reads as "other"), and whether it was imported. */
+const marks = (x: Record<string, unknown>) => {
+  const agent = typeof x.agent === 'string' && AGENT_WORD.test(x.agent) ? x.agent : undefined;
+  return { agent, imported: (x.by === 'claude' || agent) && x.imported === true ? (true as const) : undefined };
+};
 const comments = (v: unknown) => {
   if (!Array.isArray(v)) return undefined;
   const list = v.slice(0, 200).map((c) => obj(c)).filter((c) => typeof c.text === 'string' && c.text)
-    .map((c) => compact({ id: str(c.id, 40) || Math.random().toString(36).slice(2, 10), text: str(c.text, 2000), at: num(c.at), by: c.by === 'claude' ? ('claude' as const) : undefined }));
+    .map((c) => compact({ id: str(c.id, 40) || Math.random().toString(36).slice(2, 10), text: str(c.text, 2000), at: num(c.at), by: c.by === 'claude' ? ('claude' as const) : undefined, ...marks(c) }));
   return list.length ? list : undefined;
 };
 const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
@@ -800,7 +846,7 @@ function cleanNode(raw: unknown): AppNode | null {
       return compact({
         id, type: 'note' as const, position, width: num(n.width) || 200,
         height: num(n.height) || undefined,
-        data: compact({ text: str(d.text), color: typeof d.color === 'string' && Object.hasOwn(NOTE_COLORS, d.color) ? (d.color as NoteColor) : undefined, by: d.by === 'claude' || d.by === 'you' ? (d.by as 'claude' | 'you') : undefined }),
+        data: compact({ text: str(d.text), color: typeof d.color === 'string' && Object.hasOwn(NOTE_COLORS, d.color) ? (d.color as NoteColor) : undefined, by: d.by === 'claude' || d.by === 'you' ? (d.by as 'claude' | 'you') : undefined, ...marks(d) }),
       });
   }
   return null;

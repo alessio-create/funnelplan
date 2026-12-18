@@ -13,7 +13,7 @@ skills/              the four plugin skills: journey-map, site-plan, email-seque
 server/
   bridge.ts          the local server's routes, mounted on Vite (/api/map, /api/maps, /api/claude, /api/scan)
   claude.ts          finds and runs the Claude Code CLI
-  store.ts           map.json and the maps/ folder in ~/.funnelplan
+  store.ts           map.json and the maps/ folder in ~/.funnelplan; agents.json and agent-items.json (what agents wrote: vouch)
   mcp.ts             the MCP server and its 19 tools
   scan.ts            Start from a website: fetches a public site, or opens it in a local headless browser
 src/
@@ -36,6 +36,9 @@ src/
   library.ts         the library of page kinds, project types and industries
   templates.ts       the example maps
   share.ts           share links
+  agents.ts          which agent an MCP client is, who wrote a comment or note, the connect lines
+  agentMarks.tsx     the agents' logos (Simple Icons, CC0), the one place they live
+  AgentsPanel.tsx    the Agents panel, from the map menu
   mapLibrary.ts      every map you made: files through the server, or browser storage
   *.test.ts          the tests, next to the code they check
 scripts/pick-benchmarks.mjs   picks the default numbers from docs/benchmarks/research.json

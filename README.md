@@ -114,7 +114,7 @@ Describe a strategy and Claude draws the map. Ask a question, ask for a change (
 <td valign="top">
 
 **Claude Code builds maps too**<br>
-19 MCP tools let a Claude Code session read and build the map you have open, and the app shows each change within a second or two. The plugin adds four skills.
+19 MCP tools let a Claude Code session read and build the map you have open, and the app shows each change within a second or two. The plugin adds four skills. Codex, Gemini CLI, Cursor, Copilot and Windsurf connect too: **Agents** in the map menu gives each one's line, and their notes carry their name and logo.
 
 </td>
 <td valign="top">
@@ -214,6 +214,8 @@ claude plugin install funnelplan@funnelplan
 ```
 
 Start a new Claude Code session afterwards. The skills work on the map the app has open, so keep the app running (`npm run dev`) to watch it change. More in [Getting started](docs/getting-started.md).
+
+Other agents use the same MCP server. Open **Agents** in the map menu: it lists Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code with Copilot and Windsurf, each with the line that connects it on this computer, and whether it has connected. ChatGPT cannot connect: it reaches only MCP servers on the web, and this one runs on your computer.
 
 | Skill | Ask for it like this |
 |---|---|
@@ -343,4 +345,4 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 
 You may use, copy, change and share Funnelplan. If you share a changed version, or run one for other people over a network (a website, a hosted service), you must offer them its full source code under the same license. Version 0.3.0 and earlier were released under the MIT license, and those copies stay under it.
 
-Built with [React Flow](https://github.com/xyflow/xyflow) (MIT), [dagre](https://github.com/dagrejs/dagre) (MIT), [Lucide](https://lucide.dev) icons (ISC), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [html-to-image](https://github.com/bubkoo/html-to-image) (MIT), and Inter and JetBrains Mono (SIL Open Font License). Platform names on cards belong to their owners.
+Built with [React Flow](https://github.com/xyflow/xyflow) (MIT), [dagre](https://github.com/dagrejs/dagre) (MIT), [Lucide](https://lucide.dev) icons (ISC), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (Apache-2.0), [html-to-image](https://github.com/bubkoo/html-to-image) (MIT), and Inter and JetBrains Mono (SIL Open Font License). Platform names on cards belong to their owners. Agent logos come from [Simple Icons](https://simpleicons.org) (CC0) and are their owners' trademarks, shown only to name the agent.

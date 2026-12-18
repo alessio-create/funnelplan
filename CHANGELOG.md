@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Agents with their marks:** Funnelplan knows which agent writes through its MCP server (Claude Code, Codex, Gemini CLI, Cursor, VS Code with Copilot, Windsurf, or another one), from the name its client gives when it connects. A step's notes show each agent's comment with the agent's logo beside its name; a sticky note names its agent in words, and on a card the latest comment shows the agent's own letter (no logo on the map). "Codex updated the map" says who changed it. Comments and notes from before read as Claude's, as they were. (#66)
+- **The Agents panel:** **Agents** in the map menu lists every agent with its logo, whether it has connected to this computer and when it was last seen, and the line that connects it, with this computer's path to the MCP server (and `FUNNELPLAN_HOME` when you set it), ready to copy. ChatGPT is listed as what it is: it reaches only an MCP server on the web, so the panel points to Codex. (#66)
+- **The app cannot sign as an agent:** the MCP server keeps its own record of what each agent wrote (`agent-items.json`: on which map, on which card, with which words). A comment or note is an agent's only where that record says so: one the app sends as an agent's, one moved to another card or map, and a note you rewrite are yours. Delete an agent's comment and bring it back with Undo: it is the agent's again. A map new to this computer (a share link, a file, a duplicate, another computer) shows its agents' items as "Imported · says Codex", muted, with no logo and no agent letter: never as the agent's own words, never as yours. A map file that cannot be read for a moment refuses the save, which the app sends again, instead of being checked against nothing. Undo keeps every change made while a save answered. (#66)
+
 ## 0.4.1 (2026-12-16)
 
 - **Time limits:** reading a website stops at 60 seconds and gives what it read by then, saying the rest was left out; before, a slow site could take about four minutes. A Claude request stops at 10 minutes and says so, instead of running until the tab closes. (#64)
