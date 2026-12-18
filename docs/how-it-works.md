@@ -43,7 +43,7 @@ Each route answers only requests from this computer that come from the app's own
 | `~/.funnelplan/maps/<id>.json` | Every map you made, one file each: the map with its name, its number of pieces and when it was last edited |
 | `~/.funnelplan/map.json` | The open map: the one on screen, and the one Claude reads and edits through the MCP server. Opening another map writes that one here |
 | `~/.funnelplan/agents.json` | Each MCP client that connected: its name, the agent it is, when it was first and last seen (the 50 most recent). Only a record: a missing or broken file reads as none |
-| `~/.funnelplan/agents.key` | A random key made once, with which the MCP server seals the comments and notes an agent writes. It never leaves this computer |
+| `~/.funnelplan/agent-items.json` | What each agent wrote through the MCP server: each comment and sticky note's id, its map, its card, the agent and a hash of its words. Only the MCP server writes it, and it never leaves this computer |
 
 - Set `FUNNELPLAN_HOME` to keep both somewhere else.
 - Before the name Funnelplan the folder was `~/.sitemap-studio`. A computer that has it, and no `~/.funnelplan`, keeps using it.
@@ -75,10 +75,13 @@ Any MCP client can start the server: Claude Code, Codex CLI, Gemini CLI, Cursor,
 | anything else | Other agent |
 
 - Each save says which agent made it (`map.json`'s `agent`), and the app's message names it: "Codex updated the map".
-- A comment or a sticky note an agent leaves carries `by: "claude"` (the MCP server's mark from before agents were told apart), `agent` and a `seal`: a keyed hash (HMAC-SHA256) made with `agents.key`. A comment's seal covers its id, agent, words and time; a note's its id and agent, since you may edit a note's words.
-- When the app saves a map (`PUT /api/map` or `/api/maps/<id>`), a comment or note that claims an agent keeps the claim only with a right seal, or when the saved map already holds it as it is. Anything else is saved as yours. So the app cannot sign as an agent, an agent's comment cannot be edited (it goes back as it was), and one deleted and brought back with Undo stays the agent's.
+- A comment or a sticky note an agent leaves carries `by: "claude"` (the MCP server's mark from before agents were told apart) and `agent`, and the MCP server notes it in `agent-items.json`: its map, its card (a note: the note itself), the agent and a SHA-256 hash of its words as the map keeps them (2000 characters at most, the limit the MCP tools take). The map itself carries no proof.
+- When the app saves a map (`PUT /api/map` or `/api/maps/<id>`), it is checked against one map: the one on this computer with that id (`map.json`, or its file in `maps/`). A comment or note that claims an agent is the agent's when the record has it on that map, on that card, with those words; one deleted and brought back with Undo is the agent's again. The record has it elsewhere or with other words (moved, copied, rewritten): it is yours. The record does not know it but the map on disk holds it as it is (comments from before the record): it stays as it is. The map is new to this computer (a share link, a file, another computer): it is kept as imported. Any other claim is yours. `PUT /api/map` answers with the map as saved, so the screen shows who each comment is by without a reload.
+- A rewritten sticky note is yours, not "edited by you": once its words are yours, a name on it would say the agent wrote words it did not. Moved or recoloured, a note keeps its agent.
+- An imported comment or note shows its agent's name in words with "· imported" ("Codex · imported") and never the logo: this computer has no record that the agent wrote it. Deleted and brought back with Undo after a save, it comes back as yours (there is no record to bring it back from).
+- This guards against the app posing as an agent. A program that can write to `~/.funnelplan` (an agent with file access included) can still write `map.json` or `agent-items.json` directly: the data folder is yours, and what runs as you can change it.
 - A comment or note from before carries `by: "claude"` and nothing else: it reads as Claude's. An agent this version does not know (a newer Funnelplan wrote it) is kept as written and reads as "Other agent".
-- A share link carries each comment's and note's author (`by`, `agent`) as the map shows it, never its seal or `agents.json`.
+- A share link carries each comment's and note's author (`by`, `agent`) as the map shows it, never `agent-items.json` or `agents.json`: opened on another computer, its agents' items read as imported there.
 - Each client is noted in `agents.json` as it connects. The Agents panel (map menu) reads it: an agent shows as connected once it has started the server, with when it was last seen.
 
 A client could give another client's name: the name is what the client says it is.

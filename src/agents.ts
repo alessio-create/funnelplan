@@ -1,6 +1,7 @@
 // Which agent wrote it. An MCP client says who it is when it connects (initialize's clientInfo.name); agentOf turns that
 // into one of the agents Funnelplan knows, and the MCP server (server/mcp.ts) puts it on every comment and sticky note it
-// writes (`agent`, sealed by server/store.ts so the app's own saves cannot claim it) and on the map it saves (Stored.agent).
+// writes (`agent`; the server keeps its own record of them, server/store.ts, so the app's saves cannot claim one) and on
+// the map it saves (Stored.agent).
 // The app draws that agent's mark beside its name where a comment is listed, never on the map's cards. Tested in
 // src/agents.test.ts.
 
@@ -50,10 +51,22 @@ export function agentOf(client?: string): AgentId {
  * know reads as "other"), else the one legacy rule: before agents were told apart, `by: 'claude'` was the MCP server's
  * mark, and Claude the only agent. No `by` (or 'you') is the person: undefined.
  */
-export function agentIn(x: { by?: string; agent?: string }): AgentId | undefined {
+export function agentIn(x: { by?: string; agent?: string; imported?: boolean }): AgentId | undefined {
+  if (x.imported) return undefined; // from elsewhere: named in words (authorName), never marked
   if (x.agent) return isAgent(x.agent) ? x.agent : 'other';
   return x.by === 'claude' ? 'claude' : undefined;
 }
+
+/**
+ * Who it says wrote it, in words: the agent's name; "Codex · imported" for an agent's item on a map that came from
+ * elsewhere (a share link, another computer), which this computer has no record of; else "You".
+ */
+export function authorName(x: { by?: string; agent?: string; imported?: boolean }): string {
+  const a = agentIn({ by: x.by, agent: x.agent });
+  return a ? `${AGENTS[a].name}${x.imported ? ' · imported' : ''}` : 'You';
+}
+/** The one letter a card's avatar shows for it: the agent's (imported too: a letter is no mark), else "Y". */
+export const authorLetter = (x: { by?: string; agent?: string }) => { const a = agentIn({ by: x.by, agent: x.agent }); return a ? AGENTS[a].letter : 'Y'; };
 
 /** "Claude updated the map", "An agent updated the map": who made a save the app picks up. */
 export const whoSaved = (agent?: string) => {

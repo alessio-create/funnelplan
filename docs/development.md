@@ -13,7 +13,7 @@ skills/              the four plugin skills: journey-map, site-plan, email-seque
 server/
   bridge.ts          the local server's routes, mounted on Vite (/api/map, /api/maps, /api/claude, /api/scan)
   claude.ts          finds and runs the Claude Code CLI
-  store.ts           map.json and the maps/ folder in ~/.funnelplan; agents.json and the agents' seal
+  store.ts           map.json and the maps/ folder in ~/.funnelplan; agents.json and agent-items.json (what agents wrote: vouch)
   mcp.ts             the MCP server and its 19 tools
   scan.ts            Start from a website: fetches a public site, or opens it in a local headless browser
 src/

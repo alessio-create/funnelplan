@@ -11,13 +11,21 @@ import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
 
 /** This computer's path to the MCP server, for the Agents panel's connect lines. */
 const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url)).split('\\').join('/');
-/** The map as saved, or nothing when its file cannot be read (what an agent's claim is checked against). */
+/** The map as saved, or nothing when its file cannot be read. */
 const savedMap = () => { try { return readStore().doc; } catch { return undefined; } };
-/** A map the app sends, as the app may send it: no agent's name it did not get from the server (store.ts vouch). */
-const asApp = (doc: unknown, id?: string) => {
+/**
+ * The copies on disk of map `id`, what an agent's claim is checked against (store.ts vouch): map.json when it is that map
+ * (or one from before maps had ids), and its library entry. The id only picks among maps on this computer: one that is
+ * not on disk has no copies, so it is new here, and a save is checked against that one map, never two.
+ */
+const onDisk = (id?: string): MapDoc[] => {
+  const open = savedMap();
+  return [open && (!open.id || open.id === id) ? open : undefined, id && MAP_ID.test(id) ? readMap(id)?.doc : undefined].filter((d): d is MapDoc => !!d);
+};
+/** A map the app sends, as the app may send it: no agent's name the server has no record of (store.ts vouch). */
+const asApp = (doc: unknown) => {
   const d = sanitize(doc);
-  const filed = d.id ?? id;
-  return vouch(d, [savedMap(), filed && MAP_ID.test(filed) ? readMap(filed)?.doc : undefined]);
+  return vouch(d, onDisk(d.id));
 };
 
 function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body: string) => void) {
@@ -58,7 +66,7 @@ function library(req: Connect.IncomingMessage, res: ServerResponse) {
   readBody(req, res, (body) => {
     try {
       const input = JSON.parse(body) as { doc?: unknown; updatedAt?: unknown };
-      end(200, writeMap(id, asApp({ ...(input.doc as object), id }, id), typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
+      end(200, writeMap(id, asApp({ ...(input.doc as object), id }), typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
     } catch { end(400); } // not JSON, or not a map
   });
 }
@@ -112,7 +120,8 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
             const cur = readStore();
             // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
             if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) return { status: 409, body: cur };
-            try { return { status: 200, body: { rev: writeStore(asApp(input.doc) as MapDoc, 'app').rev } }; } catch { return { status: 400, body: {} }; }
+            // The doc as saved comes back: an author the server did not keep shows as saved, with no reload.
+            try { const s = writeStore(asApp(input.doc), 'app'); return { status: 200, body: { rev: s.rev, doc: s.doc } }; } catch { return { status: 400, body: {} }; }
           });
         } catch (e) { out = { status: 500, body: { error: (e as Error).message } }; }
         res.statusCode = out.status;

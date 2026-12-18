@@ -1,11 +1,11 @@
 // The map the app and Claude share on this computer: ~/.funnelplan/map.json.
 // Every save bumps `rev` and records who made it, so the app can pick up Claude's changes.
 // Next to it, the library: every map the person has made, one file each, in ~/.funnelplan/maps.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MAP_ID, sanitize, type Comment, type MapDoc, type NoteData } from '../src/model.ts';
+import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
 import { AGENT_WORD, agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
 import { byRecent, infoOf, nextEntry, readEntry, type MapEntry, type MapInfo } from '../src/mapLibrary.ts';
 
@@ -122,61 +122,77 @@ export function deleteMap(id: string) {
   rmSync(mapFile(id), { force: true });
 }
 
-// ---------- Which agent wrote it: the seal, and the agents that connected ----------
+// ---------- Which agent wrote it: the record of what agents wrote, and the agents that connected ----------
 
 /**
- * This computer's key for the seal on what an agent writes (agents.key, made once): only a process that can read it, the
- * MCP server, can put an agent's name on a comment or a note. Created with 'wx', so two processes that start together
- * agree on one key: the one that loses the race reads the winner's (retried while it is still being written).
+ * One comment or sticky note an agent wrote through the MCP server, in ~/.funnelplan/agent-items.json: on which map, on
+ * which card (a note: the note itself), which agent, and the hash of its words as the map keeps them. Only the MCP
+ * server writes it (recordItem). The document carries no proof: an item is the agent's when this record says so.
  */
-let key: Buffer | undefined;
-function sealKey(): Buffer {
-  if (key) return key;
-  const file = join(DIR, 'agents.key');
-  mkdirSync(DIR, { recursive: true });
-  try { writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
-  for (let i = 0; i < 200; i++) {
-    const hex = readFileSync(file, 'utf8').trim();
-    if (/^[0-9a-f]{64}$/.test(hex)) return (key = Buffer.from(hex, 'hex'));
-    sleep(5);
-  }
-  throw new Error(`The agents' key ${file} cannot be read: delete it and start again.`);
+export type AgentItem = { id: string; kind: 'comment' | 'note'; map: string; node: string; agent: string; hash: string; at: number };
+const ITEMS_FILE = join(DIR, 'agent-items.json');
+export const textHash = (text: string) => createHash('sha256').update(text).digest('base64url');
+const itemOk = (x: unknown): x is AgentItem => {
+  const i = x as AgentItem;
+  return !!i && typeof i === 'object' && (i.kind === 'comment' || i.kind === 'note') && [i.id, i.map, i.node, i.hash].every((s) => typeof s === 'string' && s.length > 0)
+    && typeof i.agent === 'string' && AGENT_WORD.test(i.agent);
+};
+/** What agents wrote on this computer. A missing or broken file reads as none: the map's own copies on disk still count (vouch). */
+export function readItems(): AgentItem[] {
+  try { const raw = JSON.parse(readFileSync(ITEMS_FILE, 'utf8')); return Array.isArray(raw) ? raw.filter(itemOk) : []; } catch { return []; }
 }
-const seal = (parts: unknown[]) => createHmac('sha256', sealKey()).update(JSON.stringify(parts)).digest('base64url').slice(0, 32);
-/** A comment's seal: its id, agent, words and time, so none of them can change and keep it. */
-export const sealComment = (c: Pick<Comment, 'id' | 'agent' | 'text' | 'at'>) => seal(['comment', c.id, c.agent, c.text, c.at]);
-/** A sticky note's seal: its id and agent only, since the person may edit a note's words where it stands. */
-export const sealNote = (id: string, agent: string) => seal(['note', id, agent]);
 
+/**
+ * Note that `agent` wrote item `id` (a comment on card `node`; a note: `node` itself) in `doc` as saved, so its words are
+ * hashed as the map keeps them. Called by the MCP server after the save: should it stop in between, the item is still
+ * the agent's while the map on disk holds it as it is (vouch).
+ */
+export function recordItem(doc: MapDoc, kind: AgentItem['kind'], node: string, agent: string, id = node) {
+  const n = doc.nodes.find((x) => x.id === node);
+  const text = kind === 'note' ? (n?.type === 'note' ? n.data.text : undefined) : n?.type === 'step' ? n.data.comments?.find((c) => c.id === id)?.text : undefined;
+  if (text === undefined || !doc.id) return;
+  const item: AgentItem = { id, kind, map: doc.id, node, agent, hash: textHash(text), at: Date.now() };
+  // ponytail: the record keeps every item ever written (about 150 bytes each); prune the ones no map holds if it ever grows large.
+  withStore(() => writeWhole(ITEMS_FILE, JSON.stringify([...readItems(), item], null, 1)));
+}
+
+type Claim = { by?: string; agent?: string; imported?: boolean; text: string };
 const claims = (x: { by?: string; agent?: string }) => x.by === 'claude' || !!x.agent;
-const plain = <T extends { by?: string; agent?: string; seal?: string }>({ by: _by, agent: _agent, seal: _seal, ...rest }: T) => rest as T;
+const plain = <T extends { by?: string; agent?: string; imported?: boolean }>({ by: _by, agent: _agent, imported: _imported, ...rest }: T) => rest as T;
+const authorOf = (x: Claim) => ({ by: 'claude' as const, ...(x.agent && { agent: x.agent }), ...(x.imported && { imported: true as const }) });
 
 /**
  * A map the app saves, as the app may save it: the app speaks for the person, so it cannot put an agent's name on what
- * it sends. A comment or a note that claims an agent (by 'claude', or an agent) keeps the claim when the MCP server's seal
- * says so, or when `known` (the map as saved, its copy in the library) already holds it: a comment as it was there (an
- * agent's comment cannot be edited, only deleted), a note with the same author (its words are the person's to edit). Any
- * other claim is dropped: the comment or the note is the person's. Old entries (by 'claude' with no agent or seal) pass
- * because they are already saved; one deleted and brought back with Undo comes back as the person's.
+ * it sends. `copies`: this same map as saved on this computer (map.json, its library entry), found by the caller from
+ * disk; none when the map is new here. A comment or a note that claims an agent (by 'claude', or an agent) is:
+ * - the agent's, when agent-items.json has it on this map, on this card, with these words (Undo brings it back as it was);
+ * - the person's, when the record has it anywhere else or with other words: moved, copied or edited;
+ * - as it was, when the record does not know it but a copy on disk holds it on the same card with the same words and
+ *   author: entries from before the record (by 'claude', when Claude was the only agent), and imported ones;
+ * - imported, when the map is new here (a share link, a file, another computer): the agent's name in words, no mark;
+ * - the person's otherwise: a claim the app makes on a map that is already here.
  */
-export function vouch(doc: MapDoc, known: (MapDoc | undefined)[]): MapDoc {
-  const comments = new Map<string, Comment>(), notes = new Map<string, NoteData>();
-  for (const k of known) for (const n of k?.nodes ?? []) {
-    if (n.type === 'step') for (const c of n.data.comments ?? []) if (claims(c)) comments.set(c.id, c);
-    if (n.type === 'note' && claims(n.data)) notes.set(n.id, n.data);
+export function vouch(doc: MapDoc, copies: MapDoc[]): MapDoc {
+  const map = copies.length ? doc.id : undefined;
+  const items = new Map(readItems().map((i) => [`${i.kind} ${i.id}`, i]));
+  const held = new Map<string, Claim>();
+  for (const k of copies) for (const n of k.nodes) {
+    if (n.type === 'step') for (const c of n.data.comments ?? []) if (claims(c)) held.set(`comment ${n.id} ${c.id}`, c);
+    if (n.type === 'note' && claims(n.data)) held.set(`note ${n.id} ${n.id}`, n.data);
   }
-  const sealed = (x: { agent?: string; seal?: string }, want: () => string) => !!x.agent && !!x.seal && x.seal === want();
+  const check = <T extends Claim>(kind: AgentItem['kind'], node: string, id: string, x: T): T => {
+    if (!claims(x)) return x;
+    const rec = items.get(`${kind} ${id}`);
+    if (rec) return rec.map === map && rec.node === node && rec.hash === textHash(x.text) ? { ...plain(x), by: 'claude', agent: rec.agent } : plain(x);
+    const was = held.get(`${kind} ${node} ${id}`);
+    if (was && was.text === x.text && was.agent === x.agent) return { ...plain(x), ...authorOf(was) };
+    return copies.length ? plain(x) : { ...plain(x), ...authorOf({ ...x, imported: true }) };
+  };
   return {
     ...doc,
     nodes: doc.nodes.map((n) => {
-      if (n.type === 'step' && n.data.comments?.some(claims)) {
-        return { ...n, data: { ...n.data, comments: n.data.comments.map((c) => (!claims(c) || sealed(c, () => sealComment(c)) ? c : comments.get(c.id) ?? plain(c))) } };
-      }
-      if (n.type === 'note' && claims(n.data) && !sealed(n.data, () => sealNote(n.id, n.data.agent!))) {
-        const was = notes.get(n.id);
-        const same = was && was.by === n.data.by && was.agent === n.data.agent && was.seal === n.data.seal;
-        return same ? n : { ...n, data: plain(n.data) };
-      }
+      if (n.type === 'step' && n.data.comments?.some(claims)) return { ...n, data: { ...n.data, comments: n.data.comments.map((c) => check('comment', n.id, c.id, c)) } };
+      if (n.type === 'note' && claims(n.data)) return { ...n, data: check('note', n.id, n.id, n.data) };
       return n;
     }),
   };

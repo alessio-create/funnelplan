@@ -1,7 +1,7 @@
 // Which agent wrote it (src/agents.ts): an MCP client's name maps to an agent; a write through the real stdio MCP server
-// puts that agent and its seal on the comment, the note and the save; agents.json notes each client; the legacy "claude"
-// reads as Claude; old files and unknown agents load; the app's saves cannot claim an agent nor edit an agent's comment;
-// a share link carries the author it shows and never the seal.
+// puts that agent on the comment, the note and the save, and notes the item in agent-items.json; agents.json notes each
+// client; the legacy "claude" reads as Claude; old files and unknown agents load; the app's saves cannot claim an agent;
+// a share link carries the author it shows, and opened elsewhere its agents' items read as imported.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -10,9 +10,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentIn, agentOf, connectHow, whoSaved } from './agents.ts';
-import { noteLook, sanitize, type AppNode, type Comment, type MapDoc } from './model.ts';
-import { decodeMap, encodeMap, forShare } from './share.ts';
+import { agentIn, agentOf, authorName, connectHow, whoSaved } from './agents.ts';
+import { noteLook, sanitize, withAuthors, type AppNode, type Comment, type MapDoc } from './model.ts';
+import { decodeMap, encodeMap } from './share.ts';
 
 // server/store.ts reads FUNNELPLAN_HOME when it loads: a fresh folder first.
 const home = mkdtempSync(join(tmpdir(), 'fp-agents-'));
@@ -69,7 +69,12 @@ async function client(name: string) {
     assert.ok(!r.result.isError, r.result.content[0].text);
     return r.result.content[0].text as string;
   };
-  return { call, stop: () => new Promise((ok) => { child.on('exit', ok); child.kill(); }) };
+  /** A call that may be refused: the error, or nothing when it went through. */
+  const refused = async (tool: string, args: object) => {
+    const r = await rpc('tools/call', { name: tool, arguments: args });
+    return (r.error?.message ?? (r.result.isError ? r.result.content[0].text : undefined)) as string | undefined;
+  };
+  return { call, refused, stop: () => new Promise((ok) => { child.on('exit', ok); child.kill(); }) };
 }
 const step = (doc: MapDoc, id: string) => doc.nodes.find((n) => n.id === id) as Extract<AppNode, { type: 'step' }>;
 
@@ -96,7 +101,9 @@ test('a write through the MCP server names its agent on the comment, the note an
   assert.deepEqual([s.by, s.agent], ['claude', 'codex'], 'the save says Codex made it');
   const c = step(s.doc, cardId).data.comments![0];
   assert.deepEqual([c.by, c.agent], ['claude', 'codex']);
-  assert.equal(c.seal, store.sealComment(c), 'sealed by this computer\'s key');
+  assert.ok(!('seal' in c), 'the document carries no proof');
+  assert.deepEqual(store.readItems().filter((i) => i.id === c.id).map((i) => [i.kind, i.map, i.node, i.agent, i.hash]),
+    [['comment', s.doc.id, cardId, 'codex', store.textHash('Headline written.')]], 'the server keeps what Codex wrote, where and its words');
   const note = s.doc.nodes.find((n) => n.type === 'note')!;
   assert.deepEqual([note.data.by, (note.data as { agent?: string }).agent, noteLook(note.data as never).by], ['claude', 'codex', 'Codex']);
 
@@ -127,7 +134,7 @@ test('agents.json: one record per client, first seen kept, last seen moved; a br
   writeFileSync(file, kept);
 });
 
-test('the app cannot claim an agent: forged comments and notes become the person\'s, an agent\'s comment cannot be edited, Undo keeps it', async () => {
+test('the app cannot claim an agent: forged comments and notes become the person\'s, an edited one too, Undo keeps the agent\'s', async () => {
   const { api, stop } = await bridge();
   try {
     const saved = store.readStore();
@@ -136,42 +143,39 @@ test('the app cannot claim an agent: forged comments and notes become the person
       assert.equal(r.status, 200);
       return store.readStore().doc;
     };
-    const sealed = step(saved.doc, cardId).data.comments!;
+    const theirs = step(saved.doc, cardId).data.comments!;
     const withComments = (list: Comment[], doc = saved.doc) => ({ ...doc, nodes: doc.nodes.map((n) => (n.id === cardId ? { ...n, data: { ...n.data, comments: list } } : n)) }) as MapDoc;
 
-    // A new comment the app signs as Codex or Claude, or with a made-up seal: the person's.
-    let back = await put(withComments([...sealed,
+    // A new comment the app signs as Codex or Claude, or marks imported on a map that is here: the person's.
+    let back = await put(withComments([...theirs,
       { id: 'forge1', text: 'I am Codex', at: 1, by: 'claude', agent: 'codex' },
       { id: 'forge2', text: 'I am Claude', at: 1, by: 'claude' },
-      { id: 'forge3', text: 'Sealed?', at: 1, by: 'claude', agent: 'codex', seal: 'A'.repeat(32) },
+      { id: 'forge3', text: 'Imported?', at: 1, by: 'claude', agent: 'codex', imported: true },
     ]));
     let list = step(back, cardId).data.comments!;
-    assert.deepEqual(list.slice(3).map((m) => [m.id, m.by, m.agent, m.seal, agentIn(m)]), [['forge1', undefined, undefined, undefined, undefined], ['forge2', undefined, undefined, undefined, undefined], ['forge3', undefined, undefined, undefined, undefined]]);
-    assert.deepEqual(list.slice(0, 3), sealed, 'the agents\' own comments pass, seal and all');
+    assert.deepEqual(list.slice(3).map((m) => [m.id, m.by, m.agent, m.imported, authorName(m)]), [['forge1', undefined, undefined, undefined, 'You'], ['forge2', undefined, undefined, undefined, 'You'], ['forge3', undefined, undefined, undefined, 'You']]);
+    assert.deepEqual(list.slice(0, 3), theirs, 'the agents\' own comments pass as they are');
 
-    // A person's comment turned into an agent's: still the person's. An agent's comment edited: put back as it was.
-    back = await put(withComments([{ ...sealed[0], text: 'Edited by the app' }, sealed[1], sealed[2], { ...list[3], by: 'claude', agent: 'gemini' }]));
+    // A person's comment turned into an agent's: still the person's. An agent's comment edited: the person's words now.
+    back = await put(withComments([{ ...theirs[0], text: 'Edited by the app' }, theirs[1], theirs[2], { ...list[3], by: 'claude', agent: 'gemini' }]));
     list = step(back, cardId).data.comments!;
-    assert.equal(list[0].text, 'Headline written.', 'an agent\'s comment cannot be edited');
-    assert.deepEqual(list[0], sealed[0]);
+    assert.deepEqual([list[0].text, agentIn(list[0])], ['Edited by the app', undefined], 'an agent\'s comment with other words is not the agent\'s');
     assert.equal(agentIn(list[3]), undefined);
 
-    // Deleted, then brought back with Undo: the seal travels with it, so it stays Codex's.
+    // Deleted, then brought back with Undo: the record still has it, so it is Codex's again.
     await put(withComments([]));
-    back = await put(withComments(sealed));
-    assert.deepEqual(step(back, cardId).data.comments, sealed);
+    back = await put(withComments(theirs));
+    assert.deepEqual(step(back, cardId).data.comments, theirs);
 
-    // A note: its words are the person's to edit and it stays the agent's; a note the app signs is the person's.
-    const note = back.nodes.find((n) => n.type === 'note')!;
+    // A note the app signs is the person's.
     const forged: AppNode = { id: 'fnote1', type: 'note', position: { x: 0, y: 0 }, width: 180, data: { text: 'Fake', by: 'claude', agent: 'claude' } } as AppNode;
-    back = await put({ ...back, nodes: [...back.nodes.map((n) => (n.id === note.id ? { ...n, data: { ...n.data, text: 'Check the price twice.' } }  as AppNode : n)), forged] });
-    const mine = back.nodes.find((n) => n.id === note.id)!;
-    assert.deepEqual([(mine.data as { text: string }).text, noteLook(mine.data as never).by], ['Check the price twice.', 'Codex']);
+    back = await put({ ...back, nodes: [...back.nodes, forged] });
     assert.equal(noteLook(back.nodes.find((n) => n.id === 'fnote1')!.data as never).by, 'You');
+    assert.equal(noteLook(back.nodes.find((n) => n.type === 'note' && n.id !== 'fnote1')!.data as never).by, 'Codex');
 
     // The library goes through the same check.
     const id = back.id!;
-    const r = await api('PUT', `/api/maps/${id}`, { doc: withComments([...sealed, { id: 'forge4', text: 'Library', at: 1, by: 'claude', agent: 'cursor' }], back) });
+    const r = await api('PUT', `/api/maps/${id}`, { doc: withComments([...theirs, { id: 'forge4', text: 'Library', at: 1, by: 'claude', agent: 'cursor' }], back) });
     assert.equal(r.status, 200);
     const filed = store.readMap(id)!.doc;
     assert.deepEqual(step(filed, cardId).data.comments!.map((m) => agentIn(m)), ['codex', 'other', 'gemini', undefined]);
@@ -209,12 +213,12 @@ test('old files load unchanged: a legacy "claude" comment and note stay Claude\'
   } finally { await stop(); }
 });
 
-test('a share link carries each comment\'s and note\'s author as the map shows it, never the seal or who connected', async () => {
+test('a share link carries each comment\'s and note\'s author as the map shows it, never the record or who connected', async () => {
   const doc = store.readStore().doc;
   const withAgents: MapDoc = { ...doc, nodes: [...doc.nodes, { id: 'shn00001', type: 'note', position: { x: 0, y: 0 }, width: 180, data: { text: 'n', by: 'claude', agent: 'codex', seal: 'y'.repeat(32) } } as AppNode] };
-  const json = JSON.stringify(forShare(withAgents));
-  assert.ok(!json.includes('"seal"'), 'no seal');
-  for (const client of ['codex-mcp-client', 'gemini-cli-mcp-client', 'my-bot', 'firstSeen', 'lastSeen']) assert.ok(!json.includes(client), client);
+  const json = JSON.stringify(sanitize(withAgents));
+  assert.ok(!json.includes('"seal"'), 'a seal from an older build is dropped');
+  for (const client of ['codex-mcp-client', 'gemini-cli-mcp-client', 'my-bot', 'firstSeen', 'lastSeen', '"hash"']) assert.ok(!json.includes(client), client);
   const back = await decodeMap(await encodeMap(withAgents));
   assert.deepEqual(step(back, 'olds0001').data.comments!.map((m) => agentIn(m)), ['claude', undefined, 'other', 'claude']);
   assert.equal(noteLook(back.nodes.find((n) => n.id === 'shn00001')!.data as never).by, 'Codex');
@@ -241,4 +245,113 @@ test('connect lines: this computer\'s path, the data folder when it was set; Cha
     assert.equal(r.home, home.split('\\').join('/'), 'FUNNELPLAN_HOME is set here, so the lines carry it');
     assert.ok(r.agents.length >= 3);
   } finally { await stop(); }
+});
+
+// ---------- The review of #66: the server keeps what agents wrote (agent-items.json); the document carries no proof ----------
+// One map, "Review", written by Codex through the real MCP server; each test below is one finding of the review.
+const R = { a: '', b: '', long: 'y'.repeat(2000), refused: undefined as string | undefined, doc: undefined as unknown as MapDoc };
+async function appPut(doc: MapDoc, path = '/api/map') {
+  const { api, stop } = await bridge();
+  try {
+    const r = await api('PUT', path, path === '/api/map' ? { doc, baseRev: store.readStore().rev } : { doc });
+    assert.equal(r.status, 200);
+    return await r.json() as { rev?: number; doc?: MapDoc };
+  } finally { await stop(); }
+}
+const setData = (doc: MapDoc, id: string, data: object) => ({ ...doc, nodes: doc.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)) }) as MapDoc;
+const imported = (x: object) => (x as { imported?: boolean }).imported;
+
+test('review 1: an agent\'s comment moved to another card or copied into another map is the person\'s there', async () => {
+  const codex = await client('codex-mcp-client');
+  try {
+    await codex.call('new_map', { name: 'Review' });
+    R.a = (await codex.call('add_step', { label: 'Ad', kind: 'ad' })).match(/with id (\w+)/)![1];
+    R.b = (await codex.call('add_step', { label: 'Page', kind: 'page' })).match(/with id (\w+)/)![1];
+    await codex.call('add_comment', { id: R.a, text: 'Hook is weak.' });
+    await codex.call('add_note', { text: 'Ask about the budget.' });
+    R.refused = await codex.refused('add_comment', { id: R.a, text: 'x'.repeat(3000) });
+    await codex.call('add_comment', { id: R.b, text: R.long });
+  } finally { await codex.stop(); }
+  const saved = store.readStore().doc;
+  R.doc = saved;
+  const mine = step(saved, R.a).data.comments![0];
+  assert.equal(agentIn(mine), 'codex');
+  await appPut(setData(setData(saved, R.a, { comments: [] }), R.b, { comments: [...step(saved, R.b).data.comments!, mine] }));
+  assert.equal(agentIn(step(store.readStore().doc, R.b).data.comments!.find((c) => c.id === mine.id)!), undefined, 'moved to another card');
+  await appPut({ ...saved, id: 'othermap1', name: 'Other' }, '/api/maps/othermap1');
+  assert.equal(agentIn(step(store.readMap('othermap1')!.doc, R.a).data.comments![0]), undefined, 'copied into another map');
+  await appPut(saved); // put back on its own card: the agent's again
+  assert.equal(agentIn(step(store.readStore().doc, R.a).data.comments![0]), 'codex');
+});
+
+test('review 2: an agent\'s sticky note the person rewrote is the person\'s', async () => {
+  const saved = store.readStore().doc;
+  const note = saved.nodes.find((n) => n.type === 'note')!;
+  assert.equal(noteLook(note.data as never).by, 'Codex');
+  await appPut(setData(saved, note.id, { text: 'Ask about the budget, and the deadline.' }));
+  assert.equal(noteLook(store.readStore().doc.nodes.find((n) => n.id === note.id)!.data as never).by, 'You');
+  await appPut({ ...saved, nodes: saved.nodes.map((n) => (n.id === note.id ? { ...n, position: { x: 500, y: 500 }, data: { ...n.data, color: 'pink' } } : n)) } as MapDoc);
+  assert.equal(noteLook(store.readStore().doc.nodes.find((n) => n.id === note.id)!.data as never).by, 'Codex', 'moved on the canvas or recoloured, the words unchanged: still the agent\'s');
+});
+
+test('review 3: a comment over 2000 characters is refused; one of 2000 survives delete then Undo as the agent\'s', async () => {
+  assert.ok(R.refused, 'a 3000-character comment is refused by the MCP schema');
+  const saved = store.readStore().doc;
+  const long = step(saved, R.b).data.comments![0];
+  assert.deepEqual([long.text, agentIn(long)], [R.long, 'codex']);
+  await appPut(setData(saved, R.b, { comments: [] }));
+  await appPut(saved);
+  assert.equal(agentIn(step(store.readStore().doc, R.b).data.comments![0]), 'codex');
+});
+
+test('review 4: a map from elsewhere keeps its agents\' names as imported, never "You"; PUT /api/map answers with the doc as saved', async () => {
+  const foreign = { version: 1, id: 'fromafar1', name: 'From a share', edges: [], nodes: [
+    { id: 'fstep001', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Email', kind: 'email', color: 'blue', comments: [{ id: 'fc1', text: 'From Codex', at: 1, by: 'claude', agent: 'codex' }, { id: 'fc2', text: 'Old Claude', at: 2, by: 'claude' }, { id: 'fc3', text: 'Mine', at: 3 }] } },
+    { id: 'fnote001', type: 'note', position: { x: 0, y: -200 }, width: 180, data: { text: 'From Gemini', by: 'claude', agent: 'gemini' } },
+  ] } as unknown as MapDoc;
+  await appPut(foreign, '/api/maps/fromafar1'); // the app files the share as a new map
+  const shown = await appPut(foreign); // and opens it
+  assert.ok(shown.doc, 'the doc as saved comes back');
+  for (const d of [shown.doc!, store.readStore().doc, store.readMap('fromafar1')!.doc]) {
+    const cs = step(d, 'fstep001').data.comments!;
+    assert.deepEqual(cs.map((c) => [c.id, agentIn(c), imported(c)]), [['fc1', undefined, true], ['fc2', undefined, true], ['fc3', undefined, undefined]]);
+    assert.deepEqual(cs.map((c) => authorName(c)), ['Codex · imported', 'Claude · imported', 'You']);
+    assert.equal(noteLook(d.nodes.find((n) => n.id === 'fnote001')!.data as never).by, 'Gemini · imported');
+  }
+  // A claim the app adds to a map already here is the person's, not "imported".
+  const now = store.readStore().doc;
+  const back = await appPut(setData(now, 'fstep001', { comments: [...step(now, 'fstep001').data.comments!, { id: 'fc4', text: 'Forged', at: 4, by: 'claude', agent: 'claude' }] }));
+  const fc4 = step(back.doc!, 'fstep001').data.comments!.find((c) => c.id === 'fc4')!;
+  assert.deepEqual([fc4.by, fc4.agent, imported(fc4)], [undefined, undefined, undefined]);
+});
+
+test('review 5: a request\'s doc.id pulls in no other map\'s claims', async () => {
+  // map.json is "Review" again, with a legacy claim the old check trusted from it.
+  const doc = setData(R.doc, R.b, { comments: [{ id: 'leg1', text: 'Legacy', at: 9, by: 'claude' }] });
+  const restore = () => writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: store.readStore().rev + 1, by: 'app', doc }));
+  restore();
+  // Sent as "othermap1" (a map on disk): Review's agent comment and Review's legacy claim are the person's there.
+  const pulled = await appPut({ ...doc, id: 'othermap1', name: 'Other' });
+  const d = pulled.doc ?? store.readStore().doc;
+  assert.deepEqual([agentIn(step(d, R.a).data.comments![0]), agentIn(step(d, R.b).data.comments![0])], [undefined, undefined]);
+  // Sent under an id with no map on disk: Review's recorded comment is not the agent's there either.
+  restore();
+  const nowhere = await appPut({ ...doc, id: 'nowhere01' });
+  assert.equal(agentIn(step(nowhere.doc ?? store.readStore().doc, R.a).data.comments![0]), undefined);
+});
+
+test('the app shows the authors the server saved, and keeps what was typed meanwhile', () => {
+  const on: AppNode[] = [
+    { id: 's1', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Typed since', kind: 'email', color: 'blue', comments: [{ id: 'c1', text: 'Hi', at: 1, by: 'claude', agent: 'codex' }, { id: 'c2', text: 'New', at: 2 }] } } as AppNode,
+    { id: 'n1', type: 'note', position: { x: 0, y: 0 }, width: 180, data: { text: 'Note', by: 'claude', agent: 'gemini' } } as AppNode,
+  ];
+  const saved = { version: 1, name: 'm', edges: [], nodes: [
+    { ...on[0], data: { label: 'Older', kind: 'email', color: 'blue', comments: [{ id: 'c1', text: 'Hi', at: 1, by: 'claude', agent: 'codex', imported: true }] } },
+    { ...on[1], data: { text: 'Note' } },
+  ] } as unknown as MapDoc;
+  const out = withAuthors(on, saved);
+  const s = out[0] as Extract<AppNode, { type: 'step' }>;
+  assert.equal(s.data.label, 'Typed since');
+  assert.deepEqual(s.data.comments!.map((c) => authorName(c)), ['Codex · imported', 'You']);
+  assert.equal(noteLook(out[1].data as never).by, 'You');
 });

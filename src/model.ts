@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import { platformOf } from './platforms.ts';
-import { AGENTS, AGENT_WORD, agentIn } from './agents.ts';
+import { AGENT_WORD, authorName } from './agents.ts';
 
 // Touchpoint kinds. Icons live in nodes.tsx so this file stays free of React.
 export const KIND_KEYS = [
@@ -47,9 +47,10 @@ export type Color = keyof typeof COLORS;
 // a message or a call, true says its people are contacts already: a list the person owns.
 // posts: on an organic channel (social, content), the posts of its editorial calendar, each on the day it goes out.
 // A comment's author: none, the person; by 'claude', an agent through the MCP server (the name is from when Claude was the
-// only one), and since agents are told apart `agent` says which one (src/agents.ts agentIn) and `seal` proves the server
-// wrote it (server/store.ts): the app's own saves cannot claim an agent.
-export type Comment = { id: string; text: string; at: number; by?: 'claude'; agent?: string; seal?: string };
+// only one), and since agents are told apart `agent` says which one (src/agents.ts agentIn). The server keeps the record
+// of what agents wrote (server/store.ts vouch): the app's own saves cannot claim an agent. `imported`: an agent's item
+// from a map that came from elsewhere (a share link, another computer), named in words and never marked as proven here.
+export type Comment = { id: string; text: string; at: number; by?: 'claude'; agent?: string; imported?: true };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
 export type StepData = {
@@ -486,9 +487,26 @@ export const NOTE_COLORS = {
   pink: { fill: '#fbcfe8', text: '#831843' },
 } as const;
 export type NoteColor = keyof typeof NOTE_COLORS;
-export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude'; agent?: string; seal?: string };
+export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude'; agent?: string; imported?: true };
 /** How a note looks and who it says made it: amber and "You" unless it says otherwise; an agent by its name, never its mark (a note is on the map). */
-export const noteLook = (d: NoteData) => { const a = agentIn(d); return { ...NOTE_COLORS[d.color ?? 'amber'], by: a ? AGENTS[a].name : 'You' }; };
+export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], by: authorName(d) });
+
+type Author = { by?: string; agent?: string; imported?: true };
+/**
+ * Who wrote each comment and note as the server saved them (its answer to the app's save), put on the pieces on screen:
+ * everything else stays as it is there, so what was typed meanwhile is kept.
+ */
+export function withAuthors(nodes: AppNode[], saved: MapDoc): AppNode[] {
+  const was = new Map(saved.nodes.map((n) => [n.id, n]));
+  const who = <T extends Author>({ by: _b, agent: _a, imported: _i, ...rest }: T, s: Author) => compact({ ...rest, by: s.by, agent: s.agent, imported: s.imported }) as unknown as T;
+  return nodes.map((n) => {
+    const s = was.get(n.id);
+    if (n.type === 'note' && s?.type === 'note') return { ...n, data: who(n.data, s.data) };
+    if (n.type !== 'step' || s?.type !== 'step' || !n.data.comments) return n;
+    const cs = new Map((s.data.comments ?? []).map((c) => [c.id, c]));
+    return { ...n, data: { ...n.data, comments: n.data.comments.map((c) => (cs.has(c.id) ? who(c, cs.get(c.id)!) : c)) } };
+  });
+}
 
 export type StepNode = Node<StepData, 'step'>;
 export type DecisionNode = Node<DecisionData, 'decision'>;
@@ -595,11 +613,11 @@ const plan = (v: unknown): Plan | undefined => {
   });
 };
 const platform = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : undefined);
-/** Which agent wrote it and the server's seal, kept as written when well formed: an agent this version does not know still loads (it reads as "other"). */
-const marks = (x: Record<string, unknown>) => ({
-  agent: typeof x.agent === 'string' && AGENT_WORD.test(x.agent) ? x.agent : undefined,
-  seal: typeof x.seal === 'string' && /^[\w-]{16,64}$/.test(x.seal) ? x.seal : undefined,
-});
+/** Which agent wrote it, kept as written when well formed (an agent this version does not know still loads: it reads as "other"), and whether it was imported. */
+const marks = (x: Record<string, unknown>) => {
+  const agent = typeof x.agent === 'string' && AGENT_WORD.test(x.agent) ? x.agent : undefined;
+  return { agent, imported: (x.by === 'claude' || agent) && x.imported === true ? (true as const) : undefined };
+};
 const comments = (v: unknown) => {
   if (!Array.isArray(v)) return undefined;
   const list = v.slice(0, 200).map((c) => obj(c)).filter((c) => typeof c.text === 'string' && c.text)

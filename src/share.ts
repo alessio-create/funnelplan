@@ -20,22 +20,11 @@ function fromBase64Url(s: string) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
-/**
- * What a share link carries: the map, each comment and note with the author it shows (by, and which agent), never the
- * seal that proved it on this computer (server/store.ts). Which agents connected (agents.json) never leaves it.
- */
-export function forShare(doc: MapDoc): MapDoc {
-  const d = sanitize(doc);
-  const open = <T extends { seal?: string }>({ seal: _seal, ...rest }: T) => rest as T;
-  return {
-    ...d,
-    nodes: d.nodes.map((n) => n.type === 'step' && n.data.comments ? { ...n, data: { ...n.data, comments: n.data.comments.map(open) } }
-      : n.type === 'note' ? { ...n, data: open(n.data) } : n),
-  };
-}
-
+// A share link carries the map, each comment and note with the author it shows (by, and which agent). The record of what
+// agents wrote (agent-items.json) and which agents connected (agents.json) never leave this computer: opened elsewhere,
+// the agents' items read as imported there (server/store.ts vouch).
 export async function encodeMap(doc: MapDoc) {
-  const json = new TextEncoder().encode(JSON.stringify(forShare(doc)));
+  const json = new TextEncoder().encode(JSON.stringify(sanitize(doc)));
   return toBase64Url(await pipe(json, new CompressionStream('deflate-raw')));
 }
 

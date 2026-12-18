@@ -11,7 +11,7 @@ import { POST, TAB_UP, frames as frameBoxes, laneTitleShift, sizeOf, type Box } 
 import { standardPages } from './library.ts';
 import { budgetLine } from './planText.ts';
 import { originOf, type Origin } from './fromSite.ts';
-import { AGENTS, agentIn } from './agents.ts';
+import { authorLetter, authorName } from './agents.ts';
 import { COLORS, UTILITY_NAMES, capturesLead, dateText, cardDesc, cardHook, channelName, hasSections, noteLook, postsLine, stepState, trafficOf, type AppNode, type DecisionNode, type Kind, type LaneNode, type NoteNode, type Plan, type Post, type Priority, type StepData, type StepNode, PRIORITIES } from './model.ts';
 
 // Swap the illustration set here: one icon and one name per touchpoint kind.
@@ -215,7 +215,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
     );
   }
   const last = data.comments?.[data.comments.length - 1];
-  const lastBy = last && agentIn(last); // on the card only the initial: no agent's mark on the map (DESIGN.md)
+  const lastBy = last && authorName(last); // on the card only the initial: no agent's mark on the map (DESIGN.md)
   const hook = cardHook(data);
   const state = stepState(data, actions.plan);
   const budget = trafficOf(data.kind) === 'Paid' && budgetLine(data, actions.plan);
@@ -277,7 +277,7 @@ export const Step = memo(function Step({ id, data, selected }: NodeProps<StepNod
       )}
       {last && (
         <div className="card-comment">
-          <span className="avatar" title={lastBy ? AGENTS[lastBy].name : 'You'} aria-label={lastBy ? AGENTS[lastBy].name : 'You'}>{lastBy ? AGENTS[lastBy].letter : 'Y'}</span>
+          <span className="avatar" title={lastBy} aria-label={lastBy}>{authorLetter(last)}</span>
           <span className="card-comment-text">{last.text}</span>
         </div>
       )}

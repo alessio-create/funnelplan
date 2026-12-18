@@ -49,7 +49,7 @@ import Overview, { PEEK_NEAR, Peek, healthTone } from './Overview.tsx';
 // The Plan view and the reach fields it shares with the panel's Numbers tab.
 import { Banknote, CalendarDays, Check, PanelsTopLeft, Target } from 'lucide-react';
 import { RUNS_KEPT, type Plan, type SimRun, type WhatIf } from './model.ts';
-import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf } from './model.ts';
+import { BRIEF, capturesLead, compact, hasCalendar, postsInWindow, postsLine, postsOf, trafficOf, withAuthors } from './model.ts';
 import { budgetLine } from './planText.ts';
 import { CalendarBoard } from './Calendar.tsx';
 import PlanView from './Plan.tsx';
@@ -500,11 +500,17 @@ function Editor() {
       fetch('/api/map', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-sitemap-studio': '1' }, body: JSON.stringify({ doc: JSON.parse(body), baseRev: shared.current.rev }) })
         .then(async (r) => {
           if (r.status === 409) { const s = await r.json(); applyShared(s, `${whoSaved(s.agent)} changed the map meanwhile: showing its version`); }
-          else if (r.ok) shared.current.rev = (await r.json()).rev;
+          else if (r.ok) {
+            const s: { rev: number; doc?: MapDoc } = await r.json();
+            shared.current.rev = s.rev;
+            // The server keeps an agent's name only where its record says so (server/store.ts vouch): show who it saved.
+            // Not a step of its own in the undo history: Undo would only bring back a name the server drops again.
+            if (s.doc && JSON.stringify(s.doc) !== body) { hist.current.skip = true; setNodes((ns) => withAuthors(ns, s.doc!)); }
+          }
         }).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [doc, applyShared]);
+  }, [doc, applyShared, setNodes]);
 
   const order = useMemo(() => feedOrder(nodes, edges), [nodes, edges]);
   const orderMap = useMemo(() => new Map(order.map((id, i) => [id, i + 1])), [order]);
