@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
+import { MAP_ID, asImported, sanitize, type MapDoc } from '../src/model.ts';
 import { AGENT_WORD, agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
 import { byRecent, infoOf, nextEntry, readEntry, type MapEntry, type MapInfo } from '../src/mapLibrary.ts';
 
@@ -24,12 +24,15 @@ const EMPTY: MapDoc = { version: 1, name: 'Untitled map', nodes: [], edges: [] }
  * change on top of it) would write that empty map over the person's work.
  */
 export function readStore(): Stored {
-  if (!existsSync(FILE)) return { rev: 0, by: 'app', doc: EMPTY };
   let raw: { rev?: unknown; by?: unknown; doc?: unknown };
-  try { raw = JSON.parse(readFileSync(FILE, 'utf8')); } catch (e) { throw new Error(`The map file ${FILE} cannot be read (${(e as Error).message}). Nothing was saved over it.`); }
+  try { raw = JSON.parse(readFileSync(FILE, 'utf8')); } catch (e) {
+    if (missing(e)) return { rev: 0, by: 'app', doc: EMPTY };
+    throw new Error(`The map file ${FILE} cannot be read (${(e as Error).message}). Nothing was saved over it.`); }
   const agent = raw.by === 'claude' && typeof (raw as { agent?: unknown }).agent === 'string' && AGENT_WORD.test((raw as { agent: string }).agent) ? (raw as { agent: string }).agent : undefined;
   return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', ...(agent && { agent }), doc: sanitize(raw?.doc) };
 }
+/** No such file. Anything else (EPERM while another process renames it on Windows, half a file) is "cannot read", never "none". */
+const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -92,10 +95,15 @@ const mapFile = (id: string) => {
   return join(MAPS, `${id}.json`);
 };
 
+/** A map of the library, or null when there is none. A file that cannot be read throws, as map.json does (readStore). */
 export function readMap(id: string): MapEntry | null {
   const file = mapFile(id);
-  if (!existsSync(file)) return null;
-  try { return readEntry(JSON.parse(readFileSync(file, 'utf8')), id); } catch { return null; }
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
+    if (missing(e)) return null;
+    throw new Error(`The map file ${file} cannot be read (${(e as Error).message}). Nothing was saved over it.`);
+  }
+  return readEntry(raw, id);
 }
 
 /** Every map, the most recently edited first. */
@@ -104,7 +112,8 @@ export function listMaps(): MapInfo[] {
   // ponytail: a listing reads every map file; keep an index file if a library grows past a few hundred maps.
   return readdirSync(MAPS).flatMap((f) => {
     const id = f.endsWith('.json') ? f.slice(0, -5) : '';
-    const e = MAP_ID.test(id) ? readMap(id) : null;
+    let e: MapEntry | null = null;
+    try { e = MAP_ID.test(id) ? readMap(id) : null; } catch { /* left out of the list until it can be read */ }
     return e ? [infoOf(e)] : [];
   }).sort(byRecent);
 }
@@ -165,15 +174,15 @@ const authorOf = (x: Claim) => ({ by: 'claude' as const, ...(x.agent && { agent:
  * A map the app saves, as the app may save it: the app speaks for the person, so it cannot put an agent's name on what
  * it sends. `copies`: this same map as saved on this computer (map.json, its library entry), found by the caller from
  * disk; none when the map is new here. A comment or a note that claims an agent (by 'claude', or an agent) is:
- * - the agent's, when agent-items.json has it on this map, on this card, with these words (Undo brings it back as it was);
- * - the person's, when the record has it anywhere else or with other words: moved, copied or edited;
- * - as it was, when the record does not know it but a copy on disk holds it on the same card with the same words and
- *   author: entries from before the record (by 'claude', when Claude was the only agent), and imported ones;
- * - imported, when the map is new here (a share link, a file, another computer): the agent's name in words, no mark;
- * - the person's otherwise: a claim the app makes on a map that is already here.
+ * - imported, every one, when the map is new here (a share link, a file, a duplicate, another computer), whatever the
+ *   record says: its words were not checked on this computer, so it never reads as the agent's own (model.ts asImported);
+ * - as it was, when a copy on disk holds it on the same card with the same words and agent (a save already checked it):
+ *   the agent's own, imported ones, and entries from before the record (by 'claude', when Claude was the only agent);
+ * - else the agent's, when agent-items.json has it on this map, on this card, with these words (Undo brings it back);
+ * - else the person's: moved, copied or edited, or a claim the app makes on a map that is already here.
  */
 export function vouch(doc: MapDoc, copies: MapDoc[]): MapDoc {
-  const map = copies.length ? doc.id : undefined;
+  if (!copies.length) return asImported(doc);
   const items = new Map(readItems().map((i) => [`${i.kind} ${i.id}`, i]));
   const held = new Map<string, Claim>();
   for (const k of copies) for (const n of k.nodes) {
@@ -182,11 +191,10 @@ export function vouch(doc: MapDoc, copies: MapDoc[]): MapDoc {
   }
   const check = <T extends Claim>(kind: AgentItem['kind'], node: string, id: string, x: T): T => {
     if (!claims(x)) return x;
-    const rec = items.get(`${kind} ${id}`);
-    if (rec) return rec.map === map && rec.node === node && rec.hash === textHash(x.text) ? { ...plain(x), by: 'claude', agent: rec.agent } : plain(x);
-    const was = held.get(`${kind} ${node} ${id}`);
+    const was = held.get(`${kind} ${node} ${id}`); // as the map on disk holds it, which a save already checked
     if (was && was.text === x.text && was.agent === x.agent) return { ...plain(x), ...authorOf(was) };
-    return copies.length ? plain(x) : { ...plain(x), ...authorOf({ ...x, imported: true }) };
+    const rec = items.get(`${kind} ${id}`);
+    return rec && rec.map === doc.id && rec.node === node && rec.hash === textHash(x.text) ? { ...plain(x), by: 'claude', agent: rec.agent } : plain(x);
   };
   return {
     ...doc,

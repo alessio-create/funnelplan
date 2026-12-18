@@ -493,19 +493,38 @@ export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], 
 
 type Author = { by?: string; agent?: string; imported?: true };
 /**
- * Who wrote each comment and note as the server saved them (its answer to the app's save), put on the pieces on screen:
- * everything else stays as it is there, so what was typed meanwhile is kept.
+ * Who wrote each comment and note as the server saved them (its answer to the app's save), put on the pieces on screen
+ * or in an undo step: where the words are the ones saved (the server's verdict is on those words), the rest as it is,
+ * so what was typed meanwhile is kept.
  */
-export function withAuthors(nodes: AppNode[], saved: MapDoc): AppNode[] {
+export function withAuthors<N extends AppNode | MapDoc['nodes'][number]>(nodes: N[], saved: MapDoc): N[] {
   const was = new Map(saved.nodes.map((n) => [n.id, n]));
-  const who = <T extends Author>({ by: _b, agent: _a, imported: _i, ...rest }: T, s: Author) => compact({ ...rest, by: s.by, agent: s.agent, imported: s.imported }) as unknown as T;
+  const who = <T extends Author & { text: string }>(x: T, s: Author & { text: string }) => {
+    if (x.text !== s.text) return x;
+    const { by: _b, agent: _a, imported: _i, ...rest } = x;
+    return compact({ ...rest, by: s.by, agent: s.agent, imported: s.imported }) as unknown as T;
+  };
   return nodes.map((n) => {
     const s = was.get(n.id);
-    if (n.type === 'note' && s?.type === 'note') return { ...n, data: who(n.data, s.data) };
-    if (n.type !== 'step' || s?.type !== 'step' || !n.data.comments) return n;
+    if (n.type === 'note' && s?.type === 'note') return { ...n, data: who(n.data as NoteData, s.data) };
+    if (n.type !== 'step' || s?.type !== 'step' || !(n.data as StepData).comments) return n;
     const cs = new Map((s.data.comments ?? []).map((c) => [c.id, c]));
-    return { ...n, data: { ...n.data, comments: n.data.comments.map((c) => (cs.has(c.id) ? who(c, cs.get(c.id)!) : c)) } };
+    return { ...n, data: { ...n.data, comments: (n.data as StepData).comments!.map((c) => (cs.has(c.id) ? who(c, cs.get(c.id)!) : c)) } };
   });
+}
+
+const claims = (x: Author) => x.by === 'claude' || !!x.agent;
+/**
+ * A map whose agents' items this computer cannot vouch for (a share link, a file, a map new here: src/share.ts
+ * fromElsewhere, server/store.ts vouch): every comment and note that claims an agent is imported, read as
+ * "Imported · says Codex" and never as the agent's own (agents.ts authorName).
+ */
+export function asImported(d: MapDoc): MapDoc {
+  const imp = <T extends Author>(x: T): T => (claims(x) ? { ...x, by: 'claude', imported: true } : x);
+  return { ...d, nodes: d.nodes.map((n) => {
+    if (n.type === 'note') return { ...n, data: imp(n.data) };
+    return n.type === 'step' && n.data.comments ? { ...n, data: { ...n.data, comments: n.data.comments.map(imp) } } : n;
+  }) as MapDoc['nodes'] };
 }
 
 export type StepNode = Node<StepData, 'step'>;

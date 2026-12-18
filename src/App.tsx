@@ -26,7 +26,7 @@ import { domainOf, markProposed, originOf, strategyPrompt, swapOrigin, type Orig
 import { TEMPLATES } from './templates.ts';
 import { addMap, byRecent, count, fileOpen, isBlank, leaveMap, openLibrary, type MapInfo, type MapLibrary } from './mapLibrary.ts';
 import MapMenu, { NameField } from './MapMenu.tsx';
-import { decodeMap, encodeMap } from './share.ts';
+import { decodeMap, encodeMap, fromElsewhere } from './share.ts';
 import { whoSaved } from './agents.ts';
 import AgentsPanel from './AgentsPanel.tsx';
 import { toPrompt } from './prompt.ts';
@@ -491,12 +491,26 @@ function Editor() {
     }, 1500);
     return () => clearInterval(t);
   }, [applyShared]);
+  /**
+   * The authors the server saved (its answer to a save: server/store.ts vouch) on the screen and in every undo step, so
+   * taking them is no step of its own and Undo never brings back a name the server dropped. Nothing else is touched.
+   */
+  const takeAuthors = useCallback((saved: MapDoc) => {
+    const h = hist.current;
+    const fix = (snap: string) => { const d = JSON.parse(snap) as MapDoc; return JSON.stringify(sanitize({ ...d, nodes: withAuthors(d.nodes, saved) })); };
+    h.past = h.past.map(fix);
+    h.future = h.future.map(fix);
+    if (h.last) h.last = fix(h.last);
+    setNodes((ns) => withAuthors(ns, saved));
+  }, [setNodes]);
+  const [retry, setRetry] = useState(0); // a save the server refused (a map file it could not read) is sent again
   useEffect(() => {
     if (shared.current.rev < 0) return;
     const t = setTimeout(() => {
       const body = JSON.stringify(sanitize(doc()));
       if (body === shared.current.last) return;
       shared.current.last = body;
+      const sentFor = openId.current; // an answer that lands after another map opened is not laid on it
       fetch('/api/map', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-sitemap-studio': '1' }, body: JSON.stringify({ doc: JSON.parse(body), baseRev: shared.current.rev }) })
         .then(async (r) => {
           if (r.status === 409) { const s = await r.json(); applyShared(s, `${whoSaved(s.agent)} changed the map meanwhile: showing its version`); }
@@ -504,13 +518,12 @@ function Editor() {
             const s: { rev: number; doc?: MapDoc } = await r.json();
             shared.current.rev = s.rev;
             // The server keeps an agent's name only where its record says so (server/store.ts vouch): show who it saved.
-            // Not a step of its own in the undo history: Undo would only bring back a name the server drops again.
-            if (s.doc && JSON.stringify(s.doc) !== body) { hist.current.skip = true; setNodes((ns) => withAuthors(ns, s.doc!)); }
-          }
+            if (s.doc && JSON.stringify(s.doc) !== body && openId.current === sentFor) takeAuthors(s.doc);
+          } else if (r.status >= 500 && shared.current.last === body) { shared.current.last = ''; setTimeout(() => setRetry((n) => n + 1), 2000); }
         }).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [doc, applyShared, setNodes]);
+  }, [doc, applyShared, takeAuthors, retry]);
 
   const order = useMemo(() => feedOrder(nodes, edges), [nodes, edges]);
   const orderMap = useMemo(() => new Map(order.map((id, i) => [id, i + 1])), [order]);
@@ -920,7 +933,7 @@ function Editor() {
 
   const openFile = async (file: File | undefined) => {
     if (!file) return;
-    try { newMap(sanitize(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
+    try { newMap(fromElsewhere(JSON.parse(await file.text()))); } catch (err) { flash(err instanceof Error ? err.message : 'Could not open this file'); }
   };
 
   const exportImage = async (format: 'png' | 'svg') => {

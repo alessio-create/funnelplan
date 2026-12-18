@@ -549,10 +549,10 @@ export function Comments({ list, onChange, autoFocus, hasStuck }: { list: Commen
     <section className="comments">
       {!list.length && !hasStuck && <p className="d-empty">No notes yet. Write one here, or press N with this card selected on the map to stick a note on it.</p>}
       {list.map((c) => {
-        const a = agentIn(c); // an agent's comment: its mark beside its name (src/agentMarks.tsx); an imported one: its name, no mark
+        const a = agentIn(c); // an agent's comment: its mark beside its name (src/agentMarks.tsx); an imported one: muted words, no mark
         return (
         <div key={c.id} className="comment" data-agent={a}>
-          <div className="comment-head">{a ? <span className="avatar agent"><AgentMark agent={a} size={12} /></span> : <span className="avatar">{authorLetter(c)}</span>}<b>{authorName(c)}</b><span className="muted">{ago(c.at)}</span>
+          <div className="comment-head">{a ? <span className="avatar agent"><AgentMark agent={a} size={12} /></span> : <span className="avatar">{authorLetter(c)}</span>}<b className={c.imported ? 'muted' : undefined}>{authorName(c)}</b><span className="muted">{ago(c.at)}</span>
             <button className="ghost icon small" aria-label="Delete note" onClick={() => onChange(list.filter((y) => y.id !== c.id))}><X size={12} /></button>
           </div>
           <p>{c.text}</p>

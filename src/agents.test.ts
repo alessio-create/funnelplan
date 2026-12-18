@@ -6,13 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentIn, agentOf, authorName, connectHow, whoSaved } from './agents.ts';
+import { agentIn, agentOf, authorLetter, authorName, connectHow, whoSaved } from './agents.ts';
 import { noteLook, sanitize, withAuthors, type AppNode, type Comment, type MapDoc } from './model.ts';
-import { decodeMap, encodeMap } from './share.ts';
+import { decodeMap, encodeMap, fromElsewhere } from './share.ts';
 
 // server/store.ts reads FUNNELPLAN_HOME when it loads: a fresh folder first.
 const home = mkdtempSync(join(tmpdir(), 'fp-agents-'));
@@ -213,15 +214,15 @@ test('old files load unchanged: a legacy "claude" comment and note stay Claude\'
   } finally { await stop(); }
 });
 
-test('a share link carries each comment\'s and note\'s author as the map shows it, never the record or who connected', async () => {
+test('a share link carries each comment\'s and note\'s author as the map shows it, never the record or who connected; opened, they read as imported', async () => {
   const doc = store.readStore().doc;
   const withAgents: MapDoc = { ...doc, nodes: [...doc.nodes, { id: 'shn00001', type: 'note', position: { x: 0, y: 0 }, width: 180, data: { text: 'n', by: 'claude', agent: 'codex', seal: 'y'.repeat(32) } } as AppNode] };
   const json = JSON.stringify(sanitize(withAgents));
   assert.ok(!json.includes('"seal"'), 'a seal from an older build is dropped');
   for (const client of ['codex-mcp-client', 'gemini-cli-mcp-client', 'my-bot', 'firstSeen', 'lastSeen', '"hash"']) assert.ok(!json.includes(client), client);
   const back = await decodeMap(await encodeMap(withAgents));
-  assert.deepEqual(step(back, 'olds0001').data.comments!.map((m) => agentIn(m)), ['claude', undefined, 'other', 'claude']);
-  assert.equal(noteLook(back.nodes.find((n) => n.id === 'shn00001')!.data as never).by, 'Codex');
+  assert.deepEqual(step(back, 'olds0001').data.comments!.map((m) => [m.agent, m.imported]), [[undefined, true], [undefined, undefined], ['kiro', true], [undefined, true]]);
+  assert.equal(noteLook(back.nodes.find((n) => n.id === 'shn00001')!.data as never).by, 'Imported · says Codex');
 });
 
 test('connect lines: this computer\'s path, the data folder when it was set; ChatGPT has none; GET /api/agents gives both', async () => {
@@ -315,8 +316,8 @@ test('review 4: a map from elsewhere keeps its agents\' names as imported, never
   for (const d of [shown.doc!, store.readStore().doc, store.readMap('fromafar1')!.doc]) {
     const cs = step(d, 'fstep001').data.comments!;
     assert.deepEqual(cs.map((c) => [c.id, agentIn(c), imported(c)]), [['fc1', undefined, true], ['fc2', undefined, true], ['fc3', undefined, undefined]]);
-    assert.deepEqual(cs.map((c) => authorName(c)), ['Codex · imported', 'Claude · imported', 'You']);
-    assert.equal(noteLook(d.nodes.find((n) => n.id === 'fnote001')!.data as never).by, 'Gemini · imported');
+    assert.deepEqual(cs.map((c) => authorName(c)), ['Imported · says Codex', 'Imported · says Claude', 'You']);
+    assert.equal(noteLook(d.nodes.find((n) => n.id === 'fnote001')!.data as never).by, 'Imported · says Gemini');
   }
   // A claim the app adds to a map already here is the person's, not "imported".
   const now = store.readStore().doc;
@@ -352,6 +353,70 @@ test('the app shows the authors the server saved, and keeps what was typed meanw
   const out = withAuthors(on, saved);
   const s = out[0] as Extract<AppNode, { type: 'step' }>;
   assert.equal(s.data.label, 'Typed since');
-  assert.deepEqual(s.data.comments!.map((c) => authorName(c)), ['Codex · imported', 'You']);
+  assert.deepEqual(s.data.comments!.map((c) => authorName(c)), ['Imported · says Codex', 'You']);
   assert.equal(noteLook(out[1].data as never).by, 'You');
+});
+
+// ---------- The third review of #66 ----------
+test('review 3.1: every claim on a map new to this computer reads imported (recorded elsewhere or not), and stays imported', async () => {
+  // A copy of "Review" (Codex's recorded comment and note) filed as a map of its own, as Duplicate does, then saved again.
+  const copy = { ...R.doc, id: 'dupe00001', name: 'Copy of Review' };
+  for (let i = 0; i < 2; i++) {
+    await appPut(copy, '/api/maps/dupe00001');
+    const d = store.readMap('dupe00001')!.doc;
+    const c = step(d, R.a).data.comments![0];
+    assert.deepEqual([c.agent, imported(c), authorName(c)], ['codex', true, 'Imported · says Codex'], `save ${i + 1}: never "You"`);
+    assert.equal(noteLook(d.nodes.find((n) => n.type === 'note')!.data as never).by, 'Imported · says Codex');
+  }
+  // Opened as the open map under an id with no map on disk: the same.
+  const opened = await appPut({ ...R.doc, id: 'dupe00002' });
+  assert.deepEqual(step(opened.doc!, R.a).data.comments!.map((c) => [c.agent, imported(c)]), [['codex', true]]);
+});
+
+test('review 3.3: a map file that cannot be read (EPERM) refuses the save with 500, and nothing is written over it', async () => {
+  // Review filed in the library as the agent's (map.json holds it), then map.json is another map.
+  writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: store.readStore().rev + 1, by: 'app', doc: R.doc }));
+  await appPut(R.doc, `/api/maps/${R.doc.id}`);
+  const file = join(home, 'maps', `${R.doc.id}.json`);
+  assert.equal(agentIn(step(store.readMap(R.doc.id!)!.doc, R.a).data.comments![0]), 'codex');
+  writeFileSync(join(home, 'map.json'), JSON.stringify({ rev: store.readStore().rev + 1, by: 'app', doc: { ...R.doc, id: 'nowhere01' } }));
+  const before = readFileSync(file, 'utf8');
+  const real = fs.readFileSync;
+  fs.readFileSync = ((p: unknown, ...a: unknown[]) => {
+    if (String(p) === file) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    return (real as (...x: unknown[]) => unknown)(p, ...a);
+  }) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  const { api, stop } = await bridge();
+  try {
+    assert.equal((await api('PUT', `/api/maps/${R.doc.id}`, { doc: R.doc })).status, 500, 'the library save is refused');
+    assert.equal((await api('PUT', '/api/map', { doc: R.doc, baseRev: store.readStore().rev })).status, 500, 'the open map\'s save is refused');
+    assert.ok(Array.isArray(store.listMaps()), 'the list of maps still loads');
+  } finally {
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+    await stop();
+  }
+  assert.equal(readFileSync(file, 'utf8'), before, 'the map file is as it was');
+  assert.equal(store.readStore().doc.id, 'nowhere01', 'map.json is as it was');
+});
+
+test('review 3.4: an imported item never speaks as the agent: named "Imported · says Codex", no mark, no agent letter', () => {
+  const x = { by: 'claude', agent: 'codex', imported: true };
+  assert.deepEqual([agentIn(x), authorName(x), authorLetter(x)], [undefined, 'Imported · says Codex', '·']);
+  assert.deepEqual([authorName({ by: 'claude', imported: true }), authorLetter({ by: 'claude', imported: true })], ['Imported · says Claude', '·']);
+  assert.equal(noteLook({ text: 'n', by: 'claude', agent: 'gemini', imported: true }).by, 'Imported · says Gemini');
+  assert.deepEqual([authorName({ by: 'claude', agent: 'codex' }), authorLetter({ by: 'claude', agent: 'codex' })], ['Codex', 'X'], 'the agent\'s own: its name and letter');
+});
+
+test('review 3.5: a map from a share link or a file reads every claim as imported, with no server to vouch for it', async () => {
+  const doc = { version: 1, id: 'sharedmap1', name: 'Shared', edges: [], nodes: [
+    { id: 'shs00001', type: 'step', position: { x: 0, y: 0 }, data: { label: 'Email', kind: 'email', color: 'blue', comments: [{ id: 'k1', text: 'Codex', at: 1, by: 'claude', agent: 'codex' }, { id: 'k2', text: 'Legacy', at: 2, by: 'claude' }, { id: 'k3', text: 'Mine', at: 3 }] } },
+    { id: 'shn00002', type: 'note', position: { x: 0, y: -200 }, width: 180, data: { text: 'Gemini', by: 'claude', agent: 'gemini' } },
+    { id: 'shn00003', type: 'note', position: { x: 0, y: -400 }, width: 180, data: { text: 'Mine', by: 'you' } },
+  ] } as unknown as MapDoc;
+  for (const [how, d] of [['share link', await decodeMap(await encodeMap(doc))], ['file', fromElsewhere(JSON.parse(JSON.stringify(doc)))]] as const) {
+    assert.deepEqual(step(d, 'shs00001').data.comments!.map((c) => [agentIn(c), authorName(c)]), [[undefined, 'Imported · says Codex'], [undefined, 'Imported · says Claude'], [undefined, 'You']], how);
+    assert.deepEqual(d.nodes.filter((n) => n.type === 'note').map((n) => noteLook(n.data as never).by), ['Imported · says Gemini', 'You'], how);
+  }
 });

@@ -11,22 +11,20 @@ import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
 
 /** This computer's path to the MCP server, for the Agents panel's connect lines. */
 const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url)).split('\\').join('/');
-/** The map as saved, or nothing when its file cannot be read. */
-const savedMap = () => { try { return readStore().doc; } catch { return undefined; } };
 /**
  * The copies on disk of map `id`, what an agent's claim is checked against (store.ts vouch): map.json when it is that map
  * (or one from before maps had ids), and its library entry. The id only picks among maps on this computer: one that is
- * not on disk has no copies, so it is new here, and a save is checked against that one map, never two.
+ * not on disk has no copies, so it is new here, and a save is checked against that one map, never two. A file that is
+ * there but cannot be read (EPERM while the MCP server renames it, half a file) throws: the save is refused, never
+ * checked against nothing.
  */
 const onDisk = (id?: string): MapDoc[] => {
-  const open = savedMap();
+  const s = readStore();
+  const open = s.rev ? s.doc : undefined; // rev 0: no map.json yet, so no copy
   return [open && (!open.id || open.id === id) ? open : undefined, id && MAP_ID.test(id) ? readMap(id)?.doc : undefined].filter((d): d is MapDoc => !!d);
 };
-/** A map the app sends, as the app may send it: no agent's name the server has no record of (store.ts vouch). */
-const asApp = (doc: unknown) => {
-  const d = sanitize(doc);
-  return vouch(d, onDisk(d.id));
-};
+/** A map the app sends, as the app may send it: no agent's name the server has no record of (store.ts vouch). Call it under withStore. */
+const asApp = (d: MapDoc) => vouch(d, onDisk(d.id));
 
 function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body: string) => void) {
   let body = '';
@@ -60,14 +58,17 @@ function library(req: Connect.IncomingMessage, res: ServerResponse) {
   // The id becomes a file name: anything but a map id stops here ("../map", "a/b", an encoded slash, a longer path).
   const id = path.slice('/api/maps/'.length);
   if (!path.startsWith('/api/maps/') || !MAP_ID.test(id)) return end(400);
-  if (req.method === 'GET') { const entry = readMap(id); return entry ? end(200, entry) : end(404); }
+  if (req.method === 'GET') {
+    try { const entry = readMap(id); return entry ? end(200, entry) : end(404); } catch (e) { return end(500, { error: (e as Error).message }); } // there, but it cannot be read
+  }
   if (req.method === 'DELETE') { deleteMap(id); return end(200); }
   if (req.method !== 'PUT') return end(405);
   readBody(req, res, (body) => {
-    try {
-      const input = JSON.parse(body) as { doc?: unknown; updatedAt?: unknown };
-      end(200, writeMap(id, asApp({ ...(input.doc as object), id }), typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
-    } catch { end(400); } // not JSON, or not a map
+    let input: { doc?: unknown; updatedAt?: unknown }, doc: MapDoc;
+    try { input = JSON.parse(body); doc = sanitize({ ...(input.doc as object), id }); } catch { return end(400); } // not JSON, or not a map
+    const at = typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined;
+    // The check and the save under the map's lock, as PUT /api/map: the MCP server cannot save in between.
+    try { end(200, withStore(() => writeMap(id, asApp(doc), at))); } catch (e) { end(500, { error: (e as Error).message }); } // a map file that cannot be read
   });
 }
 
@@ -120,8 +121,12 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
             const cur = readStore();
             // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
             if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) return { status: 409, body: cur };
-            // The doc as saved comes back: an author the server did not keep shows as saved, with no reload.
-            try { const s = writeStore(asApp(input.doc), 'app'); return { status: 200, body: { rev: s.rev, doc: s.doc } }; } catch { return { status: 400, body: {} }; }
+            let doc: MapDoc;
+            try { doc = sanitize(input.doc); } catch { return { status: 400, body: {} }; }
+            // The doc as saved comes back: an author the server did not keep shows as saved, with no reload. A map file
+            // that cannot be read throws here: 500, and the app sends it again.
+            const s = writeStore(asApp(doc), 'app');
+            return { status: 200, body: { rev: s.rev, doc: s.doc } };
           });
         } catch (e) { out = { status: 500, body: { error: (e as Error).message } }; }
         res.statusCode = out.status;

@@ -50,6 +50,8 @@ Each program is started directly with its arguments, never through a shell. Whic
 | a `funnelplan-render-…` folder in the temporary folder | the local server | while the browser reads a page for **Start from a website**; deleted when it ends |
 | `src/benchmarks.ts` | `node scripts/pick-benchmarks.mjs` | only when you run it, to rebuild the default numbers |
 
+A map file that is there but cannot be read for a moment is never saved over: the save is refused and the app sends it again. A map opened from a share link or a file never shows its comments and notes as an agent's own words: they read "Imported · says Codex", because nothing on this computer checked them.
+
 Set `FUNNELPLAN_HOME` to put the map files somewhere other than `~/.funnelplan/`. The browser also keeps the open map, a few settings and each map's chat in its own storage (see [Privacy and security](privacy-and-security.md#what-is-kept-in-your-browser)).
 
 Funnelplan never changes your code, your Claude Code settings or any file outside these.

@@ -58,15 +58,19 @@ export function agentIn(x: { by?: string; agent?: string; imported?: boolean }):
 }
 
 /**
- * Who it says wrote it, in words: the agent's name; "Codex · imported" for an agent's item on a map that came from
- * elsewhere (a share link, another computer), which this computer has no record of; else "You".
+ * Who it says wrote it, in words: the agent's name; "Imported · says Codex" for an agent's item on a map that came from
+ * elsewhere (a share link, a file, a duplicate, another computer): its words were not checked on this computer, so it is
+ * what the map says, never the agent speaking (shown muted, with no mark and no agent letter); else "You".
  */
 export function authorName(x: { by?: string; agent?: string; imported?: boolean }): string {
   const a = agentIn({ by: x.by, agent: x.agent });
-  return a ? `${AGENTS[a].name}${x.imported ? ' · imported' : ''}` : 'You';
+  return a ? (x.imported ? `Imported · says ${AGENTS[a].name}` : AGENTS[a].name) : 'You';
 }
-/** The one letter a card's avatar shows for it: the agent's (imported too: a letter is no mark), else "Y". */
-export const authorLetter = (x: { by?: string; agent?: string }) => { const a = agentIn({ by: x.by, agent: x.agent }); return a ? AGENTS[a].letter : 'Y'; };
+/** The one letter a card's avatar shows for it: the agent's, "·" for an imported item (no agent's letter), else "Y". */
+export const authorLetter = (x: { by?: string; agent?: string; imported?: boolean }) => {
+  const a = agentIn(x);
+  return a ? AGENTS[a].letter : x.imported && agentIn({ by: x.by, agent: x.agent }) ? '·' : 'Y';
+};
 
 /** "Claude updated the map", "An agent updated the map": who made a save the app picks up. */
 export const whoSaved = (agent?: string) => {
