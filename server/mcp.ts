@@ -1,6 +1,9 @@
 // Funnelplan for Claude: an MCP server that reads and edits the map open in the app.
 // Add it to Claude Code:  claude mcp add funnelplan -- node <path to this repo>/server/mcp.ts
 // Changes land in ~/.funnelplan/map.json and appear in the open app within a second or two.
+// Which agent makes them: the client says who it is when it connects (initialize's clientInfo), src/agents.ts agentOf
+// maps it (Claude Code: Claude, Codex CLI: Codex…), its comments and notes carry that agent with the seal only this
+// server can make (server/store.ts), and the client is noted in ~/.funnelplan/agents.json for the app's Agents panel.
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
@@ -15,10 +18,16 @@ import { planLines } from '../src/planText.ts';
 import { arrange, feedOrder, folded, planSite, untangle } from '../src/flow.ts';
 import { checkMap } from '../src/health.ts';
 import { PLATFORMS, platformById, platformOf } from '../src/platforms.ts';
-import { deleteMap, readMap, readStore, withStore, writeMap, writeStore } from './store.ts';
+import { deleteMap, readMap, readStore, sealComment, sealNote, seeAgent, withStore, writeMap, writeStore } from './store.ts';
+import { agentOf } from '../src/agents.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
 const server = new McpServer({ name: 'funnelplan', version: '0.4.1' });
+/** The agent that called: the one its client named when it connected. */
+const agent = () => agentOf(server.server.getClientVersion()?.name);
+server.server.oninitialized = () => {
+  try { seeAgent(server.server.getClientVersion()?.name ?? ''); } catch { /* only a record: the tools work without it */ }
+};
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const fail = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -86,7 +95,7 @@ function editNow(change: (doc: MapDoc) => string | MapDoc | { doc: MapDoc; note:
   const next = 'doc' in out && 'note' in out ? out.doc : (out as MapDoc);
   const note = 'note' in out ? out.note : 'Done.';
   next.nodes = untangle(folded(next.nodes, next.edges)); // a page a folded site keeps off the map pushes no card aside (the mark is not saved)
-  writeStore(next, 'claude');
+  writeStore(next, 'claude', agent());
   return text(`${note}\n\n${describe(next)}`);
 }
 
@@ -116,7 +125,7 @@ server.registerTool('new_map', {
     const { doc } = readStore();
     if (!isBlank(doc)) writeMap(doc.id ?? newMapId(), doc);
     else if (doc.id && isBlank(readMap(doc.id)?.doc ?? doc)) deleteMap(doc.id); // only an entry that is itself blank
-    writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude');
+    writeStore({ version: 1, id: newMapId(), name, description, nodes: [], edges: [] }, 'claude', agent());
     return doc;
   });
   return text(`New map "${name}" started.${isBlank(was) ? '' : ` The map that was open ("${was.name}") is kept in the person's maps.`}`);
@@ -237,17 +246,18 @@ server.registerTool('write_content', {
 }));
 
 server.registerTool('add_comment', {
-  description: 'Leave a comment on a card, shown on the card and in its panel as written by Claude.',
+  description: 'Leave a comment on a card, shown on the card and in its panel as yours: the app names the agent you are (Claude, Codex, Gemini…) from the client you run in.',
   inputSchema: z.object({ id: z.string(), text: z.string().min(1) }),
 }, async ({ id, text: body }) => edit((doc) => {
   const n = doc.nodes.find((x) => x.id === id);
   if (!n || n.type !== 'step') return `No card with id "${id}".`;
-  n.data.comments = [...(n.data.comments ?? []), { id: newId(), text: body, at: Date.now(), by: 'claude' }];
+  const c = { id: newId(), text: body, at: Date.now(), by: 'claude' as const, agent: agent() };
+  n.data.comments = [...(n.data.comments ?? []), { ...c, seal: sealComment(c) }];
   return { doc, note: `Comment added on "${n.data.label}".` };
 }));
 
 server.registerTool('add_note', {
-  description: 'Put a sticky note on the canvas, signed as Claude: a thought, a question or a reminder that is not a step of the journey. Optionally next to a piece.',
+  description: 'Put a sticky note on the canvas, signed with the agent you are: a thought, a question or a reminder that is not a step of the journey. Optionally next to a piece.',
   inputSchema: z.object({
     text: z.string().min(1), near: z.string().optional().describe('Id of the piece it sits above'),
     color: z.enum(Object.keys(NOTE_COLORS) as [NoteColor, ...NoteColor[]]).optional().describe('The note colour; amber when left out'),
@@ -257,7 +267,8 @@ server.registerTool('add_note', {
   if (near && !a) return `No piece with id "${near}".`;
   const id = newId();
   const position = a ? { x: a.position.x, y: a.position.y - 220 } : place(doc);
-  doc.nodes.push({ id, type: 'note', position, width: 180, height: 180, data: { text: body, ...(color && { color }), by: 'claude' } });
+  const who = agent();
+  doc.nodes.push({ id, type: 'note', position, width: 180, height: 180, data: { text: body, ...(color && { color }), by: 'claude', agent: who, seal: sealNote(id, who) } });
   return { doc, note: `Note added with id ${id}.` };
 }));
 

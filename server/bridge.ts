@@ -1,11 +1,24 @@
-// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), the maps, and /api/scan (a website).
+// Local endpoint the app calls: /api/claude/status and /api/claude (streams NDJSON), the maps, /api/scan (a website) and
+// /api/agents (the Agents panel).
 // Mounted on the Vite dev and preview servers, so it only exists on this machine.
 import type { Plugin, Connect } from 'vite';
 import type { ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { claudeVersion, runClaude } from './claude.ts';
-import { deleteMap, listMaps, readMap, readStore, withStore, writeMap, writeStore } from './store.ts';
+import { DIR, deleteMap, listMaps, readAgents, readMap, readStore, vouch, withStore, writeMap, writeStore } from './store.ts';
 import { scanSite } from './scan.ts';
-import { MAP_ID, type MapDoc } from '../src/model.ts';
+import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
+
+/** This computer's path to the MCP server, for the Agents panel's connect lines. */
+const MCP = fileURLToPath(new URL('./mcp.ts', import.meta.url)).split('\\').join('/');
+/** The map as saved, or nothing when its file cannot be read (what an agent's claim is checked against). */
+const savedMap = () => { try { return readStore().doc; } catch { return undefined; } };
+/** A map the app sends, as the app may send it: no agent's name it did not get from the server (store.ts vouch). */
+const asApp = (doc: unknown, id?: string) => {
+  const d = sanitize(doc);
+  const filed = d.id ?? id;
+  return vouch(d, [savedMap(), filed && MAP_ID.test(filed) ? readMap(filed)?.doc : undefined]);
+};
 
 function readBody(req: Connect.IncomingMessage, res: ServerResponse, done: (body: string) => void) {
   let body = '';
@@ -45,15 +58,24 @@ function library(req: Connect.IncomingMessage, res: ServerResponse) {
   readBody(req, res, (body) => {
     try {
       const input = JSON.parse(body) as { doc?: unknown; updatedAt?: unknown };
-      end(200, writeMap(id, input.doc, typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
+      end(200, writeMap(id, asApp({ ...(input.doc as object), id }, id), typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) ? input.updatedAt : undefined));
     } catch { end(400); } // not JSON, or not a map
   });
 }
 
 export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, next) => {
-  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/map') && !req.url?.startsWith('/api/scan')) return next();
+  if (!req.url?.startsWith('/api/claude') && !req.url?.startsWith('/api/map') && !req.url?.startsWith('/api/scan') && req.url !== '/api/agents') return next();
   if (!trusted(req)) { res.statusCode = 403; return res.end('Forbidden'); }
   if (req.url.startsWith('/api/maps')) return library(req, res);
+
+  // The Agents panel: the MCP clients that connected (agents.json), this computer's path to the MCP server, and the data
+  // folder when it was set (FUNNELPLAN_HOME, or the old SITEMAP_STUDIO_HOME): every connect line then carries it.
+  if (req.url === '/api/agents') {
+    if (req.method !== 'GET') { res.statusCode = 405; return res.end(); }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    const home = (process.env.FUNNELPLAN_HOME ?? process.env.SITEMAP_STUDIO_HOME) ? DIR.split('\\').join('/') : undefined;
+    return res.end(JSON.stringify({ agents: readAgents(), mcp: MCP, home }));
+  }
 
   // Start from a website: POST { url } answers the Scan (src/scan.ts), or { error } in plain words.
   if (req.url === '/api/scan') {
@@ -90,7 +112,7 @@ export const handler: Connect.NextHandleFunction = (req, res: ServerResponse, ne
             const cur = readStore();
             // Claude changed the map since the app last saw it: Claude's version wins, the app reloads it.
             if (cur.by === 'claude' && typeof input.baseRev === 'number' && cur.rev > input.baseRev) return { status: 409, body: cur };
-            try { return { status: 200, body: { rev: writeStore(input.doc as MapDoc, 'app').rev } }; } catch { return { status: 400, body: {} }; }
+            try { return { status: 200, body: { rev: writeStore(asApp(input.doc) as MapDoc, 'app').rev } }; } catch { return { status: 400, body: {} }; }
           });
         } catch (e) { out = { status: 500, body: { error: (e as Error).message } }; }
         res.statusCode = out.status;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Agents with their marks:** Funnelplan knows which agent writes through its MCP server (Claude Code, Codex, Gemini CLI, Cursor, VS Code with Copilot, Windsurf, or another one), from the name its client gives when it connects. A step's notes show each agent's comment with the agent's logo beside its name; a sticky note names its agent in words, and on a card the latest comment shows the agent's own letter (no logo on the map). "Codex updated the map" says who changed it. Comments and notes from before read as Claude's, as they were. (#PR)
+- **The Agents panel:** **Agents** in the map menu lists every agent with its logo, whether it has connected to this computer and when it was last seen, and the line that connects it, with this computer's path to the MCP server (and `FUNNELPLAN_HOME` when you set it), ready to copy. ChatGPT is listed as what it is: it reaches only an MCP server on the web, so the panel points to Codex. (#PR)
+- **The app cannot sign as an agent:** only the MCP server can put an agent's name on a comment or a note (it seals them with a key kept in the data folder). A comment or note the app sends as an agent's is saved as yours, and an agent's comment cannot be edited, only deleted. A share link carries each comment's author as the map shows it, never the seal or which agents connected. (#PR)
+
 ## 0.4.1 (2026-12-16)
 
 - **Time limits:** reading a website stops at 60 seconds and gives what it read by then, saying the rest was left out; before, a slow site could take about four minutes. A Claude request stops at 10 minutes and says so, instead of running until the tab closes. (#64)

@@ -140,12 +140,14 @@ export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 
 
 const AGO = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "edited 2 days ago": how long since a map last changed, in the largest unit that fits. Nothing when the time is unknown. */
-export function editedAgo(at: number, now = Date.now()): string {
-  if (!at) return '';
+export const editedAgo = (at: number, now = Date.now()) => (at ? `edited ${ago(at, now)}` : '');
+
+/** "2 days ago", "just now": how long since `at`, in the largest unit that fits. */
+export function ago(at: number, now = Date.now()): string {
   const s = Math.max(0, now - at) / 1000;
-  if (s < 60) return 'edited just now';
+  if (s < 60) return 'just now';
   const day = 86400;
   const [n, unit] = s < 3600 ? [s / 60, 'minute'] as const : s < day ? [s / 3600, 'hour'] as const : s < 7 * day ? [s / day, 'day'] as const
     : s < 30 * day ? [s / (7 * day), 'week'] as const : s < 365 * day ? [s / (30 * day), 'month'] as const : [s / (365 * day), 'year'] as const;
-  return `edited ${AGO.format(-Math.floor(n), unit)}`;
+  return AGO.format(-Math.floor(n), unit);
 }

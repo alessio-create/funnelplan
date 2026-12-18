@@ -1,13 +1,16 @@
 // The map the app and Claude share on this computer: ~/.funnelplan/map.json.
 // Every save bumps `rev` and records who made it, so the app can pick up Claude's changes.
 // Next to it, the library: every map the person has made, one file each, in ~/.funnelplan/maps.
+import { createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MAP_ID, sanitize, type MapDoc } from '../src/model.ts';
+import { MAP_ID, sanitize, type Comment, type MapDoc, type NoteData } from '../src/model.ts';
+import { AGENT_WORD, agentOf, isAgent, type AgentId, type AgentSeen } from '../src/agents.ts';
 import { byRecent, infoOf, nextEntry, readEntry, type MapEntry, type MapInfo } from '../src/mapLibrary.ts';
 
-export type Stored = { rev: number; by: 'app' | 'claude'; doc: MapDoc };
+/** by: 'claude' for a save through the MCP server (from when Claude was the only agent), and `agent`: which agent made it. */
+export type Stored = { rev: number; by: 'app' | 'claude'; agent?: string; doc: MapDoc };
 
 // Before the name Funnelplan the folder was ~/.funnelplan: a computer that has it (and no ~/.funnelplan) keeps using it.
 const HOME = join(homedir(), '.funnelplan'), OLD = join(homedir(), '.sitemap-studio');
@@ -24,7 +27,8 @@ export function readStore(): Stored {
   if (!existsSync(FILE)) return { rev: 0, by: 'app', doc: EMPTY };
   let raw: { rev?: unknown; by?: unknown; doc?: unknown };
   try { raw = JSON.parse(readFileSync(FILE, 'utf8')); } catch (e) { throw new Error(`The map file ${FILE} cannot be read (${(e as Error).message}). Nothing was saved over it.`); }
-  return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', doc: sanitize(raw?.doc) };
+  const agent = raw.by === 'claude' && typeof (raw as { agent?: unknown }).agent === 'string' && AGENT_WORD.test((raw as { agent: string }).agent) ? (raw as { agent: string }).agent : undefined;
+  return { rev: typeof raw.rev === 'number' ? raw.rev : 0, by: raw.by === 'claude' ? 'claude' : 'app', ...(agent && { agent }), doc: sanitize(raw?.doc) };
 }
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -72,9 +76,9 @@ function writeWhole(file: string, text: string) {
 }
 
 /** Save the map as the next rev. Under the lock: a caller that read the map to change it holds it too (withStore). */
-export function writeStore(doc: MapDoc, by: 'app' | 'claude'): Stored {
+export function writeStore(doc: MapDoc, by: 'app' | 'claude', agent?: AgentId): Stored {
   return withStore(() => {
-    const next: Stored = { rev: readStore().rev + 1, by, doc: sanitize(doc) };
+    const next: Stored = { rev: readStore().rev + 1, by, ...(by === 'claude' && agent && { agent }), doc: sanitize(doc) };
     writeWhole(FILE, JSON.stringify(next));
     return next;
   });
@@ -116,4 +120,93 @@ export function writeMap(id: string, doc: unknown, updatedAt?: number): MapInfo 
 
 export function deleteMap(id: string) {
   rmSync(mapFile(id), { force: true });
+}
+
+// ---------- Which agent wrote it: the seal, and the agents that connected ----------
+
+/**
+ * This computer's key for the seal on what an agent writes (agents.key, made once): only a process that can read it, the
+ * MCP server, can put an agent's name on a comment or a note. Created with 'wx', so two processes that start together
+ * agree on one key: the one that loses the race reads the winner's (retried while it is still being written).
+ */
+let key: Buffer | undefined;
+function sealKey(): Buffer {
+  if (key) return key;
+  const file = join(DIR, 'agents.key');
+  mkdirSync(DIR, { recursive: true });
+  try { writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+  for (let i = 0; i < 200; i++) {
+    const hex = readFileSync(file, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/.test(hex)) return (key = Buffer.from(hex, 'hex'));
+    sleep(5);
+  }
+  throw new Error(`The agents' key ${file} cannot be read: delete it and start again.`);
+}
+const seal = (parts: unknown[]) => createHmac('sha256', sealKey()).update(JSON.stringify(parts)).digest('base64url').slice(0, 32);
+/** A comment's seal: its id, agent, words and time, so none of them can change and keep it. */
+export const sealComment = (c: Pick<Comment, 'id' | 'agent' | 'text' | 'at'>) => seal(['comment', c.id, c.agent, c.text, c.at]);
+/** A sticky note's seal: its id and agent only, since the person may edit a note's words where it stands. */
+export const sealNote = (id: string, agent: string) => seal(['note', id, agent]);
+
+const claims = (x: { by?: string; agent?: string }) => x.by === 'claude' || !!x.agent;
+const plain = <T extends { by?: string; agent?: string; seal?: string }>({ by: _by, agent: _agent, seal: _seal, ...rest }: T) => rest as T;
+
+/**
+ * A map the app saves, as the app may save it: the app speaks for the person, so it cannot put an agent's name on what
+ * it sends. A comment or a note that claims an agent (by 'claude', or an agent) keeps the claim when the MCP server's seal
+ * says so, or when `known` (the map as saved, its copy in the library) already holds it: a comment as it was there (an
+ * agent's comment cannot be edited, only deleted), a note with the same author (its words are the person's to edit). Any
+ * other claim is dropped: the comment or the note is the person's. Old entries (by 'claude' with no agent or seal) pass
+ * because they are already saved; one deleted and brought back with Undo comes back as the person's.
+ */
+export function vouch(doc: MapDoc, known: (MapDoc | undefined)[]): MapDoc {
+  const comments = new Map<string, Comment>(), notes = new Map<string, NoteData>();
+  for (const k of known) for (const n of k?.nodes ?? []) {
+    if (n.type === 'step') for (const c of n.data.comments ?? []) if (claims(c)) comments.set(c.id, c);
+    if (n.type === 'note' && claims(n.data)) notes.set(n.id, n.data);
+  }
+  const sealed = (x: { agent?: string; seal?: string }, want: () => string) => !!x.agent && !!x.seal && x.seal === want();
+  return {
+    ...doc,
+    nodes: doc.nodes.map((n) => {
+      if (n.type === 'step' && n.data.comments?.some(claims)) {
+        return { ...n, data: { ...n.data, comments: n.data.comments.map((c) => (!claims(c) || sealed(c, () => sealComment(c)) ? c : comments.get(c.id) ?? plain(c))) } };
+      }
+      if (n.type === 'note' && claims(n.data) && !sealed(n.data, () => sealNote(n.id, n.data.agent!))) {
+        const was = notes.get(n.id);
+        const same = was && was.by === n.data.by && was.agent === n.data.agent && was.seal === n.data.seal;
+        return same ? n : { ...n, data: plain(n.data) };
+      }
+      return n;
+    }),
+  };
+}
+
+const AGENTS_FILE = join(DIR, 'agents.json');
+const seenOk = (x: unknown): x is AgentSeen => {
+  const s = x as AgentSeen;
+  return !!s && typeof s === 'object' && typeof s.client === 'string' && s.client.length > 0 && s.client.length <= 100 && isAgent(s.agent)
+    && typeof s.firstSeen === 'string' && typeof s.lastSeen === 'string';
+};
+
+/** Every MCP client that has connected (agents.json), the last seen first. A missing or broken file reads as none: it is only a record. */
+export function readAgents(): AgentSeen[] {
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(AGENTS_FILE, 'utf8')); } catch { return []; }
+  return (Array.isArray(raw) ? raw.filter(seenOk) : []).sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
+}
+
+/**
+ * Note that MCP client `client` (its clientInfo.name) connected now: one record per client name, its agent from
+ * agentOf, when it was first and last seen; the 50 most recent are kept. Written by the MCP server as a client connects.
+ */
+export function seeAgent(client: string, now = new Date().toISOString()): AgentSeen {
+  const name = client.trim().slice(0, 100) || 'unknown';
+  return withStore(() => { // the map's lock, held for the moment it takes: two clients connecting together both stay
+    const all = readAgents();
+    const was = all.find((a) => a.client === name);
+    const seen: AgentSeen = { client: name, agent: agentOf(name), firstSeen: was?.firstSeen ?? now, lastSeen: now };
+    writeWhole(AGENTS_FILE, JSON.stringify([seen, ...all.filter((a) => a !== was)].slice(0, 50), null, 1));
+    return seen;
+  });
 }

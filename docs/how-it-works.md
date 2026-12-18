@@ -28,6 +28,7 @@ A React page (React Flow for the canvas, dagre for Arrange). Everything you see,
 | `GET /api/maps` | Lists every map you made |
 | `GET`, `PUT`, `DELETE /api/maps/<id>` | Reads, saves or deletes one map |
 | `GET /api/claude/status` | Whether Claude Code was found, and its version |
+| `GET /api/agents` | The agents that connected to the MCP server, this computer's path to it, and the data folder when `FUNNELPLAN_HOME` is set (the Agents panel) |
 | `POST /api/claude` | Runs one Claude turn and streams the answer back |
 | `POST /api/scan` | Reads a public website for **Start from a website** and answers what its pages prove (see [Start from a website](privacy-and-security.md#start-from-a-website)) |
 
@@ -41,6 +42,8 @@ Each route answers only requests from this computer that come from the app's own
 |---|---|
 | `~/.funnelplan/maps/<id>.json` | Every map you made, one file each: the map with its name, its number of pieces and when it was last edited |
 | `~/.funnelplan/map.json` | The open map: the one on screen, and the one Claude reads and edits through the MCP server. Opening another map writes that one here |
+| `~/.funnelplan/agents.json` | Each MCP client that connected: its name, the agent it is, when it was first and last seen (the 50 most recent). Only a record: a missing or broken file reads as none |
+| `~/.funnelplan/agents.key` | A random key made once, with which the MCP server seals the comments and notes an agent writes. It never leaves this computer |
 
 - Set `FUNNELPLAN_HOME` to keep both somewhere else.
 - Before the name Funnelplan the folder was `~/.sitemap-studio`. A computer that has it, and no `~/.funnelplan`, keeps using it.
@@ -55,6 +58,30 @@ Each route answers only requests from this computer that come from the app's own
 `server/mcp.ts` is a Model Context Protocol server that runs over standard input and output. Claude Code starts it with `node`, from the plugin or from your clone (see [Getting started](getting-started.md#add-the-mcp-server-without-the-plugin)). It reads and writes the same `map.json`, and every save records whether the app or Claude made it.
 
 The open app checks `map.json` every 1.5 seconds and shows Claude's changes ("Claude updated the map"). If you and Claude change the map at the same moment, Claude's version wins and the app reloads it. Keep the app open (`npm run dev`) to watch the map change.
+
+### Which agent wrote it
+
+Any MCP client can start the server: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code with Copilot, Windsurf. A client says its name when it connects (`clientInfo.name`), and `src/agents.ts` turns it into an agent:
+
+| Client name | Agent |
+|---|---|
+| `claude-code`, `claude-ai` | Claude |
+| `codex-mcp-client`, `Codex` | Codex |
+| `ChatGPT` | ChatGPT |
+| `gemini-cli-mcp-client` | Gemini |
+| `cursor-vscode` | Cursor |
+| `Visual Studio Code`, `github-copilot-developer` | Copilot |
+| `Windsurf`, `windsurf-client` | Windsurf |
+| anything else | Other agent |
+
+- Each save says which agent made it (`map.json`'s `agent`), and the app's message names it: "Codex updated the map".
+- A comment or a sticky note an agent leaves carries `by: "claude"` (the MCP server's mark from before agents were told apart), `agent` and a `seal`: a keyed hash (HMAC-SHA256) made with `agents.key`. A comment's seal covers its id, agent, words and time; a note's its id and agent, since you may edit a note's words.
+- When the app saves a map (`PUT /api/map` or `/api/maps/<id>`), a comment or note that claims an agent keeps the claim only with a right seal, or when the saved map already holds it as it is. Anything else is saved as yours. So the app cannot sign as an agent, an agent's comment cannot be edited (it goes back as it was), and one deleted and brought back with Undo stays the agent's.
+- A comment or note from before carries `by: "claude"` and nothing else: it reads as Claude's. An agent this version does not know (a newer Funnelplan wrote it) is kept as written and reads as "Other agent".
+- A share link carries each comment's and note's author (`by`, `agent`) as the map shows it, never its seal or `agents.json`.
+- Each client is noted in `agents.json` as it connects. The Agents panel (map menu) reads it: an agent shows as connected once it has started the server, with when it was last seen.
+
+A client could give another client's name: the name is what the client says it is.
 
 The 19 tools:
 

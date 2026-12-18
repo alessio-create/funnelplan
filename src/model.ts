@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import { platformOf } from './platforms.ts';
+import { AGENTS, AGENT_WORD, agentIn } from './agents.ts';
 
 // Touchpoint kinds. Icons live in nodes.tsx so this file stays free of React.
 export const KIND_KEYS = [
@@ -45,7 +46,10 @@ export type Color = keyof typeof COLORS;
 // lead: people leave their contact here and become leads; unset = the default for the step (capturesLead). On an email,
 // a message or a call, true says its people are contacts already: a list the person owns.
 // posts: on an organic channel (social, content), the posts of its editorial calendar, each on the day it goes out.
-export type Comment = { id: string; text: string; at: number; by?: 'claude' };
+// A comment's author: none, the person; by 'claude', an agent through the MCP server (the name is from when Claude was the
+// only one), and since agents are told apart `agent` says which one (src/agents.ts agentIn) and `seal` proves the server
+// wrote it (server/store.ts): the app's own saves cannot claim an agent.
+export type Comment = { id: string; text: string; at: number; by?: 'claude'; agent?: string; seal?: string };
 // fields: the short named parts around the body where they earn it: an email's subject and preview line, an ad's
 // headline and button. body stays the main text (the email itself, the ad's primary text).
 export type StepData = {
@@ -482,9 +486,9 @@ export const NOTE_COLORS = {
   pink: { fill: '#fbcfe8', text: '#831843' },
 } as const;
 export type NoteColor = keyof typeof NOTE_COLORS;
-export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude' };
-/** How a note looks and who it says made it: amber and "You" unless it says otherwise. */
-export const noteLook = (d: NoteData) => ({ ...NOTE_COLORS[d.color ?? 'amber'], by: d.by === 'claude' ? 'Claude' : 'You' });
+export type NoteData = { text: string; color?: NoteColor; by?: 'you' | 'claude'; agent?: string; seal?: string };
+/** How a note looks and who it says made it: amber and "You" unless it says otherwise; an agent by its name, never its mark (a note is on the map). */
+export const noteLook = (d: NoteData) => { const a = agentIn(d); return { ...NOTE_COLORS[d.color ?? 'amber'], by: a ? AGENTS[a].name : 'You' }; };
 
 export type StepNode = Node<StepData, 'step'>;
 export type DecisionNode = Node<DecisionData, 'decision'>;
@@ -591,10 +595,15 @@ const plan = (v: unknown): Plan | undefined => {
   });
 };
 const platform = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : undefined);
+/** Which agent wrote it and the server's seal, kept as written when well formed: an agent this version does not know still loads (it reads as "other"). */
+const marks = (x: Record<string, unknown>) => ({
+  agent: typeof x.agent === 'string' && AGENT_WORD.test(x.agent) ? x.agent : undefined,
+  seal: typeof x.seal === 'string' && /^[\w-]{16,64}$/.test(x.seal) ? x.seal : undefined,
+});
 const comments = (v: unknown) => {
   if (!Array.isArray(v)) return undefined;
   const list = v.slice(0, 200).map((c) => obj(c)).filter((c) => typeof c.text === 'string' && c.text)
-    .map((c) => compact({ id: str(c.id, 40) || Math.random().toString(36).slice(2, 10), text: str(c.text, 2000), at: num(c.at), by: c.by === 'claude' ? ('claude' as const) : undefined }));
+    .map((c) => compact({ id: str(c.id, 40) || Math.random().toString(36).slice(2, 10), text: str(c.text, 2000), at: num(c.at), by: c.by === 'claude' ? ('claude' as const) : undefined, ...marks(c) }));
   return list.length ? list : undefined;
 };
 const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s]{3,500}$/.test(v) ? v : undefined);
@@ -800,7 +809,7 @@ function cleanNode(raw: unknown): AppNode | null {
       return compact({
         id, type: 'note' as const, position, width: num(n.width) || 200,
         height: num(n.height) || undefined,
-        data: compact({ text: str(d.text), color: typeof d.color === 'string' && Object.hasOwn(NOTE_COLORS, d.color) ? (d.color as NoteColor) : undefined, by: d.by === 'claude' || d.by === 'you' ? (d.by as 'claude' | 'you') : undefined }),
+        data: compact({ text: str(d.text), color: typeof d.color === 'string' && Object.hasOwn(NOTE_COLORS, d.color) ? (d.color as NoteColor) : undefined, by: d.by === 'claude' || d.by === 'you' ? (d.by as 'claude' | 'you') : undefined, ...marks(d) }),
       });
   }
   return null;

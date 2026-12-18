@@ -43,6 +43,8 @@ Each program is started directly with its arguments, never through a shell. Whic
 |---|---|---|
 | `~/.funnelplan/map.json` | the local server and the MCP server | every save of the open map |
 | `~/.funnelplan/maps/<id>.json` | the local server and the MCP server | every save of a map; deleted when you delete that map |
+| `~/.funnelplan/agents.json` | the MCP server | each time an agent's client connects |
+| `~/.funnelplan/agents.key` | the MCP server or the local server | once, the first time an agent writes a comment or a note, or the app saves one |
 | a `.tmp` file next to each of them | the same | for a moment, while a file is written whole |
 | `try-map.json` in the current folder | `npm run try-map` | only when you run it |
 | a `funnelplan-render-…` folder in the temporary folder | the local server | while the browser reads a page for **Start from a website**; deleted when it ends |
