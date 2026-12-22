@@ -23,7 +23,7 @@ import { deleteMap, readMap, readStore, recordItem, seeAgent, withStore, writeMa
 import { agentOf } from '../src/agents.ts';
 import { INDUSTRIES, INDUSTRY_IDS, PAGE_KINDS, PROJECTS, PROJECT_IDS, blueprint, buildSite, libraryBrief, shownStandard, type IndustryId, type PageKindId, type ProjectId } from '../src/library.ts';
 
-const server = new McpServer({ name: 'funnelplan', version: '0.4.1' });
+const server = new McpServer({ name: 'funnelplan', version: '0.4.2' });
 /** The agent that called: the one its client named when it connected. */
 const agent = () => agentOf(server.server.getClientVersion()?.name);
 server.server.oninitialized = () => {
