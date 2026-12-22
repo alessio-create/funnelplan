@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksOf, drawProgress, phaseOf, spansOf, tookText } from './chatText.ts';
+import { blocksOf, drawProgress, eventReader, phaseOf, spansOf, tookText } from './chatText.ts';
 
 test('an answer reads as paragraphs, labels and lists', () => {
   const text = 'The weak point is **Thank-you page**.\nIt asks for nothing.\n\nWhat to change:\n- **Thank-you page**: add the call link\n- **Email 2**: one ask\n\n1. Write it\n2. Test it\nThat is all.';
@@ -49,4 +49,22 @@ test('drawProgress: the name, then the steps by name as they stream in, then the
   assert.equal(drawProgress(head + 'rm"}],"edges":[').arrows, false, 'no arrow written yet');
   const all = drawProgress(head + 'rm"}],"edges":[{"source":"a","target":"b","label":"Click"}]}');
   assert.deepEqual([all.steps.length, all.arrows], [3, true], 'an arrow label is not a step');
+});
+
+test('Claude Code events: the last line is read without a line break, and a chunk may cut a line anywhere', () => {
+  const delta = (t: string) => JSON.stringify({ type: 'stream_event', event: { delta: { type: 'text_delta', text: t } } });
+  const json = (t: string) => JSON.stringify({ type: 'stream_event', event: { delta: { type: 'input_json_delta', partial_json: t } } });
+  const done = JSON.stringify({ type: 'result', result: 'Hello there', structured_output: { nodes: 2 } });
+  const said: string[] = [];
+  const r = eventReader((t) => said.push(t));
+  const whole = `${delta('Hello')}\n${json('{"no')}\n${delta(' there')}\n${done}`; // no line break after the answer
+  r.push(whole.slice(0, 17)); r.push(whole.slice(17, 90)); r.push(whole.slice(90));
+  assert.deepEqual(said, ['Hello', '{"no', ' there']);
+  assert.deepEqual(r.end(), { result: { text: 'Hello there', structured: { nodes: 2 } }, failure: null });
+  // a last text delta with no line break is not lost either; a line that is not JSON is skipped; an error is said
+  const tail: string[] = [], e = eventReader((t) => tail.push(t));
+  e.push(`${JSON.stringify({ type: 'result', is_error: true, result: 'No credit' })}\nnot json\n${delta('tail')}`);
+  assert.deepEqual(e.end(), { result: null, failure: 'No credit' });
+  assert.deepEqual(tail, ['tail']);
+  assert.deepEqual(eventReader(() => {}).end(), { result: null, failure: null });
 });

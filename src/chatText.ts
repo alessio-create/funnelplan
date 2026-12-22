@@ -72,3 +72,34 @@ export const tookText = (ms: number) => {
   const s = Math.max(1, Math.round(ms / 1000));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
+
+/**
+ * Reads Claude Code's stream (--output-format stream-json): one JSON event a line, cut into chunks anywhere. `push` a
+ * chunk as it comes: each text delta goes to `onText`, and with a schema the JSON of the one tool call as it streams
+ * (so the app can count it and the chat can show its words as they come). `end` when the stream closes: it reads what
+ * is left after the last line break too (the last event can come without one, and it is the one that holds the
+ * answer), then says the answer (`result`) or what went wrong (`failure`); both null when Claude Code said neither.
+ */
+export function eventReader(onText: (chunk: string) => void) {
+  let buf = '', result: { text: string; structured?: unknown } | null = null, failure: string | null = null;
+  const take = (raw: string) => {
+    const line = raw.trim();
+    if (!line) return;
+    let ev: Record<string, any>;
+    try { ev = JSON.parse(line); } catch { return; }
+    if (ev.type === 'stream_event' && ev.event?.delta?.type === 'text_delta') onText(ev.event.delta.text);
+    if (ev.type === 'stream_event' && ev.event?.delta?.type === 'input_json_delta') onText(ev.event.delta.partial_json ?? '');
+    if (ev.type === 'result') {
+      if (ev.is_error) failure = String(ev.result ?? ev.subtype ?? 'Claude returned an error');
+      else result = { text: String(ev.result ?? ''), structured: ev.structured_output };
+    }
+  };
+  return {
+    push(chunk: string) {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    },
+    end() { take(buf); buf = ''; return { result, failure }; },
+  };
+}
